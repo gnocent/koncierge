@@ -1,0 +1,638 @@
+paths:
+  /api/v1/clusters/{id}/security:
+    get:
+      summary: The security of a cluster, part by part
+      description: |
+        What the Admin API says now of the ACLs, the SCRAM accounts and the quotas
+        (they are not in the captures, and there is no `at`): how each reading ended,
+        when, and how many there are. A part that cannot be read says why in `state`
+        rather than answering an empty list: `no_authorizer` (the cluster has no
+        authorizer, so no ACL), `denied` (the account of Koncierge may not read it),
+        `unsupported` (the cluster does not know the request) or `error`. Readings
+        are kept for 30 seconds. `settings` holds super.users and
+        allow.everyone.if.no.acl.found when the brokers give them, which they usually
+        do not.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The state of each part.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Security"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/acls:
+    get:
+      summary: The ACLs of a cluster
+      description: |
+        A page of the ACLs, by resource type, then name. Filters combine. With
+        `match=resource`, `name` is a resource and the page keeps the ACLs that cover it,
+        by its exact name, by the wildcard name `*` or by a prefix; otherwise `name` and
+        `principal` are text found anywhere in the name or the principal, case aside.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: principal
+          in: query
+          description: Text found in the principal (User:alice).
+          schema: {type: string}
+        - name: type
+          in: query
+          description: Comma-separated resource types to keep.
+          schema: {type: string}
+        - name: name
+          in: query
+          description: Text found in the resource name, or the resource itself with match=resource.
+          schema: {type: string}
+        - name: match
+          in: query
+          schema:
+            type: string
+            enum: [text, resource]
+            default: text
+        - name: operation
+          in: query
+          description: Comma-separated operations to keep (Read, Write, Describe, All...).
+          schema: {type: string}
+        - name: permission
+          in: query
+          schema:
+            type: string
+            enum: [allow, deny]
+        - $ref: "#/components/parameters/Team"
+        - name: limit
+          in: query
+          schema: {type: integer}
+        - name: offset
+          in: query
+          schema: {type: integer}
+      responses:
+        "200":
+          description: The page, with how the reading ended; the items are empty unless `state` is ok.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SecurityRead"
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ACL"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/flow:
+    get:
+      summary: The ACLs gathered by principal, operation and resource
+      description: |
+        The ACLs that the filters of `security/acls` keep (same filters, same reading), as
+        three columns of nodes and the links between them: the eight busiest principals and
+        one node for the others, the operations, the prefixes and wildcards by pattern and
+        one node per resource type for its exact names. Each node and link counts the ACLs,
+        the denials and the wide rights (wildcard `*` or `User:*`) among them.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: principal, in: query, schema: {type: string}}
+        - {name: type, in: query, schema: {type: string}}
+        - {name: name, in: query, schema: {type: string}}
+        - {name: match, in: query, schema: {type: string, enum: [text, resource], default: text}}
+        - {name: operation, in: query, schema: {type: string}}
+        - {name: permission, in: query, schema: {type: string, enum: [allow, deny]}}
+        - $ref: "#/components/parameters/Team"
+      responses:
+        "200":
+          description: The flow, with how the reading ended; empty unless `state` is ok.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SecurityRead"
+                  - type: object
+                    properties:
+                      total: {type: integer}
+                      principals: {type: array, items: {$ref: "#/components/schemas/SecurityFlowNode"}}
+                      operations: {type: array, items: {$ref: "#/components/schemas/SecurityFlowNode"}}
+                      resources: {type: array, items: {$ref: "#/components/schemas/SecurityFlowNode"}}
+                      links:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            from: {type: string}
+                            to: {type: string}
+                            count: {type: integer}
+                            denies: {type: integer}
+                            broad: {type: integer}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/access:
+    get:
+      summary: Who may do what on a resource, or what a principal may do
+      description: |
+        Give `resource` (topic:orders, group:billing, transactional_id:tx, cluster) or
+        `principal` (User:alice), one of them. The rights are those that the standard
+        authorizer of Kafka makes of the ACLs: an ACL covers a resource by its exact
+        name, by the wildcard name or by a prefix, names a principal exactly or as
+        User:*, a host exactly or as *; All covers every operation; a denial that
+        matches wins; an allowed Read, Write, Delete or Alter allows Describe, and an
+        allowed AlterConfigs DescribeConfigs; without any ACL on a resource,
+        allow.everyone.if.no.acl.found decides (`fallback`, unknown when the brokers
+        do not say); a super user may do anything. For a principal, a prefix or a
+        wildcard of topics or groups says how many of those that exist it covers.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: resource
+          in: query
+          schema: {type: string}
+        - name: principal
+          in: query
+          schema: {type: string}
+      responses:
+        "200":
+          description: Who may do what on the resource, or what the principal may do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityAccess"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/users:
+    get:
+      summary: The SCRAM accounts of a cluster
+      description: The name, the mechanisms and their iterations; Kafka gives no secret and Koncierge keeps none.
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: q
+          in: query
+          description: Text found in the name.
+          schema: {type: string}
+        - name: mechanism
+          in: query
+          description: Keep the accounts that have this mechanism.
+          schema:
+            type: string
+            enum: [SCRAM-SHA-256, SCRAM-SHA-512]
+        - $ref: "#/components/parameters/Team"
+        - name: no_acl
+          in: query
+          description: With 1, keep the accounts that no ACL names (their principal is User:<name>). An ACL on User:* (everyone) names no account and does not empty the list; `wildcard_acls` counts those ACLs, which apply to the accounts kept as to all. When the ACLs cannot be read the page says why in `state` and holds no account.
+          schema: {type: boolean, default: false}
+        - name: limit
+          in: query
+          schema: {type: integer}
+        - name: offset
+          in: query
+          schema: {type: integer}
+      responses:
+        "200":
+          description: The page, with how the reading ended.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SecurityRead"
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SCRAMUser"
+                      wildcard_acls:
+                        type: integer
+                        description: With `no_acl=1` and the ACLs read, the number of ACLs whose principal is User:*; they apply to the accounts listed too, though they do not name them.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/security/quotas:
+    get:
+      summary: The client quotas of a cluster
+      description: The quotas of users, of clients and of IP addresses, and of a user and a client together, with the defaults of each type (an empty entity name). Each carries `applies`, whom it applies to, computed on the whole list of the cluster before the filters and the page (Kafka reads the entries in the order of its precedence, limit by limit).
+      tags: [security]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: type
+          in: query
+          description: Comma-separated entity types to keep (user, client-id, ip).
+          schema: {type: string}
+        - name: q
+          in: query
+          description: Text found in an entity name.
+          schema: {type: string}
+        - name: team
+          in: query
+          description: The team of the principal User:<name> that the quota names; `-` keeps the quotas without one (those of a client, of an address, of the default user too).
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer}
+        - name: offset
+          in: query
+          schema: {type: integer}
+      responses:
+        "200":
+          description: The page, with how the reading ended.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SecurityRead"
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/QuotaWithScope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    SecurityRead:
+      type: object
+      required: [state, at]
+      properties:
+        state:
+          type: string
+          enum: [ok, no_authorizer, denied, unsupported, error, pending]
+          description: |
+            How the reading ended. `pending`: the cluster did not answer within 5 s, the reading goes on in the
+            background (for up to 60 s) and the next call gets its result; the data of the answer, when there are
+            any, are the last that were kept. `no_authorizer`: the cluster has no authorizer
+            (SECURITY_DISABLED), so no ACL to list. `denied`: the account of Koncierge
+            may not read it. `unsupported`: the cluster does not know the request.
+        message:
+          type: string
+          description: The text of the cluster, when state is not ok.
+        at:
+          type: integer
+          format: int64
+          description: When it was read, epoch milliseconds. It is as it is now, never a stored state.
+    SecuritySettings:
+      type: object
+      required: [super_users_known]
+      properties:
+        super_users_known:
+          type: boolean
+          description: False when the brokers do not give super.users (they usually take it for sensitive).
+        super_users:
+          type: array
+          items: {type: string}
+          description: The principals who may do anything.
+        allow_everyone_if_no_acl:
+          type: boolean
+          description: allow.everyone.if.no.acl.found; absent when the brokers do not give it.
+    Security:
+      type: object
+      required: [acls, users, quotas, settings]
+      properties:
+        acls:
+          allOf:
+            - $ref: "#/components/schemas/SecurityRead"
+            - type: object
+              required: [count, by_type, denies, tracking]
+              properties:
+                count: {type: integer}
+                by_type:
+                  type: object
+                  additionalProperties: {type: integer}
+                denies: {type: integer}
+                tracking:
+                  type: object
+                  description: |
+                    Whether the collection follows the changes of the ACLs, which it reads at the pace of the
+                    configurations and compares (the journal tells `acl_added` and `acl_removed`, made outside
+                    Koncierge or by it). Not followed: `no_authorizer`, `denied` (the account of Koncierge has no
+                    Describe on Cluster) or `unsupported`; `pending` before the first reading. It is not the `state` of
+                    the reading made for the screen, on demand and kept 30 seconds.
+                  required: [state]
+                  properties:
+                    state:
+                      type: string
+                      enum: [ok, pending, no_authorizer, denied, unsupported]
+                    at:
+                      type: integer
+                      format: int64
+                      description: When the ACLs were last read for it (Unix ms).
+        users:
+          allOf:
+            - $ref: "#/components/schemas/SecurityRead"
+            - type: object
+              required: [count]
+              properties:
+                count: {type: integer}
+        quotas:
+          allOf:
+            - $ref: "#/components/schemas/SecurityRead"
+            - type: object
+              required: [count]
+              properties:
+                count: {type: integer}
+        settings:
+          $ref: "#/components/schemas/SecuritySettings"
+        authorizer:
+          type: string
+          description: The class of the authorizer, when the brokers give it.
+    SecurityFlowNode:
+      type: object
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [principal, others, operation, resource, named]}
+        name: {type: string}
+        resource_type: {type: string}
+        names: {type: integer, description: Principals or names folded in the node.}
+        count: {type: integer}
+        denies: {type: integer}
+        broad: {type: integer}
+    ACL:
+      type: object
+      required: [resource_type, pattern, name, principal, host, operation, permission]
+      properties:
+        resource_type:
+          type: string
+          enum: [topic, group, cluster, transactional_id, delegation_token, user]
+        pattern:
+          type: string
+          enum: [literal, prefixed]
+        name:
+          type: string
+          description: The name, or the prefix of the names; `*` is every resource of the type.
+        principal:
+          type: string
+          description: User:alice, or User:* for everyone.
+        host:
+          type: string
+          description: An address, or `*`.
+        operation:
+          type: string
+          description: Read, Write, Create, Delete, Alter, Describe, ClusterAction, DescribeConfigs, AlterConfigs, IdempotentWrite, CreateTokens, DescribeTokens or All.
+        permission:
+          type: string
+          enum: [allow, deny]
+        team:
+          type: string
+          description: The team that owns the principal; left out when none does. Only in the answers of the security screens.
+    SCRAMUser:
+      type: object
+      required: [name, mechanisms]
+      properties:
+        name: {type: string}
+        team:
+          type: string
+          description: The team that owns the principal User:<name>; left out when none does.
+        acl_count:
+          type: integer
+          description: The number of ACLs that name the principal User:<name> (those on User:* are not counted); left out when the ACLs could not be read. Only in the answer of the accounts route.
+        quotas:
+          type: object
+          description: "The limits that apply to the account whatever its client-id, by limit (`producer_byte_rate`, `consumer_byte_rate`, `request_percentage`...), as Kafka retains them: for each limit, the first entry of its precedence that sets it (user and client-id, user and default client, user, default user and client-id, default user and default client, default user, client-id, default client), limit by limit. Entries that name a client-id are left out. An empty object says that no quota applies; the field is left out when the quotas could not be read. Only in the answer of the accounts route."
+          additionalProperties:
+            type: object
+            required: [value, level, entity, default]
+            properties:
+              value: {type: number}
+              level:
+                type: string
+                enum: [user_client, user_client_default, user, user_default_client, user_default_client_default, user_default, client, client_default]
+                description: The entry of the precedence that sets the limit.
+              entity:
+                type: array
+                description: The entry as the cluster holds it (an empty `name` is the default of its type).
+                items:
+                  type: object
+                  properties:
+                    type: {type: string}
+                    name: {type: string}
+              default: {type: boolean, description: True when the entry is a default (the user is the default, or there is no user and the client is the default), false when it was set for this account.}
+        mechanisms:
+          type: array
+          items:
+            type: object
+            required: [mechanism, iterations]
+            properties:
+              mechanism:
+                type: string
+                example: SCRAM-SHA-512
+              iterations: {type: integer}
+    Quota:
+      type: object
+      required: [entity, values]
+      properties:
+        entity:
+          type: array
+          items:
+            type: object
+            required: [type, name]
+            properties:
+              type:
+                type: string
+                enum: [user, client-id, ip]
+              name:
+                type: string
+                description: Empty for the default of the type.
+        values:
+          type: object
+          description: The limits (producer_byte_rate, consumer_byte_rate, request_percentage, controller_mutation_rate, connection_creation_rate...) and their values.
+          additionalProperties: {type: number}
+    QuotaWithScope:
+      allOf:
+        - $ref: "#/components/schemas/Quota"
+        - type: object
+          required: [applies]
+          properties:
+            applies:
+              type: object
+              required: [level, default, except, except_more, nobody]
+              properties:
+                level:
+                  type: string
+                  description: The entry of the precedence of Kafka (user_client, user_client_default, user, user_default_client, user_default_client_default, user_default, client, client_default), or `ip` for an address.
+                default:
+                  type: boolean
+                  description: The entry is a default.
+                except:
+                  type: array
+                  description: At most five entries placed before it in the precedence that cover a part of its connections and set at least one of its limits.
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, name]
+                      properties:
+                        type: {type: string, enum: [user, client-id, ip]}
+                        name: {type: string}
+                except_more: {type: integer, description: The exceptions beyond the five listed.}
+                nobody:
+                  type: boolean
+                  description: Entries placed before it cover all its connections for all its limits; it is never read.
+    Right:
+      type: object
+      required: [operation, effect, acls]
+      properties:
+        operation: {type: string}
+        effect:
+          type: string
+          enum: [allow, deny, none]
+          description: The effect from a host that no ACL names.
+        hosts:
+          type: array
+          description: The hosts that an ACL names and for which the effect is another.
+          items:
+            type: object
+            required: [host, effect]
+            properties:
+              host: {type: string}
+              effect:
+                type: string
+                enum: [allow, deny, none]
+        acls:
+          type: array
+          description: The ACLs that decide it, the denials alone when it is denied.
+          items:
+            $ref: "#/components/schemas/ACL"
+    ResourceAccess:
+      type: object
+      required: [resource_type, name, acls, no_acl, principals]
+      properties:
+        resource_type: {type: string}
+        name: {type: string}
+        acls:
+          type: integer
+          description: How many ACLs cover the resource.
+        no_acl:
+          type: boolean
+          description: True when none does; allow.everyone.if.no.acl.found then decides.
+        fallback:
+          type: string
+          enum: [allow, deny, unknown]
+        principals:
+          type: array
+          description: Every principal that an ACL covering the resource names, User:* first, with what the ACLs of everyone add to each.
+          items:
+            type: object
+            required: [principal, rights]
+            properties:
+              principal: {type: string}
+              rights:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Right"
+    PrincipalReport:
+      type: object
+      required: [principal, super_user, patterns]
+      properties:
+        principal: {type: string}
+        team:
+          type: string
+          description: The team that owns the principal; left out when none does.
+        super_user:
+          type: boolean
+          nullable: true
+          description: Null when super.users is not known.
+        patterns:
+          type: array
+          description: Every resource pattern that an ACL on the principal or on User:* reaches.
+          items:
+            type: object
+            required: [resource_type, pattern, name, rights]
+            properties:
+              resource_type: {type: string}
+              pattern:
+                type: string
+                enum: [literal, prefixed]
+              name: {type: string}
+              rights:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Right"
+              covers:
+                type: object
+                description: For topics and groups, how many of those that exist the pattern reaches, less those that a denial of another pattern takes away from every host.
+                required: [count, sample]
+                properties:
+                  count: {type: integer}
+                  sample:
+                    type: array
+                    items: {type: string}
+              denied_by:
+                type: array
+                description: >-
+                  The denials of other patterns than this one that decide its rights (a pattern that names one resource,
+                  whose rights are those of the authorizer) or cut into what it allows (a prefix or the wildcard, which
+                  keeps what it allows); the first ones. Left out when there is none.
+                items:
+                  $ref: "#/components/schemas/ACL"
+              denied_total:
+                type: integer
+                description: How many such denials there are in all, when denied_by is given.
+    SecurityAccess:
+      allOf:
+        - $ref: "#/components/schemas/SecurityRead"
+        - type: object
+          required: [settings, total]
+          properties:
+            settings:
+              $ref: "#/components/schemas/SecuritySettings"
+            total:
+              type: integer
+              description: The principals of the resource, or the patterns of the principal.
+            truncated:
+              type: boolean
+              description: True when there are more than the 500 given.
+            resource:
+              $ref: "#/components/schemas/ResourceAccess"
+            principal:
+              $ref: "#/components/schemas/PrincipalReport"

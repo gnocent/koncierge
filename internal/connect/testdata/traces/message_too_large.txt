@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Exiting WorkerSinkTask due to unrecoverable exception.
+Caused by: org.apache.kafka.common.errors.RecordTooLargeException: The message is 1580000 bytes when serialized which is larger than 1048576, which is the value of the max.request.size configuration.

@@ -1,0 +1,52 @@
+# Démo de la v18, sans Kafka, sans Docker : quatre clusters simulés pour juger à l'œil les ajouts de cette version.
+# Ce qui a changé : la lecture des messages d'un topic filtre sur un header et sur un champ du JSON, prend une fenêtre
+# (« Dernière heure ») et s'exporte en CSV ou en JSON ; une règle de masquage peut hacher un champ (`hash`) ; un cluster
+# dont l'identifiant change (une adresse qui répond pour un autre) est un problème nommé et ses actions sont refusées ;
+# la carte « groupes en retard sans lecteur » dit le verdict de chacun ; un groupe qui commite au-delà de la fin du log est
+# dit ; sous l'aperçu d'une action, le bloc « Appel d'API équivalent » montre ce que le bouton enverra.
+# À regarder : la liste qu'imprime recette/demo-v18.sh à la fin, avec ce que chaque lien doit montrer.
+# Depuis le dépôt : recette/demo-v18.sh, qui construit le binaire hors du dépôt, crée les comptes et la clé de hachage, lance
+# Koncierge, écrit une trentaine de messages dans le cluster « Messages » par ses actions, puis imprime l'adresse et le mot de
+# passe (http://localhost:8118). Le démarrage prend environ une minute.
+# Le port 8118 peut être changé par KONCIERGE_PORT (le script réécrit alors ce fichier dans son dossier de travail).
+server:
+  listen: 0.0.0.0:8118
+  data_dir: /tmp/koncierge-demo-v18/data
+# Les comptes locaux sont créés par le script avant le démarrage.
+auth:
+  mode: local
+assistant:
+  language: fr
+# Le masquage des topics `ventes.*` de n'importe quel cluster : l'e-mail du client est remplacé par une empreinte (`hash`,
+# la même pour le même e-mail, avec la clé du fichier que crée le script) ; `dpo` est le compte exempté, qui lit le clair.
+masking:
+  hash_key_file: /tmp/koncierge-demo-v18/hash.key
+  rules:
+    - {name: pii-email-hash, topics: ['ventes.*'], fields: [value.customer.email], method: hash, category: PII}
+  exempt:
+    users: [dpo]
+clusters:
+  # Le cluster des messages (le preset small), ouvert aux actions : le script y écrit ses messages, et l'on y essaie un
+  # reset d'offsets ou un compte SCRAM pour voir « Appel d'API équivalent » sous l'aperçu.
+  - id: messages
+    name: Messages
+    sim: small
+    actions: {enabled: true, security: true, produce: true}
+  # Le preset swapped : l'identifiant du cluster change 10 s après le démarrage, comme une adresse qui répond pour un autre.
+  - id: swapped
+    name: Swapped
+    sim: swapped
+    actions: {enabled: true}
+  # Huit groupes, un par verdict ; le rejeu de 15 min à 30 fois la vitesse donne à celui qui est bloqué sa fenêtre de 5 min.
+  - id: verdicts
+    name: Verdicts
+    sim: verdicts
+    sim_replay: 15m
+    sim_speed: 30
+    collect: {consumer_offsets: true}
+  # Le preset rewind : 20 s après le démarrage, les positions de commandes-notifications sont reculées hors de Koncierge ;
+  # 25 s après, audit-archivage commite un million de messages au-delà de la fin du log.
+  - id: rewind
+    name: Rewind
+    sim: rewind
+    collect: {consumer_offsets: true, offsets_interval: 3s, topology_interval: 5s}

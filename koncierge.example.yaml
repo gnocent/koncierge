@@ -1,0 +1,85 @@
+# Bootstrap configuration, and example. It starts as is, on a simulated cluster, without Kafka:
+#   koncierge check -config koncierge.example.yaml
+#   koncierge serve -config koncierge.example.yaml
+# Copy it to koncierge.yaml (ignored by git, like the files of secrets and the
+# certificates) and point it at your cluster: see "clusters" at the end.
+# It keeps only the bootstrap: what the settings kept in the database (alerts,
+# teams, masking, assistant, export, and the rest of a cluster) do not cover. Every
+# other section is described in koncierge.reference.yaml.
+# No secret is written in a configuration: each one comes from a file
+# (*_file), readable by Koncierge only.
+server:
+  # On the machine itself: only local connections reach it.
+  listen: 127.0.0.1:8090
+  # In a container (the port is published by Docker), or to be reached from
+  # elsewhere: listen on every interface, with server.tls below or behind a
+  # proxy that terminates TLS. Never open to a network without authentication
+  # (auth.mode none): see the key at auth.mode below.
+  # listen: 0.0.0.0:8090
+  data_dir: data
+  # The one folder (an absolute path, which must exist) that the files of secrets
+  # and certificates may be under, for the settings kept in the database. Optional;
+  # read from this file only.
+  # secrets_dir: /etc/koncierge/secrets
+  # Over anything but a loopback address, passwords travel in clear without
+  # this block.
+  # tls:
+  #   cert_file: server.crt
+  #   key_file: server.key
+
+auth:
+  # none: everyone is an operator (warning banner); local: accounts in the
+  # meta database (first operator "admin" from KONCIERGE_BOOTSTRAP_PASSWORD,
+  # then `koncierge user add`); ldap: the directory below.
+  # With none, serve refuses to listen outside this machine (listen other than
+  # 127.0.0.1, ::1 or localhost), unless auth.allow_unauthenticated_network: true
+  # says so: it then starts with a warning (a demonstration, a closed network).
+  mode: local
+  # allow_unauthenticated_network: true   # with mode: none only
+  session: {idle: 12h, max: 168h}
+  # The accounts that are super administrators, whatever the database says: the way
+  # back in when the settings are wrong. Account names (a directory account too);
+  # not with mode: none. Read from this file only.
+  # With mode: ldap, name admin here too: the rescue account is the local account
+  # admin, which signs in when the server is started with the variable
+  # KONCIERGE_BOOTSTRAP_PASSWORD set, without the directory, and it can repair the
+  # directory only if it is named in this list ("koncierge check" says when it is not).
+  super_admins: [admin]
+  # ldap:
+  #   # ldaps://, or start_tls: true on an ldap:// url; ca_file for a private authority.
+  #   url: ldaps://ldap.example:636
+  #   # start_tls: true
+  #   # ca_file: ldap-ca.pem
+  #   bind_dn: cn=koncierge,ou=services,dc=example,dc=org
+  #   bind_password_file: ldap-bind.pw
+  #   user_base_dn: ou=people,dc=example,dc=org
+  #   user_filter: "(uid=%s)"
+  #   group_base_dn: ou=groups,dc=example,dc=org
+  #   # Quote the DNs: in a YAML inline list the commas would split them.
+  #   operator_groups:
+  #     - "cn=koncierge-operators,ou=groups,dc=example,dc=org"
+  #   reader_groups:
+  #     - "cn=koncierge-readers,ou=groups,dc=example,dc=org"
+
+clusters:
+  # A simulated cluster, so that the example starts and passes `koncierge check`
+  # without Kafka. Replace it by your own cluster, just below.
+  - id: sim
+    name: Simulated
+    sim: small
+
+  # Your cluster: remove the "# " in front of the lines you need (the sentences
+  # stay comments), then the simulated cluster above. The other keys of a cluster
+  # (principal, hosts, access, messages, schema_registry, connect, metrics,
+  # controller, actions, families, collect, retention, the simulated presets) are
+  # in koncierge.reference.yaml.
+  # - id: prod
+    # name: Production
+    # bootstrap: [kafka-1.example:9093, kafka-2.example:9093, kafka-3.example:9093]
+    # The password of the account comes from a file, never from this one.
+    # sasl: {mechanism: SCRAM-SHA-512, username: koncierge, password_file: kafka.pw}
+    # tls: {enabled: true, ca_file: ca.pem}
+    # mTLS: cert_file and key_file, or keystore_file and keystore_password
+    # (PKCS12), with truststore_file and truststore_password for the CA; the
+    # store passwords may come from truststore_password_file and
+    # keystore_password_file. Every certificate file needs enabled: true.

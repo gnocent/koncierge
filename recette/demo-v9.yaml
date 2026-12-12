@@ -1,0 +1,48 @@
+# Démo de la v9, sans Kafka, sans agent ni Docker : deux clusters simulés dont
+# les agents de métriques (jmx_exporter et node_exporter) vivent dans le
+# processus, pour juger la lisibilité des métriques d'un broker, de celles d'un
+# hôte rattaché à ses brokers, d'un rebalance exact (génération, membres arrivés
+# et partis, durée) avec les commits du groupe, et de l'état dégradé d'un agent
+# muet. Dans WSL, depuis le dépôt : make build, puis recette/demo-v9.sh, qui
+# démarre Koncierge, attend le rejeu, imprime les faits derrière chaque lien
+# puis les liens directs. Puis http://127.0.0.1:8099 (pas 8090 : un serveur de
+# l'utilisateur peut y tourner).
+# Les agents sont lus une fois par minute (période fixe) : sans rejeu, il
+# faudrait trois minutes pour trois points d'une courbe et cinq pour la moyenne
+# de l'inactivité des threads. Chaque cluster rejoue donc son début, à 180 fois
+# la vitesse du temps réel : 90 minutes en 30 secondes, 30 minutes en 10.
+server:
+  listen: 127.0.0.1:8099
+  data_dir: /tmp/koncierge-demo-v9
+# Sans authentification, tout est ouvert en lecture ; aucune action n'est
+# activée (rien n'est écrit sur les clusters).
+auth:
+  mode: none
+clusters:
+  # Trois datacenters, 24 brokers sur six machines, dont les agents répondent
+  # tous. Son scénario fait deux rebalances du groupe classique fraud-scorer :
+  # à 1 h il passe de 4 à 5 membres (un nouvel identifiant à chaque rebalance :
+  # tous les membres sont remplacés), à 1 h 02 de 5 à 4. Le rejeu de 1 h 30
+  # les contient, et s'arrête avant la panne du datacenter dc-lille (à 2 h).
+  # collect.consumer_offsets joue le flux de __consumer_offsets : les
+  # rebalances sont exacts (génération, membres, durée) et les commits comptés.
+  - id: parc
+    name: Trois datacenters (métriques, hôtes, rebalance)
+    sim: showcase3
+    sim_replay: 90m
+    sim_speed: 180
+    metrics: {sim: true}
+    hosts: {sim: true}
+    collect: {consumer_offsets: true}
+  # Le petit cluster du banc (12 brokers sur 3 machines) dont les agents ne vont
+  # pas tous bien : celui du broker 3 et le node_exporter de kafka-c sont
+  # muets, le broker 2 n'exporte pas son CPU, les threads du broker 4 sont
+  # saturés et un disque de kafka-b est presque plein. Les problèmes du cluster
+  # les disent.
+  - id: agents
+    name: Agents en difficulté (petit cluster)
+    sim: agents
+    sim_replay: 30m
+    sim_speed: 180
+    metrics: {sim: true}
+    hosts: {sim: true}

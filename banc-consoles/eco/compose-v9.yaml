@@ -1,0 +1,71 @@
+# What the trials of the v9 add to the mini-bench of the ecosystem (compose.yaml, which this file
+# is used with: docker compose -f compose.yaml -f compose-v9.yaml ...):
+#   registry-tls  a second Schema Registry, on https with a basic authentication (the JAAS
+#                 realm of Jetty, a file of users), reading and writing its own topic
+#   connect-eco2  a second Kafka Connect worker of the same Connect cluster (same group.id)
+# Both are started by the test (recette/eco_v9_test.go, played by recette/pass-eco.sh) once the
+# bench is up; the certificates, the file of users and the JAAS file are made by the test in
+# the directory KC_V9_DIR. Host ports, on 127.0.0.1 only:
+#   Schema Registry https://localhost:28584 (the certificate holds localhost and 127.0.0.1)
+#   Kafka Connect 2 http://127.0.0.1:28586
+name: koncierge-eco
+
+services:
+  registry-tls:
+    image: ${KC_REGISTRY_IMAGE:-confluentinc/cp-schema-registry:7.9.1}
+    container_name: registry-eco-tls
+    pull_policy: never
+    depends_on:
+      kafka-eco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:28584:8081"
+    volumes:
+      - ${KC_V9_DIR:?the directory of the certificates}:/v9:ro
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: registry-eco-tls
+      SCHEMA_REGISTRY_LISTENERS: https://0.0.0.0:8081
+      SCHEMA_REGISTRY_INTER_INSTANCE_PROTOCOL: https
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka-eco:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC: _schemas_tls
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: "1"
+      SCHEMA_REGISTRY_SCHEMA_REGISTRY_GROUP_ID: schema-registry-tls
+      SCHEMA_REGISTRY_SSL_KEYSTORE_LOCATION: /v9/registry.p12
+      SCHEMA_REGISTRY_SSL_KEYSTORE_TYPE: PKCS12
+      SCHEMA_REGISTRY_SSL_KEYSTORE_PASSWORD: changeit
+      SCHEMA_REGISTRY_SSL_KEY_PASSWORD: changeit
+      SCHEMA_REGISTRY_AUTHENTICATION_METHOD: BASIC
+      SCHEMA_REGISTRY_AUTHENTICATION_REALM: SchemaRegistry
+      SCHEMA_REGISTRY_AUTHENTICATION_ROLES: admin
+      SCHEMA_REGISTRY_OPTS: -Djava.security.auth.login.config=/v9/jaas.conf
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xms128m -Xmx256m
+    healthcheck:
+      # Up when it answers 401 to a request without credentials: the certificate and the
+      # authentication are both in place.
+      test: ["CMD-SHELL", "test \"$$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8081/subjects)\" = 401 || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  connect-eco2:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: connect-eco-2
+    pull_policy: never
+    depends_on:
+      kafka-eco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:28586:8083"
+    volumes:
+      - ./connect2.properties:/etc/connect/connect.properties:ro
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    command:
+      - bash
+      - -c
+      - mkdir -p /tmp/plugins /tmp/eco /tmp/eco-sink && cp /opt/kafka/libs/connect-file-*.jar /tmp/plugins/ && exec /opt/kafka/bin/connect-distributed.sh /etc/connect/connect.properties
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8083' || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 60

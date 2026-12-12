@@ -1,0 +1,4 @@
+warning: version 2 of the settings in the database is not valid (clusters[1].sasl.password_file: open SECRETS/gone.pw: no such file or directory): a start would fall back to version 1, the latest that a start confirmed
+settings: from the database (version 1): clusters; from the file: server, auth
+a: simulated, nothing to check
+b: simulated, nothing to check

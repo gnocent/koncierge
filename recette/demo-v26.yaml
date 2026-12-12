@@ -1,0 +1,56 @@
+# Démo de la v26, « données et assistant comparatif », sans Kafka et sans Docker : quatre clusters simulés pour juger à l'œil la
+# lecture des messages (vues JSON, tableau et RAW, plafonds, arrêt à 8 Mio, topic masqué, « Lire autour » depuis un groupe en
+# retard), la production d'un lot (aperçu, écriture, refus d'un JSON Schema, approbation, production fermée) et l'assistant qui
+# compare des courbes et regroupe les brokers par rack (un faux point d'accès, sans modèle ni clé).
+# Depuis le dépôt : recette/demo-v26.sh, qui construit le binaire de ce dossier de travail avec l'interface reconstruite, crée les
+# comptes, prépare tout par l'API et imprime l'adresse et les liens à regarder (http://localhost:8126).
+# Le script réécrit ce fichier dans son dossier de travail (port, dossier, port du faux point d'accès).
+server:
+  listen: 0.0.0.0:8126
+  data_dir: /tmp/koncierge-demo-v26/data
+# Les comptes locaux sont créés par le script avant le démarrage.
+auth:
+  mode: local
+# Le masquage des topics `masked.*` de n'importe quel cluster, une méthode par champ ; `dpo` est le compte exempté, qui lit tout.
+masking:
+  rules:
+    - {name: pci-card, topics: ['masked.*'], fields: [value.card.pan], method: last-4, category: PCI}
+    - {name: pii-email, topics: ['masked.*'], fields: [value.customer.email], method: email, category: PII}
+    - {name: pii-name, topics: ['masked.*'], fields: [value.customer.name], method: initials, category: PII}
+    - {name: pii-key, topics: ['masked.*'], fields: [key], method: first-1, category: PII}
+    - {name: secret-token, topics: ['masked.*'], fields: [headers.x-api-token], method: all, category: SECRET}
+  exempt:
+    users: [dpo]
+# L'assistant parle à un faux point d'accès (web/e2e/fake-llm.mjs) que lance le script sur ce port : il répond par mots-clés, sans
+# modèle ni clé.
+assistant:
+  url: http://127.0.0.1:18126/v1
+  model: fake
+  label: Faux modèle
+  language: fr
+clusters:
+  # Lecture et production : la production est ouverte (actions.produce), sans approbation. Le registre de schémas est simulé : un
+  # sujet Avro (mesures-avro-value) et un sujet JSON Schema (factures-json-value) y sont enregistrés. Les topics préparés par le
+  # script sont écrits ici ; les groupes et les topics du preset (clickstream-agg, en retard) servent à « Lire autour ».
+  - id: atelier
+    name: Atelier (lecture et production)
+    sim: small
+    actions: {enabled: true, produce: true}
+    schema_registry: {sim: true}
+  # La production demande l'accord d'un second opérateur : des demandes y attendent, déposées par `ops`, à décider par `revue`.
+  - id: relais
+    name: Relais (production soumise à approbation)
+    sim: small
+    actions: {enabled: true, produce: true, approval: [messages]}
+  # Actions ouvertes, production fermée : le bloc « Produire » y est grisé, avec sa raison.
+  - id: ferme
+    name: Fermé (actions sans production)
+    sim: small
+    actions: {enabled: true}
+  # Le cluster de l'assistant (id demo, comme le faux point d'accès le suppose) : il rejoue 15 minutes en 30 secondes pour que les
+  # courbes comparées aient un passé.
+  - id: demo
+    name: Demo (assistant)
+    sim: demo
+    sim_replay: 15m
+    sim_speed: 30

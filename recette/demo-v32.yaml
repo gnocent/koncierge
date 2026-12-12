@@ -1,0 +1,38 @@
+# Configuration of the demo of the v32 (recette/demo-v32.sh), without Kafka and without Docker: the bootstrap (server, auth with ops as the
+# super administrator), the delay of the alerts and the clusters of the demo of the eight lots. The script appends the clusters of
+# recette/demo-v29-accueil.yaml (flotte, perdu, jamais and c01 to c37) to the list below, replaces the port and the working folder, and
+# creates the local account ops. Only simulated data. The clusters are those of web/e2e/serve.sh (same ids, same presets), where the specs
+# of each lot read them.
+#   - atelier and gestes (R0, F1c): atelier has a simulated registry and a simulated Connect, open to actions (the plans of the
+#     reassignments, the schemas, the messages); gestes holds the groups of the crossings.
+#   - suite (B3b): the preset suite replayed over 24 hours in about 15 s (nine groups that lose their coordinator, positions erased).
+#   - jbod, agents and mute (A2b): six brokers with two log directories and their runs told; agents has the readings of the agents.
+#   - maintenance and demo (F2b): the preset rolling (six machines restarted from the thirtieth second) and a replay with a machine lost.
+#   - rebut and histoire (E3b): a topic of rejected messages that takes one a second, replayed 30 minutes in 30 s; fifteen days of history
+#     of the connectors of histoire (written before the start by web/e2e/seed -connect histoire).
+#   - topics32 and split31 (C3b): messages dated in the future, topics silent for months, a topic the account may not describe, with fifteen
+#     days of ends and sizes (seed -topics32); split31 has the placement of a topic outside the rule of the racks.
+#   - racine (D3b): the rack dc-b goes down 60 s after the start: the root rack_lost and the alerts that coincide with it.
+server:
+  listen: 0.0.0.0:8132
+  data_dir: /tmp/koncierge-demo-v32/data
+auth:
+  mode: local
+  super_admins: [ops]
+alerts:
+  # Ten seconds, not the 2 minutes of the default: the alerts are there when the demo is looked at.
+  min_duration: 10s
+clusters:
+  - {id: atelier, name: Atelier, environment: preproduction, sim: small, actions: {enabled: true, security: true, produce: true}, collect: {config_interval: 2s}, schema_registry: {sim: true}, connect: [{name: main, sim: true}]}
+  - {id: gestes, name: Gestes, environment: production, sim: gestes, sim_replay: 15m, sim_speed: 30, collect: {consumer_offsets: true}, actions: {enabled: true}}
+  - {id: agents, name: Agents, sim: agents, sim_replay: 15m, sim_speed: 30, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}
+  - {id: mute, name: Mute, sim: mute, actions: {enabled: true}}
+  - {id: demo, name: Demo, environment: development, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: split31, name: Split31, sim: split31, actions: {enabled: true}, collect: {offsets_interval: 1s}}
+  - {id: maintenance, name: Maintenance, sim: rolling, actions: {enabled: true}}
+  - {id: suite, name: Suite, sim: suite, sim_replay: 24h, sim_speed: 6000, collect: {consumer_offsets: true}}
+  - {id: jbod, name: Jbod, sim: jbod, actions: {enabled: true}}
+  - {id: topics32, name: Topics32, sim: topics32, actions: {enabled: true}}
+  - {id: rebut, name: Rebut, sim: cycle, sim_replay: 30m, sim_speed: 60, actions: {enabled: true}, connect: [{name: main, sim: true}]}
+  - {id: histoire, name: Histoire, sim: small, actions: {enabled: true}, connect: [{name: main, sim: true}]}
+  - {id: racine, name: Racine, sim: racine, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}

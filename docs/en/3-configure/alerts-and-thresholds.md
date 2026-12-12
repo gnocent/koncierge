@@ -1,0 +1,69 @@
+# Alerts and thresholds
+
+This page answers: how are problems notified, and how do I write a threshold of my own?
+
+## Channels
+
+Without a channel, problems show on the Alerts tab. With `alerts:` in the settings they go out by webhook or through an SMTP relay, at their start and at their end.
+
+```yaml
+alerts:
+  min_duration: 2m
+  webhook: {url: https://chat.example/hook, header_files: {Authorization: /run/secrets/chat-token}}
+  mail: {addr: smtp.example:25, from: koncierge@example, to: [oncall@example], password_file: smtp.pw}
+  notify:
+    channels:
+      - {channel: webhook, min_severity: severe, reminder: 15m}
+      - {channel: "team:payments:webhook", type: mattermost, max_per_hour: 20}
+```
+
+- There is one alert per problem, never one per partition: losing a machine is one notification.
+- An alert waits `min_duration` (2 min by default), and so does its end, so that a problem going on and off does not ring at each capture.
+- An alert that grows rings again once one more object or a higher severity has lasted as long. Past 50 objects, only their number tells.
+- Some kinds do not notify by default (`alerts.exclude`): `no_reader`, `disk_imbalance`, `collection_partial`, `leaders_not_preferred`, `members_unbalanced`, `leadership_away`, `eager_rebalances`.
+- The state is in the database: a restart repeats nothing, and a target that is down is tried again for about a day.
+- `type` of a webhook channel: `generic` (default), `teams`, `mattermost` or `template` (your own JSON body, 16 KiB at most). `max_per_hour` holds the surplus in one digest; severe alerts and approval requests always go through. `reminder` (5m to 24h) repeats the alerts nobody has taken.
+- `min_duration`, `notify` and the rules apply when saved; the `webhook` and `mail` connections, `exclude` and `certificates` apply at the next restart.
+- Secrets (SMTP password, header values) are read from files, never written in the YAML.
+
+## Linked alerts
+
+When a rack, a machine or a broker goes down, the alerts that follow (lag, silence, rebalance) are listed under the one that came first, when all their objects have a replica on the lost broker and they open within 30 minutes of it. The link is a coincidence in time and place, never a cause: the text says "coincides with". A channel that received the start of the root does not receive the start of the linked ones. In doubt, an alert is sent.
+
+## Diagnosis and comment
+
+Every confirmed alert carries a diagnosis made without any model: the probable cause in a sentence, the figures behind it and the links of the screens that show them. It is on the Alerts tab, in the webhook (`diagnosis`), in the mail and in the export. If the optional assistant has a model, a short comment follows as a second notification (`phase: comment`); `assistant.alert_comments` caps them per hour (20 by default, 0 for none). Only the topology, names and figures go to the model, never message contents.
+
+## Delay
+
+At the default settings a lost broker is notified about `min_duration` + 50 s after it stops (30 s of topology capture, 30 s of alert pass at worst). A silent topic is notified about `silence` + `min_duration` + 30 s after its last write.
+
+## Thresholds of your own
+
+`alerts.rules` lists thresholds on the metrics Koncierge reads. It is in the YAML tab of the `alerts` section, and applies when saved, with no restart. A rule that holds for its duration is a `rule_crossed` problem, one per rule, with its objects; it takes the usual way (webhook, mail, teams, export).
+
+```yaml
+alerts:
+  rules:
+    - name: network-threads-busy   # unique: lowercase letters, digits, dashes
+      metric: broker.network_idle  # <scope>.<metric>
+      op: "<"                      # <, <=, > or >= (quote it)
+      value: 0.3                   # in the unit of the metric
+      for: 5m                      # how long it must hold, and not hold to end
+      severity: warn               # info, warn (default) or severe
+      brokers: [1, 2]              # optional: only these brokers
+```
+
+- Optional keys: `clusters`, `brokers` (broker and host metrics only), `match` (hosts, groups, topics).
+- The duration counts both ways. It is the only wait: `min_duration` does not apply.
+- What is not measured is not a crossing: a value older than 5 minutes is absent, and an absent value never brings an object in.
+- A wrong rule stops the start; `koncierge check` names it (`alerts.rules "<name>"`).
+- Silencing the name of the rule silences it.
+
+The metrics you can use, and the `and`, `vs` and replay options, are in [thresholds-catalogue](thresholds-catalogue.md).
+
+## See also
+
+- [Thresholds catalogue](thresholds-catalogue.md)
+- [Alerts on journal events](journal-alerts.md)
+- [Certificates](certificates.md)

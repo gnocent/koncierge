@@ -1,0 +1,55 @@
+# Configuration of the demo of the v31 (recette/demo-v31.sh), without Kafka and without Docker: the bootstrap (server, auth with ops as the
+# super administrator), the thresholds and the rules of the alerts (lot D2b) and the clusters of the demo of the eight lots. The script appends
+# the clusters of recette/demo-v29-accueil.yaml (flotte, perdu, jamais and c01 to c37) to the list below, replaces the port and the working
+# folder, and creates the local account ops. Only simulated data. The clusters are those of web/e2e/serve.sh (same ids, same presets), where the
+# specs of each lot read them.
+#   - thresholds (D2b): the preset thresholds (brokers that fail 25 % of their requests, one near its file descriptors, one without totals),
+#     with the three thresholds shipped with Koncierge and rules of the section Rules; open to actions.
+#   - atelier (F1b): small, open to actions: the objective of the disks, the by-broker view of a job and its pause are seen there.
+#   - agents and saturation (A2a, F1b, D3a): brokers read with their agents (the inside of a broker, its impact); saturation has three days of
+#     two disks that fill (written before the start by web/e2e/seed -cluster saturation).
+#   - mute (A2a): broker 7 is mute; demo (A2a, D3a): replayed 15 minutes in 30 s, a machine is lost in its past.
+#   - split31 (C3a): a topic for each verdict on the number of partitions, with a day of the ends of their partitions (seed -split split31).
+#   - pilote and pilote-depot (E3a): a simulated Connect piloted from Koncierge; the second says that a repository drives it.
+#   - maintenance (F2a): the preset rolling, six machines restarted one after the other from the thirtieth second.
+#   - topologie (B3a): the topology of the consumers, replayed 15 minutes in 30 s so that the rates and the commits exist.
+#   - retard and gestes (D3a): the groups at risk (retention, lag, exposure) from which the remedies are offered.
+server:
+  listen: 0.0.0.0:8131
+  data_dir: /tmp/koncierge-demo-v31/data
+auth:
+  mode: local
+  # The editor of the rules and the objective of the disks are open to a super administrator only.
+  super_admins: [ops]
+alerts:
+  # Ten seconds, not the 2 minutes of the default: the alerts are there when the demo is looked at.
+  min_duration: 10s
+  # The thresholds shipped with Koncierge (lot D2b), in force; five seconds so that they ring in the time of the visit.
+  shipped:
+    - {name: produce_failures, for: 5s}
+    - {name: fetch_failures, for: 5s}
+    - {name: file_descriptors, for: 5s}
+  rules:
+    - {name: cpu-hot, metric: broker.process_cpu, op: ">", value: 0.4, severity: severe, clusters: [thresholds]}
+    - {name: fs-90, metric: host.fs_used_ratio, op: ">", value: 0.9, clusters: [thresholds]}
+    - {name: threads-b4, metric: broker.request_handler_idle, op: "<", value: 0.05, for: 24h, severity: severe, brokers: [4], clusters: [thresholds]}
+    - {name: late-click, metric: group.lag_seconds, op: ">", value: 600, for: 24h, severity: severe, match: "^click", clusters: [thresholds]}
+    - {name: rate-orders, metric: topic.produced, op: ">", value: 5000, for: 90m, match: "^orders$", clusters: [thresholds]}
+    - {name: retard-ledger, metric: group.lag_seconds, op: ">", value: 120, match: '^ledger-writer$', severity: severe, clusters: [retard]}
+    - {name: retard-billing-sink, metric: group.lag_messages, op: ">", value: 100, match: '^billing-sink$', clusters: [gestes]}
+  events:
+    - {name: machine-perdue, types: [broker_left], severity: warn, clusters: [demo]}
+clusters:
+  - {id: thresholds, name: Thresholds, sim: thresholds, metrics: {sim: true, source: jolokia}, hosts: {sim: true}, actions: {enabled: true}}
+  - {id: atelier, name: Atelier, environment: preproduction, sim: small, actions: {enabled: true}}
+  - {id: agents, name: Agents, sim: agents, sim_replay: 15m, sim_speed: 30, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}
+  - {id: saturation, name: Saturation, environment: qualification, sim: agents, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}
+  - {id: mute, name: Mute, sim: mute, actions: {enabled: true}}
+  - {id: demo, name: Demo, environment: development, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: split31, name: Split31, sim: split31, actions: {enabled: true}, collect: {offsets_interval: 1s}}
+  - {id: pilote, name: Pilote, sim: small, actions: {enabled: true}, connect: [{name: main, sim: true}]}
+  - {id: pilote-depot, name: PiloteDepot, sim: small, actions: {enabled: true}, connect: [{name: main, sim: true, managed: repository}]}
+  - {id: maintenance, name: Maintenance, sim: rolling, actions: {enabled: true}}
+  - {id: topologie, name: Topologie, sim: topologie, sim_replay: 15m, sim_speed: 30, collect: {consumer_offsets: true}}
+  - {id: retard, name: Retard, environment: production, sim: retard, sim_replay: 15m, sim_speed: 30, connect: [{name: main, sim: true}]}
+  - {id: gestes, name: Gestes, environment: production, sim: gestes, sim_replay: 15m, sim_speed: 30, collect: {consumer_offsets: true}, actions: {enabled: true}}

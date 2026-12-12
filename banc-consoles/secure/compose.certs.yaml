@@ -1,0 +1,35 @@
+# Bench of the certificates (recette/pass-certs.sh, recette/certs_test.go): one Kafka broker with six TLS
+# listeners that demand a client certificate, each with a keystore of its own that the test writes in
+# KC_CERTS_DIR (certificates made in Go with the end of validity of each case, never those of certs/, which
+# the other passes of this bench share). A case works on its own listener; Kafka reloads a keystore that
+# changed by kafka-configs --alter (no restart). Own project, container and ports: it never meets the
+# bench of compose.yaml (kafka-secure), but the lock /tmp/kc-banc-secure.lock holds for both.
+# The image is KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default; 3.9.2 works too).
+#
+# Host ports, on 127.0.0.1 only: TLSA 29561, TLSB 29562, TLSC 29563 (announced as 29573, the port of a relay
+# that the test opens in front of it, so as to cut the connections), TLSD 29564, TLSE 29565, TLSF 29566.
+# The Kafka tools go through the plaintext listener INTERNAL (localhost:9095 inside the container), as the
+# super user ANONYMOUS.
+name: kc-certs
+services:
+  kafka-certs:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kafka-certs
+    ports:
+      - "127.0.0.1:29561:9101"
+      - "127.0.0.1:29562:9102"
+      - "127.0.0.1:29563:9103"
+      - "127.0.0.1:29564:9104"
+      - "127.0.0.1:29565:9105"
+      - "127.0.0.1:29566:9106"
+    volumes:
+      - ${KC_CERTS_DIR:-.}:/secrets:ro
+      - ./server.certs.properties:/mnt/shared/config/server.properties:ro
+    environment:
+      CLUSTER_ID: koncierge-certs-0001
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9095' || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 60

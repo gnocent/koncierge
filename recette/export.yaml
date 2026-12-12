@@ -1,0 +1,37 @@
+# Configuration of recette/pass-export.sh: Koncierge on simulated clusters that
+# export to both targets at once, Elasticsearch directly (_bulk) and a real
+# OpenTelemetry collector (OTLP/HTTP). The script fills in the words in
+# capitals, and drops the lines tagged [password], [apikey] or [tls] that the
+# variant of the run does not use. Not meant to be run by hand.
+server:
+  listen: 127.0.0.1:LISTEN_PORT
+  data_dir: DATA_DIR
+auth:
+  mode: none
+export:
+  interval: 15s
+  otlp:
+    url: OTLP_URL
+    headers: {X-Scope-OrgID: recette}
+    header_files: {Authorization: AUTH_FILE}   # [tls]
+    ca_file: OTLP_CA                           # [tls]
+  elastic:
+    urls: [ES_URL]
+    username: elastic          # [password]
+    password_file: PW_FILE     # [password]
+    api_key_file: KEY_FILE     # [apikey]
+    ca_file: CA_FILE           # [tls]
+    setup: true
+clusters:
+  # small is the bench of banc-consoles frozen: 12 brokers on 3 racks, 8 topics,
+  # 130 partitions, 4 groups. Most of its figures do not move (orders, billing,
+  # analytics), clickstream does. Actions are open: the script plays a few.
+  - id: small
+    name: Small
+    sim: small
+    actions: {enabled: true, produce: true}
+  # demo is small with an incident: the machine kafka-b (brokers 5 to 8) is lost
+  # two minutes after the start and comes back after seven.
+  - id: demo
+    name: Demo
+    sim: demo

@@ -1,0 +1,818 @@
+{
+  "note": "Recorded on 27/11/2026 by banc-consoles/eco/record-schemas.sh (Kafka apache/kafka:4.4.0, Confluent cp-schema-registry 7.9.1, Karapace 6.2.4; rights on Kafka 3.9.2 and 4.4.0). The note is written by hand and kept by the script. What the recording settles for the plan of lot E2:\nK2 (forms). Key: {\"keytype\": T, \"subject\": S, \"version\": N, \"magic\": M}; T in NOOP (Confluent writes two at start, null value), SCHEMA (subject, version), CONFIG and MODE (subject absent for the global one in Confluent, \"subject\": null in Karapace), DELETE_SUBJECT (subject), CONTEXT (tenant, context; Confluent only). Values: SCHEMA {subject, version, id, schema, deleted[, schemaType, references]} (schemaType absent for Avro); CONFIG {compatibilityLevel}; MODE {mode} (Karapace adds \"subject\": null); DELETE_SUBJECT {subject, version} (version: the last one it reaches). ASSOC, CLEAR_SUBJECT: never written by this scenario, decoded from the plan's description, NOT VERIFIED.\nK3 (createTs). Absent from every record of Confluent 7.9.1 and Karapace 6.2.4: a version is dated by the timestamp of its record. A soft deletion REWRITES the SCHEMA record with \"deleted\": true (same key, same id): the timestamp then dates the deletion, and the registration date of a version deleted before it was read is lost.\nK4. Soft deletion of a version: the record is rewritten with deleted true. Permanent deletion of a version: the key with a null value (Confluent) or an empty value (Karapace). Soft deletion of a subject: one DELETE_SUBJECT record, whose version is the last it reaches, and NO rewrite of the versions (Confluent); the permanent deletion that follows is one tombstone per version (SCHEMA), not a CLEAR_SUBJECT. A level removed: CONFIG with the subject, null value (Confluent) or empty (Karapace).\nK6 (ts in the API). Neither registry renders ts on GET /subjects/{s}/versions/{v}, with or without the header Confluent-Accept-Unknown-Properties: true (calls end-version-*): the source \"registry\" of a date does not occur with these two versions.\nK7 (Karapace). Same key and value forms as Confluent, with the differences above; it refused the mode READONLY (422) and wrote no record for it; it wrote the context subject as an ordinary subject (no CONTEXT record); its schemas are written normalised (keys sorted).\nK10 (rights, identical on Kafka 3.9.2 and 4.4.0). Without any ACL on the topic: Metadata, ListOffsets and Fetch all answer TOPIC_AUTHORIZATION_FAILED, for the topic that exists and for one that does not (the refusal does not say whether the topic exists). With Describe: Metadata and ListOffsets answer, Fetch is refused. With Describe and Read: all answer. A reading without a group needs Describe and Read on the topic, nothing on a group.",
+  "confluent-7.9.1": [
+    {
+      "step": "v1",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 1
+      },
+      "from_ms": 1795779771443,
+      "to_ms": 1795779771892
+    },
+    {
+      "step": "v2",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"},{\\\"name\\\":\\\"channel\\\",\\\"type\\\":\\\"string\\\",\\\"default\\\":\\\"web\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 2
+      },
+      "from_ms": 1795779773097,
+      "to_ms": 1795779773137
+    },
+    {
+      "step": "v3",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"},{\\\"name\\\":\\\"channel\\\",\\\"type\\\":\\\"string\\\",\\\"default\\\":\\\"web\\\"},{\\\"name\\\":\\\"note\\\",\\\"type\\\":[\\\"null\\\",\\\"string\\\"],\\\"default\\\":null}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 3
+      },
+      "from_ms": 1795779774343,
+      "to_ms": 1795779774364
+    },
+    {
+      "step": "other",
+      "method": "POST",
+      "path": "/subjects/payments-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 4
+      },
+      "from_ms": 1795779775584,
+      "to_ms": 1795779775785
+    },
+    {
+      "step": "level-subject",
+      "method": "PUT",
+      "path": "/config/orders-value",
+      "body": "{\"compatibility\":\"FULL\"}",
+      "status": 200,
+      "response": {
+        "compatibility": "FULL"
+      },
+      "from_ms": 1795779776991,
+      "to_ms": 1795779777079
+    },
+    {
+      "step": "level-global",
+      "method": "PUT",
+      "path": "/config",
+      "body": "{\"compatibility\":\"BACKWARD_TRANSITIVE\"}",
+      "status": 200,
+      "response": {
+        "compatibility": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779778285,
+      "to_ms": 1795779778301
+    },
+    {
+      "step": "mode-global",
+      "method": "PUT",
+      "path": "/mode",
+      "body": "{\"mode\":\"READONLY\"}",
+      "status": 200,
+      "response": {
+        "mode": "READONLY"
+      },
+      "from_ms": 1795779779502,
+      "to_ms": 1795779779542
+    },
+    {
+      "step": "mode-back",
+      "method": "PUT",
+      "path": "/mode",
+      "body": "{\"mode\":\"READWRITE\"}",
+      "status": 200,
+      "response": {
+        "mode": "READWRITE"
+      },
+      "from_ms": 1795779780749,
+      "to_ms": 1795779780768
+    },
+    {
+      "step": "level-removed",
+      "method": "DELETE",
+      "path": "/config/orders-value",
+      "status": 200,
+      "response": {
+        "compatibilityLevel": "FULL"
+      },
+      "from_ms": 1795779781972,
+      "to_ms": 1795779781992
+    },
+    {
+      "step": "soft-v2",
+      "method": "DELETE",
+      "path": "/subjects/orders-value/versions/2",
+      "status": 200,
+      "response": 2,
+      "from_ms": 1795779783196,
+      "to_ms": 1795779783219
+    },
+    {
+      "step": "soft-v1",
+      "method": "DELETE",
+      "path": "/subjects/orders-value/versions/1",
+      "status": 200,
+      "response": 1,
+      "from_ms": 1795779784424,
+      "to_ms": 1795779784445
+    },
+    {
+      "step": "hard-v1",
+      "method": "DELETE",
+      "path": "/subjects/orders-value/versions/1?permanent=true",
+      "status": 200,
+      "response": 1,
+      "from_ms": 1795779785651,
+      "to_ms": 1795779785677
+    },
+    {
+      "step": "soft-subject",
+      "method": "DELETE",
+      "path": "/subjects/payments-value",
+      "status": 200,
+      "response": [
+        1
+      ],
+      "from_ms": 1795779786882,
+      "to_ms": 1795779786914
+    },
+    {
+      "step": "hard-subject",
+      "method": "DELETE",
+      "path": "/subjects/payments-value?permanent=true",
+      "status": 200,
+      "response": [
+        1
+      ],
+      "from_ms": 1795779788119,
+      "to_ms": 1795779788138
+    },
+    {
+      "step": "context",
+      "method": "POST",
+      "path": "/subjects/:.ctx1:orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 1
+      },
+      "from_ms": 1795779789346,
+      "to_ms": 1795779789375
+    },
+    {
+      "step": "again-v4",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"},{\\\"name\\\":\\\"tag\\\",\\\"type\\\":\\\"string\\\",\\\"default\\\":\\\"\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 5
+      },
+      "from_ms": 1795779790580,
+      "to_ms": 1795779790602
+    },
+    {
+      "step": "end-subjects",
+      "method": "GET",
+      "path": "/subjects?deleted=true",
+      "status": 200,
+      "response": [
+        ":.ctx1:orders-value",
+        "orders-value"
+      ],
+      "from_ms": 1795779791809,
+      "to_ms": 1795779791869
+    },
+    {
+      "step": "end-versions",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions?deleted=true",
+      "status": 200,
+      "response": [
+        2,
+        3,
+        4
+      ],
+      "from_ms": 1795779793077,
+      "to_ms": 1795779793087
+    },
+    {
+      "step": "end-version-2",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/2?deleted=true",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 2,
+        "id": 2,
+        "schema": "{\"type\":\"record\",\"name\":\"Order\",\"namespace\":\"shop\",\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"channel\",\"type\":\"string\",\"default\":\"web\"}]}"
+      },
+      "from_ms": 1795779794293,
+      "to_ms": 1795779794304
+    },
+    {
+      "step": "end-version-3",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/3?deleted=true",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 3,
+        "id": 3,
+        "schema": "{\"type\":\"record\",\"name\":\"Order\",\"namespace\":\"shop\",\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"channel\",\"type\":\"string\",\"default\":\"web\"},{\"name\":\"note\",\"type\":[\"null\",\"string\"],\"default\":null}]}"
+      },
+      "from_ms": 1795779795507,
+      "to_ms": 1795779795514
+    },
+    {
+      "step": "end-version-4",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/4?deleted=true",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 4,
+        "id": 5,
+        "schema": "{\"type\":\"record\",\"name\":\"Order\",\"namespace\":\"shop\",\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"tag\",\"type\":\"string\",\"default\":\"\"}]}"
+      },
+      "from_ms": 1795779796719,
+      "to_ms": 1795779796724
+    },
+    {
+      "step": "end-version-3-plain",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/3",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 3,
+        "id": 3,
+        "schema": "{\"type\":\"record\",\"name\":\"Order\",\"namespace\":\"shop\",\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"channel\",\"type\":\"string\",\"default\":\"web\"},{\"name\":\"note\",\"type\":[\"null\",\"string\"],\"default\":null}]}"
+      },
+      "from_ms": 1795779797948,
+      "to_ms": 1795779797961
+    },
+    {
+      "step": "end-config",
+      "method": "GET",
+      "path": "/config",
+      "status": 200,
+      "response": {
+        "compatibilityLevel": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779799166,
+      "to_ms": 1795779799172
+    },
+    {
+      "step": "end-mode",
+      "method": "GET",
+      "path": "/mode",
+      "status": 200,
+      "response": {
+        "mode": "READWRITE"
+      },
+      "from_ms": 1795779800378,
+      "to_ms": 1795779800385
+    },
+    {
+      "step": "end-subject-level",
+      "method": "GET",
+      "path": "/config/orders-value?defaultToGlobal=true",
+      "status": 200,
+      "response": {
+        "compatibilityLevel": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779801594,
+      "to_ms": 1795779801602
+    }
+  ],
+  "karapace-6.2.4": [
+    {
+      "step": "v1",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 1
+      },
+      "from_ms": 1795779832678,
+      "to_ms": 1795779832733
+    },
+    {
+      "step": "v2",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"},{\\\"name\\\":\\\"channel\\\",\\\"type\\\":\\\"string\\\",\\\"default\\\":\\\"web\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 2
+      },
+      "from_ms": 1795779833937,
+      "to_ms": 1795779833951
+    },
+    {
+      "step": "v3",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"},{\\\"name\\\":\\\"channel\\\",\\\"type\\\":\\\"string\\\",\\\"default\\\":\\\"web\\\"},{\\\"name\\\":\\\"note\\\",\\\"type\\\":[\\\"null\\\",\\\"string\\\"],\\\"default\\\":null}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 3
+      },
+      "from_ms": 1795779835152,
+      "to_ms": 1795779835167
+    },
+    {
+      "step": "other",
+      "method": "POST",
+      "path": "/subjects/payments-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 4
+      },
+      "from_ms": 1795779836373,
+      "to_ms": 1795779836397
+    },
+    {
+      "step": "level-subject",
+      "method": "PUT",
+      "path": "/config/orders-value",
+      "body": "{\"compatibility\":\"FULL\"}",
+      "status": 200,
+      "response": {
+        "compatibility": "FULL"
+      },
+      "from_ms": 1795779837603,
+      "to_ms": 1795779837621
+    },
+    {
+      "step": "level-global",
+      "method": "PUT",
+      "path": "/config",
+      "body": "{\"compatibility\":\"BACKWARD_TRANSITIVE\"}",
+      "status": 200,
+      "response": {
+        "compatibility": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779838826,
+      "to_ms": 1795779838846
+    },
+    {
+      "step": "mode-global",
+      "method": "PUT",
+      "path": "/mode",
+      "body": "{\"mode\":\"READONLY\"}",
+      "status": 422,
+      "response": {
+        "error_code": 42204,
+        "message": "Invalid mode: READONLY"
+      },
+      "from_ms": 1795779840051,
+      "to_ms": 1795779840063
+    },
+    {
+      "step": "mode-back",
+      "method": "PUT",
+      "path": "/mode",
+      "body": "{\"mode\":\"READWRITE\"}",
+      "status": 200,
+      "response": {
+        "mode": "READWRITE"
+      },
+      "from_ms": 1795779841268,
+      "to_ms": 1795779841285
+    },
+    {
+      "step": "level-removed",
+      "method": "DELETE",
+      "path": "/config/orders-value",
+      "status": 200,
+      "response": {
+        "compatibility": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779842489,
+      "to_ms": 1795779842512
+    },
+    {
+      "step": "soft-v2",
+      "method": "DELETE",
+      "path": "/subjects/orders-value/versions/2",
+      "status": 200,
+      "response": 2,
+      "from_ms": 1795779843718,
+      "to_ms": 1795779843752
+    },
+    {
+      "step": "soft-v1",
+      "method": "DELETE",
+      "path": "/subjects/orders-value/versions/1",
+      "status": 200,
+      "response": 1,
+      "from_ms": 1795779844956,
+      "to_ms": 1795779844970
+    },
+    {
+      "step": "hard-v1",
+      "method": "DELETE",
+      "path": "/subjects/orders-value/versions/1?permanent=true",
+      "status": 200,
+      "response": 1,
+      "from_ms": 1795779846176,
+      "to_ms": 1795779846188
+    },
+    {
+      "step": "soft-subject",
+      "method": "DELETE",
+      "path": "/subjects/payments-value",
+      "status": 200,
+      "response": [
+        1
+      ],
+      "from_ms": 1795779847393,
+      "to_ms": 1795779847420
+    },
+    {
+      "step": "hard-subject",
+      "method": "DELETE",
+      "path": "/subjects/payments-value?permanent=true",
+      "status": 200,
+      "response": [
+        1
+      ],
+      "from_ms": 1795779848626,
+      "to_ms": 1795779848642
+    },
+    {
+      "step": "context",
+      "method": "POST",
+      "path": "/subjects/:.ctx1:orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 4
+      },
+      "from_ms": 1795779849845,
+      "to_ms": 1795779849873
+    },
+    {
+      "step": "again-v4",
+      "method": "POST",
+      "path": "/subjects/orders-value/versions",
+      "body": "{\"schema\":\"{\\\"type\\\":\\\"record\\\",\\\"name\\\":\\\"Order\\\",\\\"namespace\\\":\\\"shop\\\",\\\"fields\\\":[{\\\"name\\\":\\\"id\\\",\\\"type\\\":\\\"string\\\"},{\\\"name\\\":\\\"amount\\\",\\\"type\\\":\\\"long\\\"},{\\\"name\\\":\\\"tag\\\",\\\"type\\\":\\\"string\\\",\\\"default\\\":\\\"\\\"}]}\"}",
+      "status": 200,
+      "response": {
+        "id": 5
+      },
+      "from_ms": 1795779851078,
+      "to_ms": 1795779851092
+    },
+    {
+      "step": "end-subjects",
+      "method": "GET",
+      "path": "/subjects?deleted=true",
+      "status": 200,
+      "response": [
+        "orders-value",
+        ":.ctx1:orders-value"
+      ],
+      "from_ms": 1795779852297,
+      "to_ms": 1795779852304
+    },
+    {
+      "step": "end-versions",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions?deleted=true",
+      "status": 200,
+      "response": [
+        2,
+        3,
+        4
+      ],
+      "from_ms": 1795779853508,
+      "to_ms": 1795779853513
+    },
+    {
+      "step": "end-version-2",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/2?deleted=true",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 2,
+        "id": 2,
+        "schema": "{\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"default\":\"web\",\"name\":\"channel\",\"type\":\"string\"}],\"name\":\"Order\",\"namespace\":\"shop\",\"type\":\"record\"}"
+      },
+      "from_ms": 1795779854718,
+      "to_ms": 1795779854731
+    },
+    {
+      "step": "end-version-3",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/3?deleted=true",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 3,
+        "id": 3,
+        "schema": "{\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"default\":\"web\",\"name\":\"channel\",\"type\":\"string\"},{\"default\":null,\"name\":\"note\",\"type\":[\"null\",\"string\"]}],\"name\":\"Order\",\"namespace\":\"shop\",\"type\":\"record\"}"
+      },
+      "from_ms": 1795779855935,
+      "to_ms": 1795779855947
+    },
+    {
+      "step": "end-version-4",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/4?deleted=true",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 4,
+        "id": 5,
+        "schema": "{\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"default\":\"\",\"name\":\"tag\",\"type\":\"string\"}],\"name\":\"Order\",\"namespace\":\"shop\",\"type\":\"record\"}"
+      },
+      "from_ms": 1795779857153,
+      "to_ms": 1795779857160
+    },
+    {
+      "step": "end-version-3-plain",
+      "method": "GET",
+      "path": "/subjects/orders-value/versions/3",
+      "status": 200,
+      "response": {
+        "subject": "orders-value",
+        "version": 3,
+        "id": 3,
+        "schema": "{\"fields\":[{\"name\":\"id\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"default\":\"web\",\"name\":\"channel\",\"type\":\"string\"},{\"default\":null,\"name\":\"note\",\"type\":[\"null\",\"string\"]}],\"name\":\"Order\",\"namespace\":\"shop\",\"type\":\"record\"}"
+      },
+      "from_ms": 1795779858364,
+      "to_ms": 1795779858374
+    },
+    {
+      "step": "end-config",
+      "method": "GET",
+      "path": "/config",
+      "status": 200,
+      "response": {
+        "compatibilityLevel": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779859577,
+      "to_ms": 1795779859586
+    },
+    {
+      "step": "end-mode",
+      "method": "GET",
+      "path": "/mode",
+      "status": 200,
+      "response": {
+        "mode": "READWRITE"
+      },
+      "from_ms": 1795779860791,
+      "to_ms": 1795779860799
+    },
+    {
+      "step": "end-subject-level",
+      "method": "GET",
+      "path": "/config/orders-value?defaultToGlobal=true",
+      "status": 200,
+      "response": {
+        "compatibilityLevel": "BACKWARD_TRANSITIVE"
+      },
+      "from_ms": 1795779862009,
+      "to_ms": 1795779862020
+    }
+  ],
+  "rights": {
+    "kafka-3.9.2": [
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "metadata _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "list offsets _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "fetch _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "metadata kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "list offsets kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "fetch kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "metadata _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "list offsets _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "fetch _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "metadata kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "list offsets kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "fetch kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "metadata _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "list offsets _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "fetch _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "metadata kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "list offsets kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "fetch kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      }
+    ],
+    "kafka-4.4.0": [
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "metadata _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "list offsets _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "fetch _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "metadata kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "list offsets kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "none",
+        "step": "fetch kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "metadata _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "list offsets _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "fetch _schemas",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "metadata kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "list offsets kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe",
+        "step": "fetch kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "metadata _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "list offsets _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "fetch _schemas",
+        "answer": "ok"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "metadata kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "list offsets kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      },
+      {
+        "user": "probe",
+        "acls": "Describe, Read",
+        "step": "fetch kc-schemalog-absent",
+        "answer": "TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"
+      }
+    ]
+  }
+}

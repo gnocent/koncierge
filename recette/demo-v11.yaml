@@ -1,0 +1,47 @@
+# Démo de la v11, sans Kafka, sans Docker : deux clusters simulés pour juger à
+# l'œil le broker muet. Ce qui a changé : un broker qui ne répond plus à la
+# collecte est écarté le temps d'un cycle et montré périmé (tuile hachurée, badge,
+# bandeau, ligne sous la carte, problème broker_mute, mention « muet » dans
+# l'aperçu d'une action qui le touche), au lieu de ralentir tout le cycle.
+# À regarder : le cluster mute (son broker 7 se tait à la cinquième seconde)
+# comparé au cluster temoin, qui répond, et qui ne montre rien de tout cela.
+# Ce que la démo ne montre pas : la durée « (depuis 3 h 12) » du bandeau, qui
+# n'apparaît qu'après une heure de silence ; le rejeu sous un LSO qui recule et
+# la datation des déplacements (reassignment_*), qu'un Kafka réel seul produit.
+# Le cluster meta montre le journal que la lecture du journal des métadonnées des
+# contrôleurs rend : dix-huit minutes d'événements écrites d'avance par web/e2e/seed
+# (sans lecteur réel, sans Kafka), dont des événements exacts (heure à la milliseconde),
+# un battement d'ISR de 4,1 s, un trou du journal de 2 min 32 et les événements bornés
+# autour (le topic au nom très long, une réassignation terminée).
+# Depuis le dépôt, après make build : recette/demo-v11.sh, qui lance Koncierge,
+# attend que le broker 7 soit périmé, imprime les faits derrière chaque lien puis
+# les liens directs (http://localhost:8099).
+server:
+  listen: 0.0.0.0:8099
+  data_dir: /tmp/koncierge-demo-v11
+# Sans authentification, tout le monde est operator (bandeau d'avertissement) :
+# les aperçus s'ouvrent sans compte ni mot de passe.
+auth:
+  mode: none
+  # La démo est regardée depuis un autre poste : l'écoute hors de la machine est voulue.
+  allow_unauthenticated_network: true
+clusters:
+  # Le petit cluster du banc dont le broker 7 ne dit plus rien à la collecte à
+  # partir de la cinquième seconde. Ouvert aux actions : les aperçus sont des
+  # plans, rien n'est exécuté tant qu'on ne confirme pas, et le simulateur n'a
+  # aucun Kafka derrière lui.
+  - id: mute
+    name: Broker muet (v11)
+    sim: mute
+    actions: {enabled: true}
+  # Le petit cluster et trois topics d'un domaine paiements, dont l'historique
+  # (dix-huit minutes de journal) est écrit avant le démarrage : voir l'écran du
+  # journal, avec la fenêtre des dix-huit dernières minutes.
+  - id: meta
+    name: Journal des métadonnées (v11)
+    sim: meta
+  # Le même cluster dont tous les brokers répondent : le témoin de comparaison.
+  - id: temoin
+    name: Témoin qui répond
+    sim: small
+    actions: {enabled: true}

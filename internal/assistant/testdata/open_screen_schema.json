@@ -1,0 +1,621 @@
+{
+  "properties": {
+    "about": {
+      "description": "Screen notes: only the notes about this subject: general (about neither a cluster nor a team), team:\u003cname\u003e or cluster:\u003cid\u003e.",
+      "type": "string"
+    },
+    "actor": {
+      "description": "Screens journal and audit: only the lines by this account name; \"me\" for the person who asks (on audit: Mes actions, the lines of that person alone); \"unknown\" for the changes that no gesture of Koncierge explains.",
+      "type": "string"
+    },
+    "alert": {
+      "description": "Screen alerts: the number of the alert whose sheet opens (in the alerts in progress).",
+      "type": "integer"
+    },
+    "app": {
+      "description": "The Kafka Streams application, for the screen stream.",
+      "type": "string"
+    },
+    "as": {
+      "description": "Screen teams: portfolios = the portfolios of the teams, objects = the inventory of what the teams own; the flow is the default. Screen notes: subjects = the notes by subject, list = the list; the notes by keyword are the default. List topics or families: the view. map = the map of the surfaces (the view of office, same as no value), time = the rates over the period, table = the table; for the screen flow, only table = the list of its pairs; for the topics only, split = the view Découpage (the topics under and over partitioned, the heaviest partitions and the concentrated topics). Screen alerts: only table (the alerts in progress as a table). Screen events: only list (the table; the frieze is the default). Screen operations: only table (the history as a table). Screen moves: only table (the jobs as a table; the frieze is the default). Screen schemas: only table (the subjects as a table; the blocks are the default). Screens journal and audit: only table (the table; the frieze is the default). Screen replays: advance = the advance of the replays, table = the table; the flow is the default. Screen approvals: kinds = the requests by kind of gesture, table = the table; the requests due are the default. List groups: blocks = the blocks (the view of office, left out of the address), time, topology = the topology of the consumers, table. Screen connect: workers, table ; the tiles are the default.",
+      "enum": [
+        "map",
+        "time",
+        "split",
+        "table",
+        "list",
+        "objects",
+        "blocks",
+        "topology",
+        "workers",
+        "advance",
+        "kinds",
+        "portfolios",
+        "subjects"
+      ],
+      "type": "string"
+    },
+    "at": {
+      "description": "Date of the state to read, RFC 3339 with its offset, or a duration before now such as -2h; now when left out.",
+      "type": "string"
+    },
+    "balance": {
+      "description": "List groups: how the load is shared between the members: balanced, unbalanced, idle (a member has no partition), no_member, unmeasured (the rates are not known), not_applicable (a share or manual group).",
+      "enum": [
+        "balanced",
+        "unbalanced",
+        "idle",
+        "no_member",
+        "unmeasured",
+        "not_applicable"
+      ],
+      "type": "string"
+    },
+    "broker": {
+      "description": "The broker, for the screen broker.",
+      "type": "integer"
+    },
+    "by": {
+      "description": "What the screen spread compares: broker (the default) or rack.",
+      "enum": [
+        "broker",
+        "rack"
+      ],
+      "type": "string"
+    },
+    "class": {
+      "description": "Screen connect: only the connectors of this class (connector.class), as connectors takes it.",
+      "type": "string"
+    },
+    "cluster": {
+      "description": "Id of the cluster (list_clusters); may be left out when there is only one.",
+      "type": "string"
+    },
+    "color": {
+      "description": "List topics, view map: what the colour of a tile tells. throughput = the rates (no alarm), lag = the lag of the consumer groups, under_replicated = the replication, retention = how full the retention is, unread = the topics that no consumer group reads.",
+      "enum": [
+        "throughput",
+        "lag",
+        "under_replicated",
+        "retention",
+        "unread"
+      ],
+      "type": "string"
+    },
+    "connect": {
+      "description": "Screen connect: the Kafka Connect cluster whose connectors the list keeps (in= in the address), by its name as connectors gives it. Screen connector: the Kafka Connect cluster of the connector; may be left out when the connector name is found in one cluster only. Screen connect with peek: idem.",
+      "type": "string"
+    },
+    "connect_health": {
+      "description": "Screen connect: the Kafka Connect cluster whose health opens on the right (health= in the address), by its name as connectors gives it. Not health, which is the level of the lists.",
+      "type": "string"
+    },
+    "connector": {
+      "description": "Screen connector: the connector, by its exact name as connectors gives it; its sheet opens (the view: flow, config or history; none for its summary).",
+      "type": "string"
+    },
+    "coordinator": {
+      "description": "List groups: those that this broker coordinates, by its identifier (7).",
+      "type": "string"
+    },
+    "draft": {
+      "description": "Screen courriers: the identifier of the draft to open (the draft tab only; an identifier that is not one of the person's is said by the page).",
+      "type": "integer"
+    },
+    "entity": {
+      "description": "List quotas: the type of entity.",
+      "enum": [
+        "user",
+        "client-id",
+        "ip"
+      ],
+      "type": "string"
+    },
+    "entry": {
+      "description": "Screens journal and audit: the number of the line of the journal to open (1 or more).",
+      "type": "integer"
+    },
+    "environment": {
+      "description": "Keep one environment: production, backup, preproduction, qualification, integration, development, or none for the clusters that declare none.",
+      "type": "string"
+    },
+    "family": {
+      "description": "Lists topics, groups: only those of this family.",
+      "type": "string"
+    },
+    "from": {
+      "description": "The screen compare: the date before, RFC 3339 with its offset, or a duration before now such as -6h; one hour before the second date when left out.",
+      "type": "string"
+    },
+    "group": {
+      "description": "The consumer group, for the screen group; with a topic (screen topic or group), the reading of that topic by that consumer group; or to show only it on the flow.",
+      "type": "string"
+    },
+    "health": {
+      "description": "Lists topics (ok, under_replicated, under_min_isr, offline; by inclusion: under_replicated also keeps the topics with a partition under min ISR or offline, under_min_isr those also offline, ok those with none of the three), groups and families (ok, warn, bad): only that health.",
+      "enum": [
+        "ok",
+        "under_replicated",
+        "under_min_isr",
+        "offline",
+        "warn",
+        "bad"
+      ],
+      "type": "string"
+    },
+    "highlight": {
+      "description": "A zone of the screen to outline: problems or map on the overview; figures, disks or curves on a broker; flow on a topic, a consumer group, or the reading of a topic by a consumer group.",
+      "type": "string"
+    },
+    "host": {
+      "description": "List groups: those with a member on this client address (10.20.3.14).",
+      "type": "string"
+    },
+    "job": {
+      "description": "Screen operations: the number of the reassignment whose report opens in the history. Screen replays: the number of the job whose sheet opens (the sheet shows in the flow, the advance and the table). Screen moves: the number of the reassignment shown.",
+      "type": "integer"
+    },
+    "kind": {
+      "description": "Screen events: only the events of this kind (brokers, topics, partitions, groups, collection, connect, schema, acl).",
+      "enum": [
+        "brokers",
+        "topics",
+        "partitions",
+        "groups",
+        "collection",
+        "connect",
+        "schema",
+        "acl"
+      ],
+      "type": "string"
+    },
+    "kw": {
+      "description": "Screen notes: only the notes with this keyword.",
+      "type": "string"
+    },
+    "layer": {
+      "description": "The layer of the map of the overview: flow (the default), disk, leaders, replication, requests.",
+      "enum": [
+        "flow",
+        "disk",
+        "leaders",
+        "replication",
+        "requests"
+      ],
+      "type": "string"
+    },
+    "level": {
+      "description": "Screen events: only the events of this gravity (warn = to watch, severe = serious).",
+      "enum": [
+        "warn",
+        "severe"
+      ],
+      "type": "string"
+    },
+    "machine": {
+      "description": "The machine, for the screen machine.",
+      "type": "string"
+    },
+    "map": {
+      "description": "The view of the overview: evolution (the brokers over the period), spread (the v33 name, still accepted: it opens the screen spread), flow, table. The map itself is the default, without a value.",
+      "enum": [
+        "evolution",
+        "spread",
+        "flow",
+        "table"
+      ],
+      "type": "string"
+    },
+    "measure": {
+      "description": "The measure of the screen spread: replicas, leaders, disk, produced (the default), read, cpu, ram.",
+      "enum": [
+        "replicas",
+        "leaders",
+        "disk",
+        "produced",
+        "read",
+        "cpu",
+        "ram"
+      ],
+      "type": "string"
+    },
+    "mechanism": {
+      "description": "List accounts: the SCRAM mechanism.",
+      "enum": [
+        "SCRAM-SHA-256",
+        "SCRAM-SHA-512"
+      ],
+      "type": "string"
+    },
+    "members": {
+      "description": "The members of the consumer groups in the flow (the switch « Détail des consommateurs »): a column of members before the consumer groups; on by default when the flow is zoomed on a consumer group.",
+      "type": "boolean"
+    },
+    "min_bytes": {
+      "description": "Lists topics, families: at least this many bytes (1 Gio = 1073741824).",
+      "type": "integer"
+    },
+    "min_lag": {
+      "description": "Lists topics, groups, families: at least this many messages behind.",
+      "type": "integer"
+    },
+    "min_mean_size": {
+      "description": "List topics: messages of at least this many bytes on average.",
+      "type": "integer"
+    },
+    "min_partitions": {
+      "description": "List topics: at least this many partitions.",
+      "type": "integer"
+    },
+    "mode": {
+      "description": "The screen messages, with a topic: read (the default) or produce (the form to write messages, which the person still previews and approves). The content of a message never goes through here.",
+      "enum": [
+        "read",
+        "produce"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "List acls: the name of the resource holds this text.",
+      "type": "string"
+    },
+    "nature": {
+      "description": "One set of values by list (a value of the other list is ignored). Groups: only the applications (app), the consumer groups of the sinks of Connect and of its workers (connect) or the Kafka Streams applications (streams). Topics: user (the topics of the applications, the default), kafka (Kafka's own), streams (Kafka Streams), connect (Connect and MirrorMaker 2), other (a name that starts with _), all. A search by name (q) without nature looks in all of them. Screens journal and audit: only the lines of this nature (actions: what people did in Koncierge, reads, changes: what the collection saw change on a cluster, denied; all, the default).",
+      "enum": [
+        "user",
+        "kafka",
+        "streams",
+        "connect",
+        "other",
+        "all",
+        "app",
+        "actions",
+        "reads",
+        "changes",
+        "denied"
+      ],
+      "type": "string"
+    },
+    "net": {
+      "description": "List groups: those with a member in this sub-network (10.20.3.0/24, fd00:10:5::/48).",
+      "type": "string"
+    },
+    "no_acl": {
+      "description": "List accounts: only the accounts that no ACL names.",
+      "type": "boolean"
+    },
+    "note": {
+      "description": "The id of a note of the organization, for the screen note (its link, from the guide, ends with note=\u003cid\u003e).",
+      "type": "integer"
+    },
+    "object": {
+      "description": "Screens journal and audit: only the lines about this object (a topic, a consumer group, a connector, a subject).",
+      "type": "string"
+    },
+    "open": {
+      "description": "Lists acls, accounts, quotas: the object that opens in the column on the right: p:\u003cprincipal\u003e (the rights of a principal, p:User:alice), q:\u003centity\u003e (a quota entity, as the quotas list names it, type=name joined by +), settings (the settings of the authorizer) or who (the rights of a principal to choose). Screen teams: team:\u003cname\u003e (the sheet of a team), t:\u003ctopic\u003e or g:\u003cgroup\u003e (the sheet of a topic or a consumer group of the flow).",
+      "type": "string"
+    },
+    "operation": {
+      "description": "List acls: the operation.",
+      "enum": [
+        "All",
+        "Read",
+        "Write",
+        "Create",
+        "Delete",
+        "Alter",
+        "Describe",
+        "ClusterAction",
+        "DescribeConfigs",
+        "AlterConfigs",
+        "IdempotentWrite",
+        "CreateTokens",
+        "DescribeTokens"
+      ],
+      "type": "string"
+    },
+    "panel": {
+      "description": "Screen alerts: the pane. history = the alerts that are over, rules = the rules, channels = the channels of the notifications; left out, the alerts in progress. Screen operations: the pane. declared = the operations declared, history = the history (the frieze, or the table with as), versions = the v33 name, still accepted: it opens the screen versions; left out, the operation in progress.",
+      "enum": [
+        "history",
+        "rules",
+        "channels",
+        "declared",
+        "versions"
+      ],
+      "type": "string"
+    },
+    "partition": {
+      "description": "The partition, for the tabs messages, history and curves of a topic.",
+      "type": "integer"
+    },
+    "peek": {
+      "description": "Screen connect: the connector whose summary opens on the right of the list, by its exact name as connectors gives it (connect then says which Connect cluster, when two have the name); the list stays.",
+      "type": "string"
+    },
+    "permission": {
+      "description": "List acls: allow or deny.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "physical": {
+      "description": "The physical view of the flow: its middle stage is the brokers (by rack at the level of the cluster) instead of the partitions of the topic zoomed (logical view).",
+      "type": "boolean"
+    },
+    "principal": {
+      "description": "List acls: the principal holds this text (User:alice).",
+      "type": "string"
+    },
+    "problem": {
+      "description": "The id of a problem (cluster_status), highlighted on the map of the overview.",
+      "type": "string"
+    },
+    "q": {
+      "description": "Lists topics, groups, families, accounts, quotas: only the names that hold this text. Screen connect: only the connectors whose name or class holds it. Screen notes: only the notes whose title, keywords or text hold it.",
+      "type": "string"
+    },
+    "rack": {
+      "description": "The rack, for the screen rack.",
+      "type": "string"
+    },
+    "readers": {
+      "description": "List topics: none = read by no consumer group (unread, no reader), any = read by a consumer group.",
+      "enum": [
+        "any",
+        "none"
+      ],
+      "type": "string"
+    },
+    "request": {
+      "description": "Screen approvals: the number of the request whose sheet opens.",
+      "type": "integer"
+    },
+    "screen": {
+      "description": "The screen.",
+      "enum": [
+        "accounts",
+        "acls",
+        "alerts",
+        "approvals",
+        "audit",
+        "broker",
+        "clusters",
+        "compare",
+        "connect",
+        "connector",
+        "courriers",
+        "events",
+        "families",
+        "flow",
+        "group",
+        "groups",
+        "health",
+        "journal",
+        "machine",
+        "messages",
+        "moves",
+        "note",
+        "notes",
+        "operations",
+        "overview",
+        "quotas",
+        "rack",
+        "replays",
+        "rights",
+        "schemas",
+        "settings",
+        "spread",
+        "stream",
+        "streams",
+        "teams",
+        "topic",
+        "topics",
+        "versions"
+      ],
+      "type": "string"
+    },
+    "section": {
+      "description": "Screen settings: the section to open (its identifier, as the page lists it); an unknown one falls back on the first section.",
+      "type": "string"
+    },
+    "seen": {
+      "description": "Screen operations: the start (milliseconds since 1970) of the restart seen whose check opens in the history.",
+      "type": "integer"
+    },
+    "sort": {
+      "description": "Screen connect: the order of the list; health (what is wrong first) is the default and sets nothing. lag is the lag of the consumer group of a sink. Screen clusters: sick (the sickest first, the default and sets nothing), env, name, activity.",
+      "enum": [
+        "health",
+        "failed_tasks",
+        "failures",
+        "lag",
+        "name",
+        "sick",
+        "env",
+        "activity"
+      ],
+      "type": "string"
+    },
+    "source": {
+      "description": "Screen health, with cluster: open the detail of this source of the cluster.",
+      "enum": [
+        "metadata",
+        "offsets",
+        "metalog",
+        "agents",
+        "connect",
+        "registry"
+      ],
+      "type": "string"
+    },
+    "split": {
+      "description": "List topics: only the topics under partitioned, over partitioned, concentrated (held by half of the brokers or fewer) or that break the rule of the racks (rule): the verdicts of topics_partitioning, from the thresholds in force (alerts.partitioning).",
+      "enum": [
+        "under",
+        "over",
+        "concentrated",
+        "rule"
+      ],
+      "type": "string"
+    },
+    "state": {
+      "description": "List groups: their state in Kafka. Screen approvals: the state of the requests (pending is the default, then running, executed, failed, refused, withdrawn, expired, all). Screen connect: only the connectors in this state (FAILED: the connector or one of its tasks).",
+      "enum": [
+        "Stable",
+        "PreparingRebalance",
+        "CompletingRebalance",
+        "Empty",
+        "Dead",
+        "Assigning",
+        "Reconciling",
+        "NotReady",
+        "Unknown",
+        "pending",
+        "running",
+        "executed",
+        "failed",
+        "refused",
+        "withdrawn",
+        "expired",
+        "all",
+        "FAILED",
+        "PAUSED",
+        "RUNNING",
+        "OTHER"
+      ],
+      "type": "string"
+    },
+    "sub": {
+      "description": "The sub-view of a consumer group under its view. View topics (Retard): treemap (the view 'Par topic', by default), time (the lag in time), retention (the corridor of the retention), curves and heatmap (the lag over time), messages (the table). View members (Membres): balance (the balance, the default when the distribution has an object), treemap, machines, time, messages. The others fall back on the one of office.",
+      "enum": [
+        "treemap",
+        "machines",
+        "time",
+        "messages",
+        "retention",
+        "curves",
+        "heatmap",
+        "balance",
+        "flow"
+      ],
+      "type": "string"
+    },
+    "subject": {
+      "description": "Screen events: only the events about this object, exactly (a broker id, a topic, a consumer group). Screen schemas: the subject whose page opens, as named in the registry (with view for one of its sub-views).",
+      "type": "string"
+    },
+    "tab": {
+      "description": "The pane of a topic or of a broker. Topic: summary (the default), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity. The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default), replicas, health, restarts, config, activity. Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).",
+      "enum": [
+        "summary",
+        "messages",
+        "partitions",
+        "consumers",
+        "config",
+        "activity",
+        "placement",
+        "history",
+        "curves",
+        "schemas",
+        "access",
+        "masking",
+        "replicas",
+        "health",
+        "restarts",
+        "yaml",
+        "sent"
+      ],
+      "type": "string"
+    },
+    "tag": {
+      "description": "List topics: only those with this tag.",
+      "type": "string"
+    },
+    "team": {
+      "description": "Lists topics, groups, acls, accounts, quotas: only those of this team (by principal for acls, accounts, quotas); - for those that no team owns. Screen teams: the drawing is narrowed to this team (- for what no team owns).",
+      "type": "string"
+    },
+    "to": {
+      "description": "The screen compare: the date after, RFC 3339 with its offset, or now, or a duration before now; now when left out.",
+      "type": "string"
+    },
+    "topic": {
+      "description": "The topic, for the screen topic, or to show only it on the flow, or with group for the reading of that topic by that consumer group; for the list groups, only the consumer groups that read it.",
+      "type": "string"
+    },
+    "trend": {
+      "description": "List groups: only those whose lag rises, stays (within 5 % of what is produced) or falls, or that are up to date.",
+      "enum": [
+        "rising",
+        "stable",
+        "falling",
+        "up_to_date"
+      ],
+      "type": "string"
+    },
+    "type": {
+      "description": "List acls: the type of resource. Screen connect: only the sources, or only the sinks. Screen teams with as=objects: topic, group or principal.",
+      "enum": [
+        "topic",
+        "group",
+        "cluster",
+        "transactional_id",
+        "delegation_token",
+        "user",
+        "source",
+        "sink",
+        "principal"
+      ],
+      "type": "string"
+    },
+    "view": {
+      "description": "Screen moves: list (the partitions of the job as a list; their flow is the default). Screen compare: flux (the replicas moved, broker to broker), table (the partitions); the drawing by rack is the default. Screen versions: history (the history by machine), table; the map is the default, without a value. Screen settings: versions (the versions of the settings) or exchange (export and import); the sections are the default. Screen clusters: dense (the Compacte) or table (the Table); the blocks are the default. Screen connector: the pane of its sheet (flow, config or history; none for its summary). The view of a consumer group: flow (the summary), topics (the lag of the topics read), members, access, activity; messages and time, of before the tabs, open members and topics; of a Kafka Streams application (screen stream): members or activity, none for its summary. A broker (tab replicas): now, compare, time, rank. A topic: the view put forward in its pane. partitions: placement, balance, table; activity: history, curves, changes; consumers: table; config: schemas, access, masking; messages: table, raw. Screen schemas, with a subject: history, version, diff, usage.",
+      "enum": [
+        "access",
+        "activity",
+        "all",
+        "balance",
+        "changes",
+        "compare",
+        "config",
+        "curves",
+        "dense",
+        "diff",
+        "disk",
+        "exchange",
+        "flow",
+        "flux",
+        "history",
+        "list",
+        "masking",
+        "members",
+        "messages",
+        "now",
+        "placement",
+        "rank",
+        "rate",
+        "raw",
+        "rebalances",
+        "repl",
+        "retention",
+        "sat",
+        "schemas",
+        "table",
+        "time",
+        "topics",
+        "usage",
+        "version",
+        "versions"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "screen"
+  ],
+  "type": "object"
+}

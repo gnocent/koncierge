@@ -1,0 +1,38 @@
+# Démo de la v27, sans Kafka, sans Docker : « réglages en base et super administrateur ».
+# C'est un YAML « d'avant » complet : au premier démarrage, Koncierge importe en base ses
+# sections (clusters, équipes, masquage, alertes) en version 1, puis ne les relit plus ; ce
+# fichier ne garde que l'amorçage (server, auth). Les deux clés nouvelles sont ici :
+# auth.super_admins (le compte qui voit l'écran des réglages) et server.secrets_dir (le seul
+# dossier où les fichiers de secrets des réglages peuvent se trouver).
+# recette/demo-v27.sh le copie sous /tmp, remplace le port, le dossier de travail et l'adresse
+# d'écoute, crée les comptes locaux et les fichiers de secrets factices du dossier, lance le
+# serveur, puis prépare par l'API quelques versions (une équipe, un seuil, un cluster).
+# L'amorçage (server, auth) vient en premier ; le script ne change que le port, le dossier de travail et l'adresse d'écoute.
+server:
+  listen: 0.0.0.0:8127
+  data_dir: /tmp/koncierge-demo-v27/data
+  secrets_dir: /tmp/koncierge-demo-v27/secrets
+auth:
+  mode: local
+  super_admins: [super]
+# Atelier est ouvert aux actions ; Lyon lit son accès dans un fichier du dossier des secrets.
+clusters:
+  - {id: atelier, name: Atelier, sim: small, actions: {enabled: true, produce: true}}
+  - {id: lyon, name: Lyon, sim: small, sasl: {mechanism: PLAIN, username: demo, password_file: /tmp/koncierge-demo-v27/secrets/lyon.pw}}
+teams:
+  - name: ventes
+    topics: ['^(orders|clickstream)$']
+    groups: ['^(billing|analytics|clickstream)']
+    principals: ['^User:(orders|clickstream)-']
+  - name: paiements
+    topics: ['^payments$']
+    groups: ['^payments-']
+    principals: ['^User:payments-']
+masking:
+  hash_key_file: /tmp/koncierge-demo-v27/secrets/hash.key
+  rules:
+    - {name: pii-cle, topics: ['orders'], fields: [key], method: last-4, category: PII}
+alerts:
+  min_duration: 2m
+  saturation_days: 7
+  abandoned_days: 3

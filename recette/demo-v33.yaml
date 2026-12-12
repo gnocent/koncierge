@@ -1,0 +1,81 @@
+# Configuration of the demo of the v33 (recette/demo-v33.sh), without Kafka and without Docker: the bootstrap (server, auth with ops as the
+# super administrator), the delay of the alerts, the channels of the notifications and the clusters of the demo of the lots. The script
+# appends the clusters of recette/demo-v29-accueil.yaml (flotte, perdu, jamais and c01 to c37) to the list below, replaces the port, the working
+# folder and the addresses of the receiver of the channels, and creates the local account ops. Only simulated data. The clusters are those of
+# web/e2e/serve.sh (same ids, same presets), where the specs of each lot read them.
+#   - R33: parc (two simulated Connect clusters whose plugins differ), ambigu and declare (the internal topics of a Connect), annule (the
+#     reassignments of `fleet`, to cancel; open to actions).
+#   - B3c: clients (four groups whose clients change; ten days of readings written before the start by web/e2e/seed -clients).
+#   - D3c: the channels webhook (type mattermost, at most 2 messages an hour: the rest is held for the digest) and mail, which reach the
+#     receiver recette/canaux-local on 127.0.0.1; racine (rack lost 60 s after the start) gives them something to say.
+#   - E4: streams33 (two applications of Kafka Streams over 72 hours).
+#   - C4a: atelier (open to produce): the script writes a topic of messages, a group and two saved readings through the API.
+#   - D4a: chronique (the preset meta, with the cases of the chronicle written by web/e2e/seed -chronicle).
+#   - F3a: upgrade (twelve brokers, eleven climbed from 3.9 to 4.0, the twelfth forgotten: the map and the history of the versions, written
+#     for the first reading by web/e2e/seed -upgrade) and demote (the same climb, to take the leaders away from a broker and give them back).
+#   - J1a: the composed message. The photos come from any object (a broker or a topic of atelier, a group, an alert of racine), the mail
+#     goes through the relay of recette/canaux-local to the addresses of two teams (domain .invalid: nothing can answer there).
+#   - D3c, the cap: the rule cpu-demo rings (severity warn) on each broker of racine, far over the 2 messages an hour of the webhook; the
+#     rest is held for the digest, sent at the end of the clock hour.
+server:
+  listen: 0.0.0.0:8133
+  data_dir: /tmp/koncierge-demo-v33/data
+auth:
+  mode: local
+  super_admins: [ops]
+alerts:
+  # Ten seconds, not the 2 minutes of the default: the alerts are there when the demo is looked at.
+  min_duration: 10s
+  # The receiver of the demo (recette/canaux-local), on 127.0.0.1 only: nothing leaves the machine.
+  webhook: {url: "http://127.0.0.1:18133/hook"}
+  mail: {addr: "127.0.0.1:18134", from: "koncierge@demo.local", to: ["exploitation@demo.local"]}
+  notify:
+    public_url: "http://localhost:8133"
+    channels:
+      - {channel: webhook, type: mattermost, min_severity: warn, max_per_hour: 2}
+      - {channel: mail, min_severity: severe}
+  rules:
+    # Warn alerts, for the cap of the webhook (2 an hour): each broker of racine is over this very low line, a simulated metric.
+    - {name: cpu-demo, metric: broker.process_cpu, op: ">", value: 0.0001, severity: warn, clusters: [racine]}
+# The teams of the composed message (J1a): the topics and groups of atelier, and a mail address each (nothing is delivered outside: the relay is local).
+teams:
+  - name: paiement
+    topics: ['^commandes\.']
+    groups: ['^traitement-']
+    mail: {to: [paiement@exemple.invalid, c.durand@exemple.invalid]}
+  - name: exploitation
+    topics: ['^racine\.']
+    mail: {to: [exploitation@exemple.invalid]}
+clusters:
+  - {id: atelier, name: Atelier, environment: preproduction, sim: small, actions: {enabled: true, security: true, produce: true}, collect: {config_interval: 2s}, schema_registry: {sim: true}, connect: [{name: main, sim: true}]}
+  - {id: gestes, name: Gestes, environment: production, sim: gestes, sim_replay: 15m, sim_speed: 30, collect: {consumer_offsets: true}, actions: {enabled: true}}
+  - {id: agents, name: Agents, sim: agents, sim_replay: 15m, sim_speed: 30, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}
+  - {id: mute, name: Mute, sim: mute, actions: {enabled: true}}
+  - {id: demo, name: Demo, environment: development, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: split31, name: Split31, sim: split31, actions: {enabled: true}, collect: {offsets_interval: 1s}}
+  - {id: maintenance, name: Maintenance, sim: rolling, actions: {enabled: true}}
+  - {id: suite, name: Suite, sim: suite, sim_replay: 24h, sim_speed: 6000, collect: {consumer_offsets: true}}
+  - {id: jbod, name: Jbod, sim: jbod, actions: {enabled: true}}
+  - {id: topics32, name: Topics32, sim: topics32, actions: {enabled: true}}
+  - {id: rebut, name: Rebut, sim: cycle, sim_replay: 30m, sim_speed: 60, actions: {enabled: true}, connect: [{name: main, sim: true}]}
+  - {id: histoire, name: Histoire, sim: small, actions: {enabled: true}, connect: [{name: main, sim: true}]}
+  - {id: racine, name: Racine, sim: racine, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}
+  - {id: streams33, name: Streams33, sim: streams33, sim_replay: 72h, sim_speed: 6000, actions: {enabled: true}}
+  - {id: clients, name: Clients, sim: clients-end}
+  - {id: parc, name: Parc, sim: small, connect: [{name: main, sim: true}, {name: lyon, sim: true}]}
+  - {id: ambigu, name: Ambigu, sim: topics30, connect: [{name: main, sim: true}, {name: lyon, sim: true}]}
+  - {id: declare, name: Declare, sim: topics30, connect: [{name: main, sim: true, internal_topics: {config: journal.applicatif, offsets: absent-offsets, status: absent-status}}]}
+  - {id: annule, name: Annule, sim: fleet, sim_replay: 15m, sim_speed: 30, actions: {enabled: true}}
+  - {id: chronique, name: Chronique, sim: meta, sim_replay: 15m, sim_speed: 30}
+  - id: upgrade
+    name: Upgrade
+    sim: upgradepast
+    sim_replay: 25h
+    sim_speed: 4000
+    actions: {enabled: true, approval: [destructive]}
+  - id: demote
+    name: Demote
+    sim: upgradepast
+    sim_replay: 25h
+    sim_speed: 4000
+    actions: {enabled: true, approval: [destructive]}

@@ -1,0 +1,43 @@
+# Configuration of the demo of the v29 (recette/demo-v29.sh), without Kafka and without Docker: the bootstrap (server, auth), the alerts
+# of the lot D1 and the four clusters of the demo of the other lots. The script appends the 40 clusters of recette/demo-v29-accueil.yaml
+# (lot A1: flotte, perdu, jamais and c01 to c37) to the list below, replaces the port, the working folder and the public address, and
+# creates the local account ops. Only simulated data.
+#   - gestes (B2a): the preset gestes, replayed so that the 19th partition of billing-sink has stood still for minutes, open to actions.
+#   - lent (C1a): small, whose reads are slow (150 ms for each fetch of 500 records): the progress of a reading is seen as it goes.
+#   - alertes (D1): the preset agents with twelve rules of thresholds that all cross at once: more than 8 alerts of one cluster, so that
+#     the page groups them by type. The channel is a webhook at a closed local address (127.0.0.1:9): every delivery fails, and the
+#     failure is what the page of the alerts shows of a channel that does not answer.
+#   - refuse (I1): small read by an account that may not describe the groups (Describe on Group is missing): the health of Koncierge says
+#     the right that is missing, not a defect of the collection. perdu and jamais (A1) are the unreachable and the never joined.
+#   - I2 (the captures): no preset exposes two log directories (Spec.SecondLogDir is set by the Go tests only), so no cluster shows it.
+server:
+  listen: 0.0.0.0:8129
+  data_dir: /tmp/koncierge-demo-v29/data
+auth:
+  mode: local
+alerts:
+  # Ten seconds, not the 2 minutes of the default: the alerts are there when the demo is looked at.
+  min_duration: 10s
+  webhook: {url: http://127.0.0.1:9/koncierge-demo}
+  notify:
+    public_url: http://localhost:8129
+    channels:
+      - {channel: webhook, min_severity: info, reminder: 15m}
+  rules:
+    - {name: taille-orders, metric: topic.bytes, op: ">", value: 1, match: '^orders$', clusters: [alertes]}
+    - {name: taille-clickstream, metric: topic.bytes, op: ">", value: 1, match: '^clickstream$', clusters: [alertes]}
+    - {name: taille-payments, metric: topic.bytes, op: ">", value: 1, match: '^payments$', severity: info, clusters: [alertes]}
+    - {name: taille-audit-log, metric: topic.bytes, op: ">", value: 1, match: '^audit-log$', severity: info, clusters: [alertes]}
+    - {name: taille-hot-events, metric: topic.bytes, op: ">", value: 1, match: '^hot-events$', clusters: [alertes]}
+    - {name: taille-legacy-events, metric: topic.bytes, op: ">", value: 1, match: '^legacy-events$', severity: info, clusters: [alertes]}
+    - {name: debit-clickstream, metric: topic.produced, op: ">", value: 1, match: '^clickstream$', severity: info, clusters: [alertes]}
+    - {name: retard-analytics, metric: group.lag_messages, op: ">", value: 0, match: '^analytics$', severity: severe, clusters: [alertes]}
+    - {name: retard-clickstream-agg, metric: group.lag_messages, op: ">", value: 100, match: '^clickstream-agg$', clusters: [alertes]}
+    - {name: cpu-chaud, metric: broker.process_cpu, op: ">", value: 0.4, severity: severe, clusters: [alertes]}
+    - {name: disque-90, metric: host.fs_used_ratio, op: ">", value: 0.9, clusters: [alertes]}
+    - {name: threads-b4, metric: broker.request_handler_idle, op: "<", value: 0.05, severity: severe, brokers: [4], clusters: [alertes]}
+clusters:
+  - {id: gestes, name: Gestes, environment: production, sim: gestes, sim_replay: 15m, sim_speed: 30, collect: {consumer_offsets: true}, actions: {enabled: true}}
+  - {id: lent, name: Lent, environment: preproduction, sim: small, sim_fetch_delay: 150ms}
+  - {id: alertes, name: Alertes, environment: production, sim: agents, metrics: {sim: true, source: jolokia}, hosts: {sim: true}}
+  - {id: refuse, name: Refuse, environment: development, sim: refuse}

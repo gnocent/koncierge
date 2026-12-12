@@ -1,0 +1,69 @@
+# Alertes et seuils
+
+Cette page répond à : comment les problèmes sont-ils notifiés, et comment écrire un seuil de mon cru ?
+
+## Canaux
+
+Sans canal, les problèmes s'affichent dans l'onglet Alertes. Avec `alerts:` dans les réglages, ils partent par webhook ou par un relais SMTP, à leur début et à leur fin.
+
+```yaml
+alerts:
+  min_duration: 2m
+  webhook: {url: https://chat.example/hook, header_files: {Authorization: /run/secrets/chat-token}}
+  mail: {addr: smtp.example:25, from: koncierge@example, to: [oncall@example], password_file: smtp.pw}
+  notify:
+    channels:
+      - {channel: webhook, min_severity: severe, reminder: 15m}
+      - {channel: "team:payments:webhook", type: mattermost, max_per_hour: 20}
+```
+
+- Il y a une alerte par problème, jamais une par partition : perdre une machine fait une seule notification.
+- Une alerte attend `min_duration` (2 min par défaut), et sa fin aussi, pour qu'un problème qui va et vient ne sonne pas à chaque capture.
+- Une alerte qui grossit sonne de nouveau quand un objet de plus, ou une gravité plus haute, a duré aussi longtemps. Au-delà de 50 objets, seul leur nombre est dit.
+- Certains types ne notifient pas par défaut (`alerts.exclude`) : `no_reader`, `disk_imbalance`, `collection_partial`, `leaders_not_preferred`, `members_unbalanced`, `leadership_away`, `eager_rebalances`.
+- L'état est en base : un redémarrage ne répète rien, et une cible en panne est réessayée pendant environ un jour.
+- `type` d'un canal webhook : `generic` (défaut), `teams`, `mattermost` ou `template` (votre propre corps JSON, 16 Kio au plus). `max_per_hour` regroupe le surplus dans un seul résumé ; les alertes sévères et les demandes d'approbation passent toujours. `reminder` (5m à 24h) répète les alertes que personne n'a prises.
+- `min_duration`, `notify` et les règles s'appliquent à l'enregistrement ; les connexions `webhook` et `mail`, `exclude` et `certificates` au prochain redémarrage.
+- Les secrets (mot de passe SMTP, valeurs d'en-têtes) sont lus dans des fichiers, jamais écrits dans le YAML.
+
+## Alertes liées
+
+Quand un rack, une machine ou un broker tombe, les alertes qui suivent (lag, silence, rééquilibrage) sont rangées sous la première, si tous leurs objets ont un réplica sur le broker perdu et s'ouvrent dans les 30 minutes. Le lien est une coïncidence de temps et de lieu, jamais une cause : le texte dit « coïncide avec ». Un canal qui a reçu le début de l'alerte racine ne reçoit pas le début des liées. Dans le doute, une alerte est envoyée.
+
+## Diagnostic et commentaire
+
+Toute alerte confirmée porte un diagnostic fait sans aucun modèle : la cause probable en une phrase, les chiffres qui la fondent et les liens des écrans qui les montrent. Il est dans l'onglet Alertes, dans le webhook (`diagnosis`), dans le courrier et dans l'export. Si l'assistant optionnel a un modèle, un court commentaire suit en seconde notification (`phase: comment`) ; `assistant.alert_comments` en limite le nombre par heure (20 par défaut, 0 pour aucun). Seuls la topologie, les noms et les chiffres vont au modèle, jamais le contenu des messages.
+
+## Délai
+
+Aux réglages par défaut, un broker perdu est notifié environ `min_duration` + 50 s après son arrêt (30 s de capture de topologie, 30 s de passe d'alertes au pire). Un topic silencieux est notifié `silence` + `min_duration` + 30 s après sa dernière écriture.
+
+## Vos propres seuils
+
+`alerts.rules` liste des seuils sur les métriques que lit Koncierge. Elle se trouve dans l'onglet YAML de la section `alerts` et s'applique à l'enregistrement, sans redémarrage. Une règle qui tient pendant sa durée est un problème `rule_crossed`, un par règle, avec ses objets ; il suit le chemin habituel (webhook, courrier, équipes, export).
+
+```yaml
+alerts:
+  rules:
+    - name: network-threads-busy   # unique : minuscules, chiffres, tirets
+      metric: broker.network_idle  # <portée>.<métrique>
+      op: "<"                      # <, <=, > ou >= (entre guillemets)
+      value: 0.3                   # dans l'unité de la métrique
+      for: 5m                      # durée à tenir, et à ne plus tenir pour finir
+      severity: warn               # info, warn (défaut) ou severe
+      brokers: [1, 2]              # facultatif : ces brokers seulement
+```
+
+- Clés facultatives : `clusters`, `brokers` (métriques de brokers et de machines seulement), `match` (hôtes, groupes, topics).
+- La durée compte dans les deux sens. C'est la seule attente : `min_duration` ne s'applique pas.
+- Ce qui n'est pas mesuré n'est pas un franchissement : une valeur de plus de 5 minutes est absente, et une valeur absente ne fait jamais entrer un objet.
+- Une règle fausse empêche le démarrage ; `koncierge check` la nomme (`alerts.rules "<nom>"`).
+- Mettre en silence le nom de la règle la met en silence.
+
+Les métriques utilisables, ainsi que les options `and`, `vs` et le rejeu, sont dans [thresholds-catalogue](thresholds-catalogue.md).
+
+## Voir aussi
+
+- [Catalogue des seuils](thresholds-catalogue.md)
+- [Alertes sur le journal](journal-alerts.md)
+- [Certificats](certificates.md)

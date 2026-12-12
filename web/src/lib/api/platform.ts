@@ -1,0 +1,359 @@
+// Types and calls of the domain "platform" of the koncierge REST API (see web/src/lib/api.ts, the façade).
+import { get, post, put, send } from './http';
+import type { ActionBody } from './actions';
+
+/** What sort of line it is, as the server decides (the page classes nothing): a gesture of Koncierge, a reading, a refusal, or a change the collection saw. */
+export type AuditNature = 'gesture' | 'read' | 'denied' | 'change';
+
+/** One line of the journal: a gesture (an entry of the journal) or, with `change_id`, a change that the collection saw (its id is 0). */
+export interface AuditEntry {
+  id: number;
+  ts: number;
+  actor: string;
+  action: string;
+  target?: string;
+  details?: unknown;
+  /** Absent from an answer that does not filter (an older server, a mock): the line then has no pastille. */
+  nature?: AuditNature;
+  family?: string;
+  /** A change only: `<cluster>/<week>/<id>`, its place (`cursor`, what `cbefore` takes) and the gesture of Koncierge that explains it. */
+  change_id?: string;
+  cursor?: string;
+  gesture?: number;
+  /** A change of replicas only: the job of moves of Koncierge that sent the partition while it was alive (a correlation, not a proof), its kind, its target and who launched it. Absent: nothing says who moved it. */
+  job?: number;
+  job_kind?: string;
+  job_target?: string;
+  job_away?: number[];
+  job_actor?: string;
+}
+
+/** The filters of a page of the journal, all applied by the server. */
+export interface AuditQuery {
+  show?: string;
+  kind?: string[];
+  actor?: string;
+  object?: string;
+  q?: string;
+  from?: number;
+  to?: number;
+  cluster?: string[];
+  platform?: string;
+  /** "Mes actions" only: one way in. */
+  via?: string;
+  /** With the changes that the collection saw. */
+  changes?: boolean;
+  before?: number;
+  cbefore?: string;
+  limit?: number;
+}
+
+/** What the strip of time and the bars of the journal need (GET /audit/summary): counts of the entries that the same filters list. */
+export interface AuditSummary {
+  from: number;
+  to: number;
+  days: number;
+  /** The period asked was longer than `days`: the counts cover the last `days` days only. */
+  clamped: boolean;
+  counts: boolean;
+  /** Why nothing is counted: a text search, or the changes that no gesture explains. */
+  no_counts?: 'text' | 'unknown';
+  total: number;
+  natures: Record<string, number>;
+  families: Record<string, number>;
+  actors: { name: string; count: number }[];
+  clusters: { name: string; count: number }[];
+  width: number;
+  /** Where the columns start: ms east of UTC (the days of the viewer). */
+  offset: number;
+  columns: { start: number; total: number; natures: Record<string, number>; families?: Record<string, number> }[];
+  retention: {
+    gestures: { days: number; oldest?: number };
+    changes: { cluster: string; days: number; oldest?: number; last_capture?: number; reachable: boolean }[];
+  };
+  missing?: string[];
+}
+
+export type Lang = 'fr' | 'en';
+
+export type Theme = 'light' | 'dark' | 'auto';
+
+/** Language and theme of the account (GET/PUT /api/v1/me/prefs). */
+export interface Prefs {
+  lang: Lang;
+  theme: Theme;
+}
+
+/** Answer of GET /api/v1/session (the UI starts there) and of POST /api/v1/login. */
+export interface SessionInfo {
+  mode: 'none' | 'local' | 'ldap';
+  authenticated: boolean;
+  user?: string;
+  /** The role on the clusters that have none of their own for the person; absent when it has none there. */
+  role?: 'reader' | 'operator';
+  /** The caller reads the masked fields of messages in the clear (masking.exempt). */
+  unmasked?: boolean;
+  csrf?: string;
+  /** The person is a super administrator (named in auth.super_admins): the settings are theirs. */
+  super?: boolean;
+  /** The rescue account is open on this server (directory mode, started with the bootstrap variable); told to a super administrator and to that account only. */
+  rescue?: boolean;
+  prefs?: Prefs;
+  /** Absent when the assistant is off; the models of the panel, the default first. */
+  assistant?: { panel: boolean; mcp: boolean; models?: { name: string; label: string }[] };
+}
+
+/** A personal token, which an assistant presents to /mcp. */
+export interface ApiToken {
+  id: number;
+  name: string;
+  created_ms: number;
+  last_used_ms: number;
+  expires_ms: number;
+}
+
+/** A platform access, the secret of a shared agent: never its secret, only what it may do. last_used_ms is 0 when it was never used. */
+export interface PlatformAccess {
+  id: number;
+  name: string;
+  groups: string[];
+  allowed_ips: string[];
+  created_ms: number;
+  created_by: string;
+  last_used_ms: number;
+}
+
+export const platformApi = {
+  list: () => get<PlatformAccess[]>('/platform-accesses'),
+  /** The secret is in this answer and nowhere else. */
+  create: (name: string, groups: string[], allowed_ips: string[]) => post<PlatformAccess & { secret: string }>('/platform-accesses', { name, groups, allowed_ips }),
+  revoke: (id: number) => send<void>('DELETE', `/platform-accesses/${id}`),
+  /** A page of the journal under filters: gestures, and the changes with `changes`. */
+  auditList: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit', { ...q, changes: q.changes ? 1 : undefined }, s).then((r) => r ?? []),
+  /** "Mes actions": open to every account. */
+  /** The counts under the filters of the list (no page): the strip of time, the bars, the retention. */
+  auditSummary: (q: AuditQuery, mine: boolean, s?: AbortSignal) => get<AuditSummary>('/audit/summary', { ...q, limit: undefined, before: undefined, cbefore: undefined, changes: q.changes ? 1 : undefined, mine: mine ? 1 : undefined, tz: -new Date().getTimezoneOffset() }, s),
+  auditMine: (q: AuditQuery, s?: AbortSignal) => get<AuditEntry[] | null>('/audit/mine', { ...q, changes: undefined }, s).then((r) => r ?? []),
+};
+
+export const sessionApi = {
+  get: () => get<SessionInfo>('/session'),
+  login: (user: string, password: string) => post<SessionInfo>('/login', { name: user, password }),
+  logout: () => post<void>('/logout'),
+  changePassword: (old: string, nw: string) => put<void>('/me/password', { old, new: nw }),
+  savePrefs: (lang: Lang, theme: Theme) => put<void>('/me/prefs', { lang, theme }),
+  tokens: () => get<ApiToken[]>('/me/tokens'),
+  createToken: (name: string) => post<ApiToken & { token: string }>('/me/tokens', { name }),
+  revokeToken: (id: number) => send<void>('DELETE', `/me/tokens/${id}`),
+};
+
+/** The colour of a source, of a cluster, of the pastille: none is grey (nothing to judge). */
+export type HealthLevel = 'none' | 'ok' | 'warn' | 'bad';
+export type HealthSource = 'metadata' | 'offsets' | 'metalog' | 'agents' | 'connect' | 'registry';
+export type HealthState = 'ok' | 'late' | 'partial' | 'denied' | 'failing' | 'never' | 'lost' | 'off' | 'sim' | 'blocked';
+/** Why Koncierge sees less than it should: three causes, told apart. */
+export type HealthCause = 'broker_mute' | 'source_denied' | 'server_down';
+
+export interface HealthRight {
+  operation: string;
+  resource: string;
+}
+
+/** One agent of collection (a square of the row of the source "agents"): ok, silent (it does not answer), denied (it refuses the credentials) or never (not tried yet). */
+export interface HealthAgent {
+  name: string;
+  state: 'ok' | 'silent' | 'denied' | 'never';
+}
+
+/** The state of one source of one cluster (GET /api/v1/koncierge/health). */
+export interface HealthCell {
+  source: HealthSource;
+  state: HealthState;
+  level: HealthLevel;
+  cause?: HealthCause;
+  /** Every cause that holds, the first being `cause`: a refused source and a mute broker can hold together, and neither hides the other. */
+  causes?: HealthCause[];
+  /** Age of the last reading that came; -1 when none. */
+  age_ms: number;
+  every_ms?: number;
+  paced_ms?: number;
+  failures?: number;
+  right?: HealthRight;
+  rights?: HealthRight[];
+  muted?: number[];
+  silent?: number;
+  total?: number;
+  /** The agents one by one (the source "agents"), in the order of the cluster. */
+  agents?: HealthAgent[];
+  err?: string;
+  last_at_ms?: number;
+  last_ok_at_ms?: number;
+}
+
+export interface HealthCluster {
+  id: string;
+  name: string;
+  sim?: boolean;
+  lost?: boolean;
+  level: HealthLevel;
+  cells: HealthCell[];
+}
+
+export interface HealthVerdict {
+  level: HealthLevel;
+  /** ok, resources, main_<state> (red), source_<state> (orange). */
+  code: string;
+  phrase: string;
+  cluster?: string;
+  source?: HealthSource;
+}
+
+export interface HealthErrorGroup {
+  cluster: string;
+  source: HealthSource;
+  motif: string;
+  sample: string;
+  count: number;
+  first_at: number;
+  last_at: number;
+}
+
+export interface HealthResources {
+  at: number;
+  heap_bytes: number;
+  sys_bytes: number;
+  goroutines: number;
+  volume_known: boolean;
+  volume_total: number;
+  volume_free: number;
+  used_ratio: number;
+  meta_bytes: number;
+  per_day_bytes: number;
+  growth_7d_bytes: number;
+  /** Days the free room lasts at the pace of the history; -1 when not known. */
+  projection_days: number;
+  level: HealthLevel;
+  reasons?: string[];
+  clusters?: { id: string; week_bytes: number; marks_bytes: number; per_day_bytes: number; store_error?: string; disk_full?: boolean }[];
+}
+
+/** One file of the preview of the diagnostic bundle. */
+export interface DiagnosticFile {
+  name: string;
+  summary: string;
+  size: number;
+  content: string;
+  truncated?: boolean;
+}
+
+/** The preview of the diagnostic bundle (GET /api/v1/koncierge/diagnostic), before the zip is produced. */
+export interface DiagnosticPreview {
+  /** The bundle that the preview shows: the download with this id is that very file. */
+  id: string;
+  name: string;
+  clear: string;
+  files: DiagnosticFile[];
+  left: string[];
+  size: number;
+  zipped: number;
+}
+
+/** The address that downloads the bundle of a preview (its id), the very file that was shown. */
+export const diagnosticUrl = (id: string) => `/api/v1/koncierge/diagnostic?download=1&id=${encodeURIComponent(id)}`;
+
+/** The age of a source over the last hour (GET /api/v1/koncierge/health/curve), held in memory by the server. */
+export interface HealthCurve {
+  cluster: string;
+  source: HealthSource;
+  started_at: number;
+  /** The two limits of the age of the source; 0 when it has no rhythm. */
+  warn_after_ms: number;
+  bad_after_ms: number;
+  points: { at: number; age_ms: number }[];
+}
+
+/** Whether Koncierge manages to watch, never whether a cluster is well. Everything is "since the start" of the server. */
+export interface KonciergeHealth {
+  at: number;
+  started_at: number;
+  verdict: HealthVerdict;
+  clusters: HealthCluster[];
+  resources: HealthResources;
+  errors: HealthErrorGroup[];
+}
+
+/** What is known of one right of Koncierge: held, missing, held for some of the objects seen only (partial), or not established (unknown, which is never "missing"). */
+export type RightState = 'granted' | 'missing' | 'partial' | 'unknown';
+/** What is known of one function: every right held, a right missing or partial, every right missing, a right that is not established, or a service that the cluster does not use. */
+/** `shut`: a gesture that the configuration of the cluster closed on purpose (counted apart, never a degradation). */
+export type FunctionState = 'complete' | 'degraded' | 'closed' | 'unknown' | 'off' | 'shut';
+
+export interface RightNeed {
+  operation: string;
+  resource: string;
+  /** The name of a topic when the right is on that topic alone; absent for all (`*`). */
+  name?: string;
+  state: RightState;
+  /** How the right is known: authorized (the brokers list it) or refused (the collection met a refusal). */
+  evidence?: 'authorized' | 'refused';
+  /** For a right on a set of objects: how many of the objects seen hold it. */
+  have?: number;
+  of?: number;
+}
+
+export interface FunctionRights {
+  id: string;
+  group: 'read' | 'write' | 'service';
+  state: FunctionState;
+  needs: RightNeed[];
+  /** The lines of kafka-acls that grant what is missing. */
+  copy?: string[];
+}
+
+export interface ClusterRights {
+  id: string;
+  name: string;
+  sim?: boolean;
+  /** The gestures are open on this cluster (its configuration). */
+  actions: boolean;
+  /** The last reading of the authorized operations (ms), 0 when never. */
+  read_at: number;
+  err?: string;
+  /** What kind of failure `err` is: the brokers did not answer in time, or the reading kept lacks a part (the last complete one stays). */
+  err_kind?: 'timeout' | 'partial';
+  /** False when the brokers cannot be asked at all. */
+  readable: boolean;
+  next_at?: number;
+  /** When "recheck now" is allowed again (ms). */
+  refresh_at?: number;
+  groups_asked: number;
+  groups_total: number;
+  topics: number;
+  counts: { complete: number; degraded: number; closed: number; unknown: number; shut: number };
+  functions: FunctionRights[];
+  missing: { operation: string; resource: string; name?: string }[];
+  copy: string[];
+}
+
+/** What the account of Koncierge may do on each cluster, as the brokers say it (GET /api/v1/koncierge/rights). */
+export interface KonciergeRights {
+  at: number;
+  every_s: number;
+  clusters: ClusterRights[];
+}
+
+export const platformBaseApi = {
+  /** A plan that the assistant prepared, for the form of its page. */
+  assistantPlan: (id: string) => get<{ cluster: string; kind: string; body: ActionBody }>(`/assistant/plans/${encodeURIComponent(id)}`),
+  /** The journal of a cluster, the latest first, older than the entry `before`. */
+  /** The health of Koncierge itself, for the clusters where the caller has a role. */
+  konciergeHealth: (s?: AbortSignal) => get<KonciergeHealth>('/koncierge/health', {}, s),
+  /** The last hour of the age of one source of one cluster. */
+  konciergeCurve: (cluster: string, source: HealthSource, s?: AbortSignal) => get<HealthCurve>('/koncierge/health/curve', { cluster, source }, s),
+  /** The preview of the diagnostic bundle, without the files in left (super administrators only). */
+  konciergeDiagnostic: (left: string[], s?: AbortSignal) => get<DiagnosticPreview>('/koncierge/diagnostic', { left: left.join(',') }, s),
+  /** What the account of Koncierge may do on each cluster, from memory (the brokers are asked once an hour). */
+  konciergeRights: (s?: AbortSignal) => get<KonciergeRights>('/koncierge/rights', {}, s),
+  /** Asks the brokers of one cluster now, and tells the collection to ask again for what it stopped asking for (super administrators only; once a minute). */
+  konciergeRightsRefresh: (cluster: string) => post<KonciergeRights>('/koncierge/rights/refresh', { cluster }),
+};

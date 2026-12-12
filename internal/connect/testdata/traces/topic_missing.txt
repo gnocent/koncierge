@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Unrecoverable exception from producer send callback
+Caused by: org.apache.kafka.common.errors.UnknownTopicOrPartitionException: This server does not host this topic-partition.

@@ -1,0 +1,138 @@
+import { test, expect } from '@playwright/test';
+import { view } from './frame-helpers';
+import { login } from './helpers';
+
+// The bricks of the frame (`components/frame`), on their page `/_briques`: keyboard, `aria`, one primary action, the dangerous ones apart,
+// the bubble of a long label, the wrap without a menu. Nothing here depends on a clock or on the order of the tests.
+test.describe('the bricks of the frame', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await page.goto('/_briques');
+    await expect(page.getByTestId('bricks-title')).toBeVisible();
+  });
+
+  const ex = (page: import('@playwright/test').Page, id: string) => page.getByTestId(`bricks-${id}`);
+
+  test('the action bar is a toolbar and the arrows move the focus along it, round the ends', async ({ page }) => {
+    const bar = ex(page, 'actionbar-nominal').getByRole('toolbar');
+    await expect(bar).toHaveCount(1);
+    await page.getByTestId('bricks-act-create').first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(ex(page, 'actionbar-nominal').getByTestId('bricks-act-refresh')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(ex(page, 'actionbar-nominal').getByTestId('bricks-act-create')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(ex(page, 'actionbar-nominal').getByTestId('bricks-act-purge')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(ex(page, 'actionbar-nominal').getByTestId('bricks-act-create')).toBeFocused();
+  });
+
+  test('a bar has one primary action at most', async ({ page }) => {
+    await expect(ex(page, 'actionbar-nominal').locator('.act.primary')).toHaveCount(1);
+    await expect(ex(page, 'actionbar-nominal').getByTestId('bricks-act-create')).toHaveClass(/primary/);
+    for (const id of ['actionbar-long', 'actionbar-closed']) await expect(ex(page, id).locator('.act.primary')).toHaveCount(0);
+  });
+
+  test('the dangerous actions come after the separator, and nothing else does', async ({ page }) => {
+    const bar = ex(page, 'actionbar-nominal').getByRole('toolbar');
+    await expect(bar.getByRole('separator')).toHaveCount(1);
+    const order = await bar.evaluate((el) => {
+      const kids = [...el.children];
+      const at = kids.findIndex((k) => k.getAttribute('role') === 'separator');
+      return { at, before: kids.slice(0, at).map((k) => k.classList.contains('danger')), after: kids.slice(at + 1).map((k) => k.getAttribute('data-testid')) };
+    });
+    expect(order.at).toBeGreaterThan(0);
+    expect(order.before.some(Boolean)).toBe(false);
+    expect(order.after).toEqual(['bricks-act-delete', 'bricks-act-purge']);
+    await expect(ex(page, 'actionbar-nominal').locator('.act.danger')).toHaveCount(2);
+  });
+
+  test('a long label is cut on the button and said whole in the bubble', async ({ page }) => {
+    const long = ex(page, 'actionbar-long').getByTestId('bricks-act-long');
+    const shown = (await long.textContent()) ?? '';
+    const full = (await long.getAttribute('aria-label')) ?? '';
+    expect(full).toMatch(/partition/i);
+    expect(shown.length).toBeLessThan(full.length);
+    await long.hover();
+    await expect(page.locator('#tip-bubble')).toBeVisible();
+    await expect(page.locator('#tip-bubble')).toHaveText(full);
+    await expect(long).toHaveAttribute('aria-description', full);
+  });
+
+  test('a closed action is grey, aria-disabled, says why, and does nothing', async ({ page }) => {
+    const closed = ex(page, 'actionbar-closed').getByTestId('bricks-act-closed');
+    await expect(closed).toHaveAttribute('aria-disabled', 'true');
+    await expect(closed).toHaveClass(/closed/);
+    await expect(closed).toHaveAttribute('aria-description', /(lecture seule|read-only)/i);
+    await closed.focus();
+    await expect(page.locator('#tip-bubble')).toHaveText(/(lecture seule|read-only)/i);
+    // An open action carries no aria-disabled.
+    await expect(ex(page, 'actionbar-closed').getByTestId('bricks-act-refresh')).not.toHaveAttribute('aria-disabled', /.*/);
+  });
+
+  test('the bar wraps on several rows when the room is short, with no menu', async ({ page }) => {
+    const wrap = ex(page, 'actionbar-wrap');
+    await expect(wrap.getByRole('toolbar')).toHaveCount(1);
+    const rows = await wrap.locator('button.act').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+    expect(rows).toBeGreaterThan(1);
+    await expect(wrap.locator('button.act')).toHaveCount(8);
+    for (const b of await wrap.locator('button.act').all()) await expect(b).toBeVisible();
+    await expect(wrap.locator('[aria-haspopup]')).toHaveCount(0);
+    await expect(wrap.locator('[role="menu"]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test('an empty bar is still a toolbar with no button', async ({ page }) => {
+    await page.getByTestId('bricks-pane-empty').click();
+    await expect(ex(page, 'actionbar-empty').getByRole('toolbar')).toHaveCount(1);
+    await expect(ex(page, 'actionbar-empty').locator('button, a')).toHaveCount(0);
+  });
+
+  test('the pane tabs mark the pane in view with aria-current, and only that one', async ({ page }) => {
+    const nav = ex(page, 'panetabs-nominal');
+    await expect(nav.getByTestId('bricks-tab-partitions')).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByTestId('bricks-tab-overview')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(nav.getByTestId('bricks-tab-config')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+  });
+
+  test('the view switch follows the click and the keyboard with aria-pressed', async ({ page }) => {
+    const sw = ex(page, 'viewswitch-nominal');
+    const pressed = async () => sw.locator('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-pressed')));
+    expect(await pressed()).toEqual(['true', 'false', 'false']);
+    await view(sw, 'bricks-view-queue');
+    expect(await pressed()).toEqual(['false', 'true', 'false']);
+    await sw.getByTestId('bricks-view-table').focus();
+    await page.keyboard.press('Enter');
+    expect(await pressed()).toEqual(['false', 'false', 'true']);
+    await sw.getByTestId('bricks-view-messages').focus();
+    await page.keyboard.press('Space');
+    expect(await pressed()).toEqual(['true', 'false', 'false']);
+  });
+
+  test('Escape closes the filter drawer and gives the focus back to its button', async ({ page }) => {
+    const open = ex(page, 'filterline-nominal').getByTestId('filter-drawer-open');
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('filter-drawer')).toHaveCount(0);
+    await open.click();
+    await expect(page.getByTestId('filter-drawer')).toBeVisible();
+    await expect(open).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('filter-drawer')).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expect(open).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('Escape closes the filter drawer whatever holds the focus', async ({ page }) => {
+    const open = ex(page, 'filterline-nominal').getByTestId('filter-drawer-open');
+    await open.click();
+    await expect(page.getByTestId('filter-drawer')).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await expect(page.getByTestId('filter-drawer').locator(':focus')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('filter-drawer')).toHaveCount(0);
+    await expect(open).toBeFocused();
+  });
+});

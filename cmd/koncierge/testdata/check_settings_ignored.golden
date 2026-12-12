@@ -1,0 +1,4 @@
+settings: from the database (version 1): clusters; from the file: server, auth
+warning: sections of the file ignored, the database is used: clusters
+a: simulated, nothing to check
+b: simulated, nothing to check

@@ -1,0 +1,956 @@
+paths:
+  /api/v1/clusters/{id}/events:
+    get:
+      summary: Topology events
+      description: "Events derived from the captures (broker joined or left, leader changed, ISR shrunk, partition offline, reassignment, group changes), latest first. A group the stream of `__consumer_offsets` tells (the cluster reads it and it is live) has its rebalances as `group_rebalanced` events, dated when the coordinator stored them (`ts_lo` is 0), with `generation`, `previous_generation`, `joined`, `left` (member ids), `members`, `duration_ms` (a lower bound) and `protocol`, in place of the `group_state_changed` and `group_members_changed` that the captures deduce for the changes such a rebalance explains (a change that none explains is still deduced, and so is a group that stays more than two minutes in `PreparingRebalance` or `CompletingRebalance`; one seen in the middle of a rebalance that ends sooner is left to the record of that rebalance). A broker that left is dated, when the controllers say it and it falls after the last capture, by its last fetch of the metadata (`last_fetch` in the details); before it, the event keeps the dates of the two captures. A change of configuration (`topic_config_changed`, `broker_config_changed`) is dated from the last time the old configuration was really read, which can be older than the capture before, since the configurations are read at their own interval and kept between two readings; after a restart that date is lost and the first change found is dated from the start of the row of the old configuration. A cluster that reads the log of its metadata (`controller`) has a `metadata_log_gap` event (info, subject `__cluster_metadata`) for each stretch of that log it lost because the controller no longer had it (`ts_lo` is the last instant the reader was up to date, `ts_hi` the instant it resumed, `from_offset` and `to_offset` the records lost; the events of that stretch are dated by the captures only). A group whose positions went back (a commit below the one before, on the same partition) has an `offsets_rewound` event (subject the group; `info` when Koncierge set them, `warn` when someone else did): `partitions` (`topic`, `partition`, `old`, `new`; the first 200), `partitions_total`, `messages` (the sum of the setbacks: what is to be read again), `by` (`koncierge` when an `action.offsets.*` entry of the audit trail less than two minutes away holds those offsets for those partitions, `outside` otherwise) and `audit_id` and `actor` (that entry and who ran it, with `by` `koncierge`). The stream tells it while it is live, the captures (two successive samples that both hold the partition) otherwise, and never twice; a partition absent from a sample, or of a topic deleted and created again, is no rewind. A group whose committed positions were erased (the null value that Kafka writes in `__consumer_offsets`, the same in every case) has an `offsets_removed` event (subject the group): `cause`, always deduced, in this order (`topic_deleted`: the topic is gone or changed its id, `info`, `by` `kafka`; `koncierge`: an `action.offsets.delete`, `action.offsets.clean` or `action.group.delete` entry of the audit trail is close, `info`, `by` `koncierge` with `audit_id` and `actor`; `expired`: the retention of the offsets is known and the last commit of the position is at least that old, `warn`, `by` `kafka`; `outside`: the last commit is more recent than the retention, so it did not expire, `warn`, `by` `outside`; `unknown`: nothing proves it, `warn`, no `by`), `topics` (`topic`, `partitions`; the first 20), `topics_total`, `partitions_total`, `at_least` when the count may be short and `whole` when the group lost every position it held. A rule of events knows `by` `kafka` as unknown. A group with a position past the end of the log (Kafka accepts a commit above it, and the lag then says 0) has an `offset_beyond_end` event (`warn`, subject the group), told once when it enters that state and only when confirmed: the commit of a sample is above the end read at the next one, which a group up to date on a topic that is written to never is (the ends are read before the commits); `partitions` (`topic`, `partition`, `commit`, `end`, `beyond`; the first 200) are those that entered the state, `partitions_total` their number and `beyond` the offsets past the end, summed. A stop of Koncierge longer than three capture intervals is a `collection_gap` event (its subject is the cluster, `ts_lo` the last capture before, `ts_hi` the first after, `duration_ms` in the details); what happened in between is known only by those two captures, and the timeline says `unknown` there. An ACL that appeared or went (the ACLs are read in full at the pace of the configurations and compared with the reading before; the first reading after a start is the reference and writes nothing, so a change made while Koncierge is stopped is not seen) is an `acl_added` or `acl_removed` event (`warn` when made outside Koncierge, `info` when by it; subject the topic or the group the ACL protects, the principal otherwise): `principal`, `permission`, `operation`, `resource_type`, `resource_name`, `pattern`, `host`, `by` (`koncierge` when an `action.acl.create` or `action.acl.delete` entry of the audit trail since the reading before holds that ACL, `outside` otherwise) and `audit_id` and `actor` with `koncierge`. One reading writes at most 1000 of them: the others are one more event of the type, subject `kafka-cluster`, with `others` (their count) and `by` when it is the same for all. A group whose client names came or left since the last reading of it (the names the members give, never an address) has a `group_clients_changed` event (`info`, subject the group): `new` and `gone` (the names, 20 at most each), `new_total` and `gone_total` (whole counts), `gone_min_ms` and `gone_max_ms` (the shortest and the longest time between the first and the last sight of the names gone listed; absent when none is gone), `span_ms` (the time since the last reading of the group, absent when there was none) and `one_reading` (`true` when that time is no more than one reading of the collection, so the arrival lies between two readings and nothing was missed in between; absent otherwise, and when `ts_lo` is 0); `ts_lo` and `ts_hi` give the interval when a stop of Koncierge or a group that could not be read lies between. It says what coincides, never a cause."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/EventTypes"
+        - $ref: "#/components/parameters/EventSeverities"
+        - $ref: "#/components/parameters/EventSubject"
+        - $ref: "#/components/parameters/EventSearch"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 200
+            maximum: 5000
+        - name: before
+          in: query
+          description: Page cursor, the `next` value of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Event"
+                  next:
+                    type: string
+                    description: Cursor of the next page; absent on the last one.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/events/groups:
+    get:
+      summary: The journal summed up by capture and type
+      description: One line per capture and event type, latest first, since a lost machine writes tens of thousands of events at one date. The events that carry their own date (`ts_lo` = `ts_hi`, read in the log of the metadata) are one line per second and type, told by the first of them (`ts_lo` = `ts_hi` is its date), since a lost rack is written over several seconds.
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/EventTypes"
+        - $ref: "#/components/parameters/EventSeverities"
+        - $ref: "#/components/parameters/EventSubject"
+        - $ref: "#/components/parameters/EventSearch"
+      responses:
+        "200":
+          description: The lines of the journal.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EventGroup"
+                  next:
+                    type: integer
+                    format: int64
+                    description: The `to` of the next page; absent on the last one.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts:
+    get:
+      summary: The problems followed, the silences and the channels
+      tags: [alerts]
+      security:
+        - session: []
+      parameters:
+        - name: cluster
+          in: query
+          description: Keep one cluster; 404 when the caller has no role on it. Without it, the clusters where the caller has one.
+          schema: {type: string}
+      responses:
+        "200":
+          description: What is followed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, silences, channels, min_duration_ms, channel_settings, public_url]
+                properties:
+                  public_url: {type: string, description: "The base of the links of the messages (`alerts.notify.public_url`); empty when none is set."}
+                  channel_settings:
+                    type: array
+                    description: The channels, in force now, with what they are set to (the same order as `channels`).
+                    items:
+                      type: object
+                      required: [channel, kind, destination, min_severity, reminder_ms, type, max_per_hour, header_names, days]
+                      properties:
+                        channel: {type: string}
+                        kind: {type: string, enum: [webhook, mail]}
+                        team: {type: string, description: The team whose channel it is; absent for a global channel.}
+                        destination: {type: string, description: "Where it goes, with no secret: the host of a webhook (never its path), the recipients of a mail."}
+                        min_severity: {type: string, enum: [info, warn, severe], description: The least severity it hears.}
+                        reminder_ms: {type: integer, format: int64, description: The interval of its reminders; 0 for none.}
+                        type: {type: string, enum: [generic, teams, mattermost, template], description: The form of the messages of a webhook (generic for a mail).}
+                        max_per_hour: {type: integer, description: The cap of messages by hour; 0 for none.}
+                        header_names: {type: array, items: {type: string}, description: The headers the webhook sends, by name, never their values.}
+                        header_files: {type: object, additionalProperties: {type: string}, description: The path of the file of each header; super administrators only.}
+                        template: {type: string, description: The template of the type template; super administrators only.}
+                        capped:
+                          type: object
+                          description: Present when the cap of the channel keeps messages for the end of the hour ("retained by the cap", not a failure).
+                          properties:
+                            n: {type: integer, description: How many messages it keeps.}
+                            until: {type: integer, format: int64, description: When the soonest of them is due (ms).}
+                        failing:
+                          type: object
+                          description: Present when the channel fails for an alert going on.
+                          properties:
+                            since: {type: integer, format: int64}
+                            reason: {type: string, description: The class of the latest failure.}
+                            not_reached: {type: integer, description: How many alerts going on it never received.}
+                        days:
+                          type: array
+                          minItems: 7
+                          maxItems: 7
+                          description: The 7 days of 24 hours that end now, the oldest first; zeros when the channel sent nothing. Reminders are not counted.
+                          items:
+                            type: object
+                            required: [sent, failing]
+                            properties:
+                              sent: {type: integer, description: The alerts whose first notification went out on that day.}
+                              failing: {type: boolean, description: A failure in progress covers that day (from its start to now).}
+                  min_duration_ms:
+                    type: integer
+                    format: int64
+                    description: How long a problem must last to be an alert (`alerts.min_duration`), ms.
+                  items:
+                    type: array
+                    description: >-
+                      The alerts. Each has the fields of the alert, `worse` (since when it shows more than what was told, ms; absent when it does not),
+                      `silenced` (true when a silence covers it: nothing is sent, the page shows it), `expected` (`{operation}`, present when an operation declared on the cluster expects it: nothing is sent, the page shows it) and, once it has lasted the minimal duration, its `episode`
+                      (who saw it, who takes it, what the channels received, without the objects, the diagnosis and the comment, which the alert holds).
+                      An alert linked to a root alert (one that coincides with it, not one it is caused by) has a `link` (`root`, `root_episode`, `root_kind`,
+                      `root_subject`, `touch` of `of` objects touching the root, `held` and `held_more`: the channels it was held back from, `ended`: the root is gone, `root_ended`: when its episode closed, ms, absent when not known; `held_more` are the channels that had its start and where only its growth is held);
+                      a root has `linked` (`alert`, `episode`, `kind`, `subject`, `touch`, `of`, `held`, `taken`) and `root_info` (`brokers` it concerns, `from` and `to`: the window in which an alert that opens or grows is linked to it, ms, `channels` where its start was queued). None of these fields is present when there is no link.
+                      Once confirmed, an alert carries its `diagnosis` (a one-line
+                      summary in English, at most 8 facts with their label, value and the path of
+                      their screen, and links; `unavailable` when it did not finish in time). When
+                      the assistant is configured, its `comment` follows (Markdown, the model, the
+                      date, the links), `pending` while it is being written. An alert of the lag (`growing_lag`, `stopped_with_lag`,
+                      `retention_risk`) also carries `lag`: for each group it names that the last pass of the alerts of the cluster (every 30 s, the memo of the fleet) still holds, its `name`,
+                      `trend` (rising, stable, falling), `net_pct` (positive: the lag rises), `since` (when the rise began, ms), `drain_ms` (the
+                      time to empty, ms), `drain_at` (the hour it empties at: the reading of the offsets plus `drain_ms`), `stopped` (nothing reads it) and, for a group to deal with, `lag_context`: what coincides with the rise, `burst` (production over its habit
+                      of the hour, from 1.5), `burst_from_silence` (a topic usually silent that receives a batch), `slow` (reading under 0.7 of its own) or, without a habit, `usual_missing` (`short_history`, `few_days`, `no_series`, `no_now`);
+                      an empty object says nothing is unusual. A group that left the problem is not listed; nothing is kept in the database.
+                    items: {type: object}
+                  silences:
+                    type: array
+                    items: {type: object}
+                  channels:
+                    type: array
+                    description: >-
+                      The channels that a notification may go to: `webhook` and `mail`, then those
+                      of the teams, `team:<name>:webhook` and `team:<name>:mail`. An alert that
+                      touches a topic or a group of a team goes to its channels on top of the global ones.
+                    items: {type: string}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/history:
+    get:
+      summary: The episodes of the alerts over a period, going on or closed
+      description: >-
+        The episodes that cover some of the period `from`..`to`, the latest to open first, 500 at most
+        (`truncated` says that more matched). An episode is one opening of an alert, from the moment the problem
+        had lasted the minimal duration (a silence does not stop it) to its end; the database keeps it 365 days
+        after it closed. One that closed with nobody having taken it has `resolved_alone`. Each gives its first 10
+        objects; all of them, the diagnosis and the comment come with one episode only. A period holds a year at most.
+      tags: [alerts]
+      security:
+        - session: []
+      parameters:
+        - name: cluster
+          in: query
+          description: Keep one cluster; 404 when the caller has no role on it. Without it, the clusters where the caller has one.
+          schema: {type: string}
+        - name: from
+          in: query
+          description: Start of the period, ms. Default a day before `to`.
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          description: End of the period, ms. Default now.
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: The episodes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [episodes, from, to, truncated]
+                properties:
+                  episodes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AlertEpisode"
+                  from: {type: integer, format: int64}
+                  to: {type: integer, format: int64}
+                  truncated: {type: boolean}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/episodes/{episode}:
+    get:
+      summary: One episode of an alert, closed ones included
+      description: >-
+        With its objects, its diagnosis and its comment (those of the alert, kept when it closed). The cluster is
+        asked for and checked: an episode of another cluster, or one that was forgotten, is not found (404), as
+        is a cluster the caller has no role on. Reading it does not note a view.
+      tags: [alerts]
+      security:
+        - session: []
+      parameters:
+        - name: episode
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+        - name: cluster
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: The episode.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertEpisode"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/episodes/{episode}/seen:
+    post:
+      summary: Note that the caller opened the detail of an episode
+      description: >-
+        Anyone with a role on the cluster of the episode, a reader included; without one the episode is not
+        found (404). Only the first time of a person counts: `first` says whether this one did. A closed
+        episode may be noted. Nothing goes to Kafka.
+      tags: [alerts]
+      security:
+        - session: []
+      parameters:
+        - name: episode
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: Noted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [first]
+                properties:
+                  first: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/take:
+    post:
+      summary: Take charge of alerts
+      description: >-
+        Marks episodes going on as taken by the caller, with a word, which stops their reminders. The caller
+        must be an operator of `cluster` (403; 404 without a role on it), and every id is bound to it: an id of
+        another cluster, closed or unknown refuses all (409) and nothing is taken. Someone who takes an alert
+        another took replaces them; the audit trail keeps both. Written to the audit trail as `alert.take`.
+        Nothing goes to Kafka.
+      tags: [alerts]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cluster, ids, note]
+              properties:
+                cluster: {type: string}
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: {type: integer, format: int64}
+                note: {type: string, maxLength: 200, description: The word that goes with it; not empty.}
+      responses:
+        "200":
+          description: Taken.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [taken]
+                properties:
+                  taken: {type: integer, description: How many episodes were taken.}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/channels/preview:
+    post:
+      summary: Preview the message of a channel type
+      description: >-
+        Renders an example message for a type of channel (`generic`, `teams`, `mattermost` or `template`, with its
+        `template`), without sending anything and without any header value. A template that does not hold is
+        answered 200 with `field`, `line`, `code` and the `known` variables instead of `body`. Super administrators
+        only (the template may hold a token).
+      tags: [alerts]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                channel: {type: string}
+                type: {type: string, enum: [generic, teams, mattermost, template]}
+                template: {type: string}
+      responses:
+        "200":
+          description: The body, or what is wrong with the template.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  body: {type: string}
+                  field: {type: string}
+                  line: {type: integer}
+                  code: {type: string}
+                  variable: {type: string}
+                  known: {type: array, items: {type: string}}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/channels/test:
+    post:
+      summary: Try a channel
+      description: >-
+        Sends a message marked as a trial (it is about no alert) to a channel, at once and outside the queue, so
+        that a channel is tried before the incident. The caller must be an operator of at least one cluster (403).
+        The answer is 200 whether it went or not: `ok`, how long it took and, when it did not, the class of the
+        reason (`timeout`, `refused`, `dns`, `tls`, `status`, `smtp`, `config`, `other`) and a short `detail` (the
+        HTTP status, the answer of the relay); never the address of a webhook nor the text of an error. A channel
+        that is not configured is not found (404). Written to the audit trail as `alert.test`.
+      tags: [alerts]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel: {type: string, description: "`webhook`, `mail`, `team:<name>:webhook` or `team:<name>:mail`."}
+      responses:
+        "200":
+          description: What the try came to.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, duration_ms]
+                properties:
+                  ok: {type: boolean}
+                  duration_ms: {type: integer, format: int64}
+                  reason: {type: string, enum: [timeout, refused, dns, tls, status, smtp, config, other]}
+                  detail: {type: string}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/silences:
+    post:
+      summary: Stop the notifications of a cluster, a kind of problem or an object
+      description: The caller must be an operator of the cluster (403); with no role on it, 404.
+      tags: [alerts]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cluster, minutes]
+              properties:
+                cluster: {type: string}
+                object:
+                  type: string
+                  description: A kind of problem or the name of an object; empty for the whole cluster.
+                minutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 43200
+                reason: {type: string}
+      responses:
+        "201":
+          description: The silence, with its end.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: integer, format: int64}
+                  until: {type: integer, format: int64}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/silences/{silence}:
+    delete:
+      summary: End a silence
+      description: The caller must be an operator of its cluster (403); with no role on it, the silence is not found (404).
+      tags: [alerts]
+      security:
+        - session: []
+      parameters:
+        - name: silence
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        "204":
+          description: The silence is over.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/rules/catalog:
+    get:
+      summary: What the editor of the rules offers, whatever the cluster
+      description: |
+        The metrics a rule may be about, by scope, with their unit, whether Koncierge keeps a series of each (the rule can then be replayed over the history) and whether a rule on it may be relative (`vs`); the environments that `off_in` names (the six, then `undeclared`); and the problems that Koncierge recognises, with their family, whether they can be cut by environment and where they are cut by default. Nothing is read from a cluster.
+      tags: [home]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleCatalog"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/rules/replay:
+    post:
+      summary: What a rule that is being written would have done over the history kept
+      description: |
+        The body is a rule written as in `alerts.rules`, in JSON (`for` is a duration such as `10m`; `name` is optional), or, when it has `types`, a rule written as in `alerts.events` (`name`, `types`, `match`, `except`, `clusters`, `off_in`, `severity`): its replay is the batches that it would have told over the journal kept. The answer is the same `replay` as for a saved rule: `pending` while the cluster makes it in the background, never in the request, then the count and the latest episodes. The result is kept under what the rule does (a draft that equals a saved rule, or an earlier draft, costs nothing more) and for 30 minutes. An author has one draft at a time on a cluster: the next replaces the previous one in the queue. A rule that does not compile is refused (400, `code` `invalid_rule`) with the `field` at fault and the stable `field_code`; a cluster whose queue of replays is full refuses (429, `busy`). Read-only: nothing is saved.
+      tags: [home]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                types: {type: array, items: {type: string}, description: "The types of event of a rule on events; a body that has some is one."}
+                metric: {type: string}
+                op: {type: string, enum: ["<", "<=", ">", ">="]}
+                value: {type: number}
+                vs: {type: string, enum: ["1h", "1d", "peers"]}
+                floor: {type: number}
+                for: {type: string, description: "A duration such as `10m`."}
+                severity: {type: string, enum: [info, warn, severe]}
+                clusters: {type: array, items: {type: string}}
+                brokers: {type: array, items: {type: integer, format: int32}}
+                match: {type: string}
+                except: {type: string}
+                off_in: {type: array, items: {type: string}}
+                and:
+                  type: array
+                  description: "The conditions added to the main one (2 at most, all must hold at once on the same object); the replay then carries `alone`."
+                  items: {$ref: "#/components/schemas/RuleAnd"}
+      responses:
+        "200":
+          description: The replay of the draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleReplay"
+        "400":
+          description: The rule does not compile.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code, field, field_code]
+                properties:
+                  error: {type: string}
+                  code: {type: string, enum: [invalid_rule]}
+                  field: {type: string}
+                  field_code: {type: string}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/rules:
+    get:
+      summary: The rules of `alerts.rules` and `alerts.events` that are about the cluster, with what each would have done over the history kept
+      description: |
+        The thresholds of the file that name the cluster or name none, in the order of the file, then the rules on events (`kind: event`) that are about it. The screens draw each threshold as a line on the curves of the objects it is about (`brokers` and `match` limit them as they limit the problem), at `value`, in the unit of its metric, in the colour of its `severity`; a reader that draws lines skips the items that have no `metric`. An empty list when the file has no rule for this cluster.
+
+        `replay` says how often the rule would have sounded over the history kept (the series of 5 minutes within `retention.aggregates`, or the journal for a rule on events). It is computed in the background, never in the request: the first request says `pending` and starts it, one rule at a time for a cluster; the result is kept 30 minutes, and a request after that gets the old one while a new one is made. `state_now` is the state of a threshold as the last reading of the cluster has it.
+      tags: [home]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: group, in: query, required: false, schema: {type: string}, description: "A consumer group: adds `coverage`, what watches it on this cluster (the rules that would follow it, the shipped problems about groups, the silences that hold its alerts back)."}
+      responses:
+        "200":
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterRules"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    AlertEpisode:
+      type: object
+      required: [id, ref, cluster, alert, kind, severity, total, total_peak, opened, notified, closed, status, resolved_alone, seen, deliveries]
+      properties:
+        id: {type: integer, format: int64}
+        ref: {type: string, description: "How the page names it, `a-<id>`."}
+        cluster: {type: string}
+        alert: {type: string, description: The id of the problem the alert follows.}
+        kind: {type: string}
+        severity: {type: string, enum: [info, warn, severe], description: The worst it reached.}
+        subject: {type: string}
+        items: {type: array, items: {type: string}, description: The objects; with one episode only.}
+        total: {type: integer, description: How many objects it shows (at its close, for a closed one).}
+        total_peak: {type: integer, description: The biggest count of objects it had.}
+        opened: {type: integer, format: int64, description: When the problem was first seen, ms.}
+        notified: {type: integer, format: int64, description: When the first message was queued, ms; 0 when nothing was sent (a silence, or no channel).}
+        closed: {type: integer, format: int64, description: When it ended, ms; 0 while it goes on.}
+        closed_by: {type: string, enum: [rule_cut], description: "`rule_cut` when its rule was cut (taken out, or cut in the environment of the cluster) while the problem went on: nothing was sent then, not even its end. Absent otherwise."}
+        status: {type: string, enum: [not_seen, seen, taken, closed]}
+        resolved_alone: {type: boolean, description: True when it closed and nobody took it.}
+        taken:
+          type: object
+          required: [by, at]
+          properties:
+            by: {type: string}
+            at: {type: integer, format: int64}
+            note: {type: string}
+        seen:
+          type: array
+          description: Who opened the detail, the first to do so first.
+          items:
+            type: object
+            required: [user, at]
+            properties:
+              user: {type: string}
+              at: {type: integer, format: int64}
+        deliveries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertDelivery"
+        diagnosis: {type: object, description: "What Koncierge knew of it when it opened; with one episode only."}
+        comment: {type: object, description: "What the assistant said of it; with one episode only."}
+        root: {type: integer, format: int64, description: "The episode of the alert that this one was linked to when it opened (it coincides with it, it is not caused by it). Absent when there is no link."}
+        root_touch: {type: integer, description: "How many of its objects touch the root."}
+        root_of: {type: integer, description: "How many objects it had."}
+        linked:
+          type: array
+          description: "On a root, the episodes linked to it; with one episode only. Absent when there is none."
+          items:
+            type: object
+            required: [episode, alert, kind, touch, of, taken, closed]
+            properties:
+              episode: {type: integer, format: int64}
+              alert: {type: string}
+              kind: {type: string}
+              subject: {type: string}
+              touch: {type: integer}
+              of: {type: integer}
+              taken: {type: boolean}
+              closed: {type: integer, format: int64, description: "ms; 0 while it goes on."}
+    AlertDelivery:
+      type: object
+      required: [channel, first, last, sent, reminders]
+      properties:
+        channel: {type: string}
+        first: {type: integer, format: int64, description: First successful send, ms; 0 when the channel never received it.}
+        last: {type: integer, format: int64, description: Last successful send, a reminder included, ms.}
+        sent: {type: integer, description: Successful sends, every phase.}
+        reminders: {type: integer, description: Successful reminders that named the episode.}
+        error: {type: string, description: "The class of the last failure, never its text nor an address; absent after a success."}
+        error_since: {type: integer, format: int64, description: When the run of failures in progress began, ms.}
+        next_try: {type: integer, format: int64, description: When the notification that failed is tried again, ms; an episode going on only.}
+        tries: {type: integer, description: How many tries were made, out of 30.}
+        next_reminder: {type: integer, format: int64, description: When the channel next repeats the alert while nobody has taken it, ms; absent when it has no interval or the alert is taken.}
+    Event:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        ts_lo: {type: integer, format: int64}
+        ts_hi: {type: integer, format: int64}
+        type: {type: string}
+        severity: {type: string, enum: [info, warn, severe]}
+        subject: {type: string}
+        details: {type: object}
+        notified:
+          type: array
+          description: The rules of `alerts.events` that notified for this event, one entry each; absent when none did. An event of a burst is told once for the whole burst.
+          items:
+            type: object
+            properties:
+              rule: {type: string}
+              channels:
+                type: array
+                description: Where the notification was queued.
+                items:
+                  type: object
+                  properties:
+                    kind: {type: string, enum: [webhook, mail]}
+                    team:
+                      type: string
+                      description: The team whose own channel it is; absent for a global channel.
+    EventGroup:
+      type: object
+      properties:
+        ts_lo: {type: integer, format: int64}
+        ts_hi: {type: integer, format: int64}
+        type: {type: string}
+        severity: {type: string, enum: [info, warn, severe]}
+        count: {type: integer}
+        subject:
+          type: string
+          description: The first object, the only one when count is 1.
+        notified:
+          type: array
+          description: The rules of `alerts.events` that notified for events of this line, with how many; absent when none did.
+          items:
+            type: object
+            properties:
+              rule: {type: string}
+              events: {type: integer, description: How many events of the line the rule notified for.}
+              channels:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    kind: {type: string, enum: [webhook, mail]}
+                    team: {type: string}
+    ClusterRules:
+      type: object
+      required: [items, environment, can_write, shipped]
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ClusterRule"
+              - $ref: "#/components/schemas/ClusterEventRule"
+        environment: {type: string, description: "The environment the cluster declares; empty when it declares none."}
+        can_write: {type: boolean, description: "True for a super administrator: whoever writes the rules, in the section `alerts` of the settings."}
+        silent_since: {type: integer, format: int64, description: "Present when the cluster no longer answers: the date (ms) of its last reading. The rules and their replays are those of the history kept up to then."}
+        shipped:
+          type: array
+          description: "The problems that Koncierge recognises, by family, with where each is cut and what it says on this cluster, then the shipped thresholds (`kind: threshold`)."
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ShippedRule"
+              - $ref: "#/components/schemas/ShippedThreshold"
+        coverage:
+          type: object
+          description: "With `?group=`: what watches the group on this cluster."
+          required: [group, rules, shipped, silences]
+          properties:
+            group: {type: string}
+            rules:
+              type: array
+              description: "The rules created that would follow the group (a metric of groups whose `match` and `except` let it through)."
+              items:
+                type: object
+                required: [name, metric, op, value, unit, for, severity, crossed]
+                properties:
+                  name: {type: string}
+                  metric: {type: string}
+                  op: {type: string}
+                  value: {type: number}
+                  unit: {type: string}
+                  for: {type: integer, format: int64}
+                  severity: {type: string}
+                  crossed: {type: boolean, description: "True when the rule holds the group now."}
+            shipped:
+              type: array
+              description: "The shipped problems that are about groups."
+              items:
+                type: object
+                required: [kind, active, crossed]
+                properties:
+                  kind: {type: string}
+                  active: {type: boolean}
+                  crossed: {type: boolean, description: "True when the problem names the group now."}
+            silences:
+              type: array
+              items:
+                type: object
+                required: [id, until, scope]
+                properties:
+                  id: {type: integer, format: int64}
+                  until: {type: integer, format: int64}
+                  scope: {type: string, enum: [cluster, kind, group]}
+                  object: {type: string}
+                  reason: {type: string}
+    RuleCatalog:
+      type: object
+      required: [metrics, environments, shipped]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [name, scope, unit, series, relative, peers]
+            properties:
+              name: {type: string, description: "`<scope>.<metric>`."}
+              scope: {type: string, enum: [broker, host, group, topic]}
+              unit: {type: string}
+              series: {type: boolean, description: "True when Koncierge keeps a series of it: the rule can be replayed."}
+              relative: {type: boolean, description: "True when a rule on it may compare with the same measure earlier (`vs`: `1h`, `1d`)."}
+              peers: {type: boolean, description: "True when a rule on it may compare with the other brokers of the rack (`vs: peers`): the metrics of brokers."}
+        environments: {type: array, items: {type: string}, description: "The environments, from the most to the least important, then `undeclared`."}
+        shipped:
+          type: array
+          items:
+            type: object
+            required: [kind, family, cuttable, default_off_in]
+            properties:
+              kind: {type: string}
+              family: {type: string}
+              cuttable: {type: boolean}
+              default_off_in: {type: array, items: {type: string}}
+    ShippedRule:
+      type: object
+      required: [kind, family, cuttable, default_off_in, off_in, active, excluded, state, days]
+      properties:
+        kind: {type: string, description: "The kind of the problem, as the diagnosis names it."}
+        family: {type: string, enum: [brokers, replication, disk, consumers, topics, operations, ecosystem, koncierge]}
+        cuttable: {type: boolean, description: "False for the problems that say Koncierge no longer sees the cluster, no longer records, or speaks to another cluster."}
+        default_off_in: {type: array, items: {type: string}, description: "The environments (and `undeclared`) where the problem is cut when nothing says otherwise."}
+        off_in: {type: array, items: {type: string}, description: "Where it is cut now (`alerts.shipped`, else the default)."}
+        active: {type: boolean, description: "True when the problem opens alerts on this cluster: not cut in its environment and not left out of every alert by `alerts.exclude`."}
+        excluded: {type: boolean, description: "True when `alerts.exclude` leaves it out of every alert (a setting that waits for a restart)."}
+        state: {type: string, enum: [calm, crossed], description: "`crossed` when the last pass of the alerts found the problem on this cluster."}
+        objects: {type: integer, description: "How many objects the problem names now."}
+        since: {type: integer, format: int64, description: "When its alert opened, ms; absent when unknown."}
+        days: {type: array, items: {type: integer}, description: "The alerts that opened each day of the last 15 days, the oldest day first."}
+    ShippedThreshold:
+      type: object
+      description: "A threshold that Koncierge brings (`produce_failures`, `fetch_failures`, `file_descriptors`): a rule like those that are written, set in `alerts.shipped` (`value`, `for`, `off_in`) and followed the same way."
+      required: [kind, name, family, cuttable, metric, op, unit, severity, value, for, default_value, default_for, default_off_in, off_in, active, state, measured, brokers]
+      properties:
+        kind: {type: string, enum: [threshold]}
+        name: {type: string, description: "`produce_failures`, `fetch_failures` or `file_descriptors`."}
+        family: {type: string}
+        cuttable: {type: boolean}
+        metric: {type: string, description: "The metric it is about, such as `broker.produce_failed_ratio`."}
+        op: {type: string, enum: ["<", "<=", ">", ">="]}
+        unit: {type: string}
+        severity: {type: string, enum: [info, warn, severe]}
+        value: {type: number, description: "The threshold in force, a share from 0 to 1."}
+        for: {type: integer, format: int64, description: "How long it must hold, in force, ms."}
+        default_value: {type: number, description: "The threshold without settings."}
+        default_for: {type: integer, format: int64, description: "The duration without settings, ms."}
+        default_off_in: {type: array, items: {type: string}, description: "Where it is cut without settings: nowhere."}
+        off_in: {type: array, items: {type: string}, description: "Where it is cut now."}
+        active: {type: boolean, description: "True when this cluster follows it (not cut in its environment)."}
+        state: {type: string, enum: [calm, crossed]}
+        objects: {type: integer, description: "How many brokers it names now."}
+        since: {type: integer, format: int64, description: "When its alert opened, ms; absent when unknown."}
+        measured: {type: integer, description: "On how many brokers of the cluster the agent gives what it is worked out from."}
+        brokers: {type: integer, description: "The brokers of the cluster."}
+        replay: {$ref: "#/components/schemas/RuleReplay", description: "What the threshold in force would have done over the history kept."}
+        replay_default: {$ref: "#/components/schemas/RuleReplay", description: "The same for the threshold without settings; absent when it is the one in force."}
+    RuleAnd:
+      type: object
+      required: [metric, op, value, unit]
+      description: "A condition added to a rule (`and`)."
+      properties:
+        metric: {type: string, description: "`<scope>.<metric>`, such as `host.memory_used_ratio`."}
+        op: {type: string, enum: ["<", "<=", ">", ">="]}
+        value: {type: number, description: "The threshold, in `unit`."}
+        unit: {type: string, description: "The unit of the metric."}
+    ClusterRule:
+      type: object
+      required: [name, kind, metric, op, value, unit, for, severity]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [threshold]}
+        metric: {type: string, description: "`<scope>.<metric>`, such as `broker.network_idle`."}
+        op: {type: string, enum: ["<", "<=", ">", ">="]}
+        value: {type: number, description: "The threshold, in `unit`."}
+        unit: {type: string, description: "The unit of the metric: ratio, bytes, bytes/s, ms, seconds, messages, messages/s..."}
+        for: {type: integer, format: int64, description: "How long the rule must hold, ms; 0 at once."}
+        severity: {type: string, enum: [info, warn, severe]}
+        brokers: {type: array, items: {type: integer, format: int32}, description: "The brokers (or the hosts that run them) the rule is limited to; absent for all."}
+        match: {type: string, description: "The regular expression that the name of the host, group or topic must match; absent for all."}
+        except: {type: string, description: "The regular expression that sets aside the objects whose name it finds; absent for none."}
+        off_in: {type: array, items: {type: string}, description: "The environments (and `undeclared`) where the rule is not followed; absent for none."}
+        vs: {type: string, enum: ["1h", "1d", "peers"], description: "For a relative rule: the reference it compares with, the same measure an hour or a day (the same hour, the day before) earlier, or `peers`, the median of the other brokers measured in the rack of the broker (a metric of brokers only; the other brokers of the cluster for a rack of fewer than three brokers or a broker without a rack). `value` is then a variation in %, and `unit` that of the metric."}
+        floor: {type: number, description: "For a relative rule: the reference, in `unit`, under which the rule says nothing; absent without one."}
+        and:
+          type: array
+          description: "The conditions added to the main one, absent for none: all must hold at once on the same object (the same kind of object as `metric`), each an absolute value of its own metric."
+          items: {$ref: "#/components/schemas/RuleAnd"}
+        clusters: {type: array, items: {type: string}, description: "The clusters the rule is limited to, those that the caller sees (the cluster asked comes first); absent for a rule of all the clusters."}
+        state_now:
+          type: object
+          required: [state, objects]
+          properties:
+            state: {type: string, enum: [calm, crossed]}
+            since: {type: integer, format: int64, description: "When the rule began to hold an object without a break, ms; absent when Koncierge did not see it begin (after a restart)."}
+            since_before: {type: boolean, description: "True only when the rule was already crossed at the first reading that Koncierge made of it (it started, or the rule was loaded, while it was crossed): it began before `since`. Absent otherwise."}
+            objects: {type: integer, description: "How many objects are in the problem of the rule."}
+        replay:
+          $ref: "#/components/schemas/RuleReplay"
+    ClusterEventRule:
+      type: object
+      required: [name, kind, types, severity]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [event]}
+        types: {type: array, items: {type: string}, description: "The types of event of the journal the rule watches."}
+        match: {type: string, description: "The regular expression that the object of the event must match; absent for all."}
+        except: {type: string, description: "The regular expression that sets aside the objects whose name it finds; absent for none."}
+        off_in: {type: array, items: {type: string}, description: "The environments where the rule is not followed (a rule cut in the environment of the cluster is not listed for it); absent for none."}
+        severity: {type: string, enum: [info, warn, severe]}
+        clusters: {type: array, items: {type: string}, description: "The clusters the rule is limited to, those that the caller sees (the cluster asked comes first); absent for a rule of all the clusters."}
+        replay:
+          $ref: "#/components/schemas/RuleReplay"
+    RuleReplay:
+      type: object
+      required: [state]
+      description: |
+        What a rule would have done over the history kept. `pending`: not made yet, ask again. `unreplayable`: the metric, or that of an added condition, keeps no series (`host.net_*`), `reason` is `no_series` (`journal` for what is counted in the log) and `metric` names the added condition at fault. `failed`: the computation ended in an error or ran out of time, `reason` is its cause (`timeout` for the latter); it is kept as the other results are, for 30 minutes, before a new try. `ok`: the other fields. A threshold is played on the series of 5 minutes, an episode being the time during which it had at least one object in its problem (it begins when the first enters, after `for`, and ends when the last leaves); a rule on events is counted in batches, the events it watches grouped by windows of 60 s from the first, as its follower does, each batch being one notification.
+      properties:
+        state: {type: string, enum: [ok, pending, unreplayable, failed]}
+        reason: {type: string, description: "`no_series` for `unreplayable`, the cause for `failed`"}
+        metric: {type: string, description: "For `unreplayable`: the added condition whose metric keeps no series, when it is that one that blocks the replay; absent when it is the metric of the rule."}
+        alone: {type: object, required: [count, total_ms], description: "For a rule that has added conditions: what its main condition alone would have done over the same history, to compare with `count` (\"1 time instead of 9\").", properties: {count: {type: integer}, total_ms: {type: integer, format: int64}}}
+        episodes:
+          type: array
+          description: The latest 50 episodes, the most recent first.
+          items:
+            type: object
+            required: [start, duration_ms, objects, top]
+            properties:
+              start: {type: integer, format: int64, description: "When it began, ms: for a threshold the date at which the rule would have read the slice that entered it."}
+              end: {type: integer, format: int64, description: "When it ended, ms; absent when it was not over at the end of the history."}
+              duration_ms: {type: integer, format: int64}
+              objects: {type: integer, description: "How many distinct objects it touched."}
+              top: {type: string, description: "The object most touched: the one that stayed in the longest, the one that crossed by the most on a tie (the subject that came most often for a rule on events)."}
+              worst: {type: number, description: "For a threshold: how far `top` went beyond it at its furthest, its variation in % for a relative rule, else its value in the unit of the metric."}
+              events: {type: integer, description: "For a rule on events: how many events the batch holds."}
+        count: {type: integer, description: "How many episodes there were in all (`episodes` holds the latest 50)."}
+        total_ms: {type: integer, format: int64, description: "The sum of the durations of all the episodes."}
+        from: {type: integer, format: int64, description: "The start of the history read, ms: the first slice that had a measure, or the start of the journal kept."}
+        to: {type: integer, format: int64, description: "The end of the history read, ms."}
+        coarse: {type: boolean, description: "The rule asks for less than the 5 minutes of a slice (its `for` is shorter) and was played at 5: it may have sounded more often than `count` says."}
+        capped: {type: boolean, description: "The rule is about more than 500 objects: only the 500 closest to its threshold at the last slice were played."}
+        top:
+          type: object
+          description: "Only in the answer to a draft (`POST .../rules/replay`) of a threshold that was in its problem at least once: the curve of the object that stayed in the longest over all the episodes, taken from the same calculation. Left out of the lists of the rules, which stay small."
+          required: [object, unit, points, episodes]
+          properties:
+            object: {type: string}
+            unit: {type: string, description: "The unit of the rule, `%` for a relative rule (the variation from its reference)."}
+            points: {type: array, description: "[date in ms, value] for each slice of 5 minutes that had a measure, 4,320 at most over 15 days.", items: {type: array, minItems: 2, maxItems: 2, items: {type: number}}}
+            episodes:
+              type: array
+              description: "The stretches during which the object was in the problem."
+              items:
+                type: object
+                required: [start, end]
+                properties:
+                  start: {type: integer, format: int64}
+                  end: {type: integer, format: int64, description: "The last slice it was in, ms."}
+                  open: {type: boolean, description: "Still in at the last slice replayed."}

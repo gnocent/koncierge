@@ -1,0 +1,641 @@
+package assistant
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// The guidance: the model names a screen and what to show on it with typed
+// arguments, the server builds the address (the model never writes one),
+// checks that the object exists, and the panel opens it. Over MCP the link
+// is given to the person.
+
+// screens are the screens that open_screen knows: their path, and what
+// may be shown on them.
+var screens = map[string]struct {
+	needs   string   // the argument naming the object: topic, group, broker, rack, machine
+	anchors []string // zones that ?hl= outlines (data-anchor in the UI)
+	path    string   // the path after the cluster, for the screens with no object (its query is set in openScreen)
+	global  bool     // a screen outside any cluster: path is the whole address
+}{
+	"overview": {anchors: []string{"problems", "map"}},
+	"flow":     {},
+	"topic":    {needs: "topic", anchors: []string{"flow"}},
+	"group":    {needs: "group", anchors: []string{"flow"}},
+	"broker":   {needs: "broker", anchors: []string{"figures", "disks", "curves"}},
+	"rack":     {needs: "rack", anchors: []string{"map"}},
+	"machine":  {needs: "machine", anchors: []string{"map"}},
+	"events":   {},
+	"journal":  {},
+	"alerts":   {},
+	"moves":    {},
+	"note":     {needs: "note"},
+	// The screens of a cluster without an object, by their path.
+	"compare":    {path: "/compare"},
+	"messages":   {path: "/messages"},
+	"schemas":    {path: "/schemas"},
+	"streams":    {path: "/streams"},
+	"stream":     {needs: "app"},
+	"connect":    {path: "/connect"},
+	"connector":  {needs: "connector"},
+	"operations": {path: "/operations"},
+	"versions":   {path: "/versions"},
+	"spread":     {path: "/spread"},
+	"replays":    {path: "/replays"},
+	"approvals":  {path: "/approvals"},
+	"teams":      {path: "/org"},
+	"notes":      {path: "/org"},
+	// The screens of Koncierge itself, outside any cluster.
+	"clusters":  {path: "/", global: true},
+	"audit":     {path: "/audit", global: true},
+	"settings":  {path: "/settings", global: true},
+	"courriers": {path: "/courriers", global: true},
+	"health":    {path: "/koncierge/health", global: true},
+	"rights":    {path: "/koncierge/rights", global: true},
+	// The lists, with their filters (guidance_lists.go).
+	"topics":   {},
+	"groups":   {},
+	"families": {},
+	"acls":     {},
+	"accounts": {},
+	"quotas":   {},
+}
+
+var (
+	// The panes of a group (the five tabs of the page), then the values of before the tabs, which the page still reads (messages and time are
+	// aliases of members and topics).
+	groupViews = []string{"flow", "topics", "members", "access", "activity", "messages", "time", "history", "retention", "rebalances"}
+	// The sub-views the page reads under a pane (sub=): the lag of the topics and the members, the retention, the curves and the heatmap of the lag, the balance of the members.
+	groupSubs = []string{"treemap", "machines", "time", "messages", "retention", "curves", "heatmap", "balance", "flow"}
+	// The values of before the tabs that the page no longer reads as an alias, with the pane and the sub-view of v34 where their content lives.
+	groupLegacyViews = map[string][2]string{"history": {"topics", "curves"}, "retention": {"topics", "retention"}, "rebalances": {"activity", ""}}
+	// The panes of a Kafka Streams application besides its summary (the one of office, no view).
+	streamViews = []string{"members", "activity"}
+)
+
+func screenNames() []string { return sortedKeys(screens) }
+
+func guidanceTool() *Tool {
+	return &Tool{
+		Name: "open_screen",
+		Description: "Opens a screen of Koncierge for the person, at the right place. The screens, by domain: physical view: overview (a cluster, with a problem " +
+			"highlighted on the map of health cards), rack, machine, broker, moves (the reassignments), compare (two dates); " +
+			"data: topics (list), families (list), topic (on one of its tabs), messages, schemas; consumption: flow, groups (list), " +
+			"group (on one of its views), streams (list), stream (one application, app), connect (the list of the connectors), connector (one connector, on its flow, config or history); operations: alerts, events, " +
+			"operations, replays, approvals, journal; organization: teams, acls, accounts, quotas (lists of the security), notes (the notes by keyword, subject or list), note (a note " +
+			"of the organization, from the guide); outside any cluster: settings, audit, courriers, health (of Koncierge), rights. " +
+			"Use it when the person should look at " +
+			"something, after answering. For the consumer groups that read a topic: screen topic, highlight flow (its producers, the topic " +
+			"and its consumer groups). For the topics one consumer group reads: screen group, highlight flow (the producers, its topics and its " +
+			"consumers). For one topic read by one consumer group: screen group with topic, highlight flow (the producers, the topic, its " +
+			"partitions and the consumers of the consumer group); a flow asked for once a topic and a consumer group are named is that one. A topic " +
+			"read by one consumer group only, or a consumer group reading one topic only, opens their reading by itself (zoomed says so). The panel " +
+			"opens the screen itself; over MCP, give the link it returns. To let the person browse a selection rather than read it in " +
+			"the answer, open a list with its filters: screen topics, groups or families (of the organization), acls, accounts or quotas " +
+			"(of the security). Each screen takes only its own filters, and a value that means nothing is refused: " + listFiltersText() + ". " +
+			"Topics that no consumer group reads (unread, no reader, no consumer, sans lecteur): screen topics with readers none. " +
+			"The result says how many items the list holds. The brokers have no list: they are on the map (screen overview, rack or machine).",
+		Params: object([]string{"screen"}, openScreenParams(map[string]any{
+			"cluster":   argCluster,
+			"screen":    enum("The screen.", screenNames()...),
+			"topic":     prop("string", "The topic, for the screen topic, or to show only it on the flow, or with group for the reading of that topic by that consumer group; for the list groups, only the consumer groups that read it."),
+			"group":     prop("string", "The consumer group, for the screen group; with a topic (screen topic or group), the reading of that topic by that consumer group; or to show only it on the flow."),
+			"highlight": prop("string", "A zone of the screen to outline: problems or map on the overview; figures, disks or curves on a broker; flow on a topic, a consumer group, or the reading of a topic by a consumer group."),
+			"at":        argAt,
+			// The filters of the lists (guidance_lists.go): each is a parameter of the screen and of the API.
+			"q":         prop("string", "Lists topics, groups, families, accounts, quotas: only the names that hold this text. Screen connect: only the connectors whose name or class holds it. Screen notes: only the notes whose title, keywords or text hold it."),
+			"family":    prop("string", "Lists topics, groups: only those of this family."),
+			"team":      prop("string", "Lists topics, groups, acls, accounts, quotas: only those of this team (by principal for acls, accounts, quotas); - for those that no team owns. Screen teams: the drawing is narrowed to this team (- for what no team owns)."),
+			"health":    enum("Lists topics (ok, under_replicated, under_min_isr, offline; by inclusion: under_replicated also keeps the topics with a partition under min ISR or offline, under_min_isr those also offline, ok those with none of the three), groups and families (ok, warn, bad): only that health.", healthValues()...),
+			"min_bytes": prop("integer", "Lists topics, families: at least this many bytes (1 Gio = 1073741824)."),
+			"min_lag":   prop("integer", "Lists topics, groups, families: at least this many messages behind."),
+			"nature":    enum("One set of values by list (a value of the other list is ignored). Groups: only the applications (app), the consumer groups of the sinks of Connect and of its workers (connect) or the Kafka Streams applications (streams). Topics: user (the topics of the applications, the default), kafka (Kafka's own), streams (Kafka Streams), connect (Connect and MirrorMaker 2), other (a name that starts with _), all. A search by name (q) without nature looks in all of them. Screens journal and audit: only the lines of this nature (actions: what people did in Koncierge, reads, changes: what the collection saw change on a cluster, denied; all, the default).", natureValues()...),
+		})),
+		run: openScreen,
+	}
+}
+
+// listFiltersText says which filters go with which list, in the order of the lists that
+// open_screen opens, from what each list reads.
+func listFiltersText() string {
+	var parts []string
+	for _, name := range []string{"topics", "groups", "families", "acls", "accounts", "quotas"} {
+		parts = append(parts, name+": "+strings.Join(lists[name].takes, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func openScreen(x *exec, a args) (any, error) {
+	name := a.str("screen")
+	sc, ok := screens[name]
+	if !ok {
+		return nil, fmt.Errorf("screen must be one of: %v", screenNames())
+	}
+	// The screens of Koncierge itself are under no cluster.
+	if sc.global {
+		if err := noListFilters(a, name); err != nil {
+			return nil, err
+		}
+		for _, f := range []string{"highlight", "problem", "at"} {
+			if a.given(f) {
+				return nil, fmt.Errorf("%s does not go with the screen %s, which is under no cluster", f, name)
+			}
+		}
+		// The journal of Koncierge itself takes the same address as the journal of a cluster; cluster stays ignored here, except on clusters, health and rights.
+		var q url.Values
+		if name == "audit" {
+			q = url.Values{}
+			if err := journalAddress(a, q, true); err != nil {
+				return nil, err
+			}
+		}
+		if name == "clusters" {
+			q = url.Values{}
+			if err := parcAddress(x, a, q); err != nil {
+				return nil, err
+			}
+		}
+		switch name {
+		case "settings":
+			q = url.Values{}
+			if err := settingsAddress(a, q); err != nil {
+				return nil, err
+			}
+		case "courriers":
+			q = url.Values{}
+			if err := courriersAddress(a, q); err != nil {
+				return nil, err
+			}
+		case "health":
+			q = url.Values{}
+			if err := healthAddress(x, a, q); err != nil {
+				return nil, err
+			}
+		case "rights":
+			q = url.Values{}
+			if err := rightsAddress(x, a, q); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"screen": name, "link": x.link(sc.path, q), "opened": true}, nil
+	}
+	id, err := x.cluster(a)
+	// A general note is under any cluster the person sees: the cluster may be left out.
+	if err != nil && name != "note" {
+		return nil, err
+	}
+	if _, ok := lists[name]; ok {
+		return openList(x, a, id, name)
+	}
+	if err := noListFilters(a, name); err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	if err := x.at(a, q); err != nil {
+		return nil, err
+	}
+	// base is the API of the cluster, path the screen.
+	base := "/clusters/" + esc(id)
+	path := "/c/" + esc(id)
+	topic, group := a.str("topic"), a.str("group")
+	// A flow is shown at the closest zoom: the flow of a topic read by one
+	// group only, or of a group reading one topic only, is that of their
+	// reading, down to the partitions and the consumers.
+	flow := a.str("highlight") == "flow"
+	zoomed := ""
+	switch name {
+	case "topic":
+		if topic == "" {
+			return nil, fmt.Errorf("topic is required for the screen topic")
+		}
+		if err := x.get(base+"/topics/"+esc(topic), q, nil); err != nil {
+			return nil, err
+		}
+		path += "/t/" + esc(topic)
+		// A topic named with a group: their reading, the pair.
+		if group != "" {
+			if err := x.get(base+"/groups/"+esc(group), onePosition(q), nil); err != nil {
+				return nil, err
+			}
+			name = "group"
+			path = "/c/" + esc(id) + "/g/" + esc(group) + "/t/" + esc(topic)
+			break
+		}
+		if flow {
+			var readers struct {
+				Items []struct {
+					Group string `json:"group"`
+				} `json:"items"`
+			}
+			if x.get(base+"/topics/"+esc(topic)+"/groups", q, &readers) == nil && len(readers.Items) == 1 {
+				name, group = "group", readers.Items[0].Group
+				path = "/c/" + esc(id) + "/g/" + esc(group) + "/t/" + esc(topic)
+				zoomed = fmt.Sprintf("only %s reads %s: its reading, the closest view of this flow", group, topic)
+				break
+			}
+		}
+		if tab := a.str("tab"); tab != "" {
+			rt, rv, err := topicAddress(tab, a.str("view"))
+			if err != nil {
+				return nil, err
+			}
+			q.Set("tab", rt)
+			if rv != "" {
+				q.Set("view", rv)
+			}
+		} else if v := a.str("view"); v != "" {
+			return nil, fmt.Errorf("view %q of the screen topic needs a tab: one of %v", v, topicTabAccepted)
+		}
+		if p, ok := a.num("partition"); ok {
+			q.Set("partition", fmt.Sprint(int(p)))
+		}
+	case "group":
+		if group == "" {
+			return nil, fmt.Errorf("group is required for the screen group")
+		}
+		var g struct {
+			Readings []struct {
+				Topic string `json:"topic"`
+			} `json:"readings"`
+		}
+		if err := x.get(base+"/groups/"+esc(group), onePosition(q), &g); err != nil {
+			return nil, err
+		}
+		path += "/g/" + esc(group)
+		if topic == "" && (flow || a.str("view") == "flow") && len(g.Readings) == 1 {
+			topic = g.Readings[0].Topic
+			zoomed = fmt.Sprintf("%s reads only %s: its reading, the closest view of this flow", group, topic)
+		}
+		if topic != "" {
+			path += "/t/" + esc(topic)
+		}
+		if v := a.str("view"); v != "" {
+			if !slices.Contains(groupViews, v) {
+				return nil, fmt.Errorf("view must be one of %v", groupViews)
+			}
+			// Under a topic, the flow is a place of the Lag pane (the crossing), not the group's flow pane.
+			if v == "flow" && topic != "" {
+				v = "topics"
+				q.Set("sub", "flow")
+			}
+			// The values of before the tabs that the page no longer reads open the pane where their content lives now.
+			if to, ok := groupLegacyViews[v]; ok {
+				v = to[0]
+				if to[1] != "" {
+					q.Set("sub", to[1])
+				}
+			}
+			q.Set("view", v)
+		}
+		if sub := a.str("sub"); sub != "" {
+			if !slices.Contains(groupSubs, sub) {
+				return nil, fmt.Errorf("sub must be one of %v", groupSubs)
+			}
+			q.Set("sub", sub)
+		}
+		// The curves and the heatmap of the lag moved from the Activity pane to the Lag pane (the page answers with a share group).
+		if q.Get("view") == "activity" && (q.Get("sub") == "curves" || q.Get("sub") == "heatmap") {
+			q.Set("view", "topics")
+		}
+		// A sub-view without its view opens the pane that holds it, not the summary of the group.
+		if s := q.Get("sub"); s != "" && q.Get("view") == "" {
+			if s == "balance" || s == "machines" {
+				q.Set("view", "members")
+			} else {
+				q.Set("view", "topics")
+			}
+		}
+	case "broker":
+		n, ok := a.num("broker")
+		if !ok {
+			return nil, fmt.Errorf("broker is required for the screen broker")
+		}
+		if err := x.get(fmt.Sprintf("%s/brokers/%d", base, int(n)), q, nil); err != nil {
+			return nil, err
+		}
+		if err := brokerAddress(a.str("tab"), a.str("view")); err != nil {
+			return nil, err
+		}
+		if tab := a.str("tab"); tab != "" {
+			q.Set("tab", tab)
+		}
+		if v := a.str("view"); v != "" {
+			q.Set("view", v)
+		}
+		path += fmt.Sprintf("/b/%d", int(n))
+	case "rack", "machine":
+		place := a.str(name)
+		if place == "" {
+			return nil, fmt.Errorf("%s is required for the screen %s", name, name)
+		}
+		var m struct {
+			Racks []struct {
+				Name     string `json:"name"`
+				Machines []struct {
+					Name string `json:"name"`
+				} `json:"machines"`
+			} `json:"racks"`
+		}
+		if err := x.get(base+"/map", q, &m); err != nil {
+			return nil, err
+		}
+		var known []string
+		for _, r := range m.Racks {
+			if name == "rack" {
+				known = append(known, r.Name)
+			}
+			for _, mc := range r.Machines {
+				if name == "machine" {
+					known = append(known, mc.Name)
+				}
+			}
+		}
+		if !slices.Contains(known, place) {
+			return nil, fmt.Errorf("no %s %q in %s: %v", name, place, id, top(known, 30))
+		}
+		seg := map[string]string{"rack": "/rack/", "machine": "/m/"}[name]
+		path += seg + esc(place)
+	case "flow":
+		path += "/flow"
+		if topic != "" {
+			q.Set("topic", topic)
+		}
+		if group != "" {
+			q.Set("group", group)
+		}
+		if a.flag("physical") {
+			q.Set("view", "physical")
+		}
+		if a.flag("members") {
+			q.Set("members", "1")
+		}
+		if v := a.str("as"); v != "" {
+			if v != "table" {
+				return nil, fmt.Errorf("as must be table for the screen flow (the list of its pairs); omit it for the drawing")
+			}
+			q.Set("as", v)
+		}
+	case "note":
+		n, ok := a.num("note")
+		if !ok {
+			return nil, fmt.Errorf("note is required for the screen note")
+		}
+		// The route says whether the person may read it; a note about a cluster opens under that cluster.
+		var note struct {
+			Cluster string `json:"cluster"`
+		}
+		if err := x.get(fmt.Sprintf("/notes/%d", int64(n)), nil, &note); err != nil {
+			return nil, err
+		}
+		if note.Cluster != "" {
+			id = note.Cluster
+		} else {
+			// A general note opens under a cluster of the person: the one named, else the first.
+			var list struct {
+				Items []struct{ ID string }
+			}
+			if err := x.get("/clusters", nil, &list); err != nil {
+				return nil, err
+			}
+			ids := make([]string, len(list.Items))
+			for i, c := range list.Items {
+				ids[i] = c.ID
+			}
+			switch {
+			case id == "" && len(ids) > 0:
+				id = ids[0]
+			case !slices.Contains(ids, id):
+				return nil, fmt.Errorf("unknown cluster")
+			}
+		}
+		return map[string]any{"screen": name, "link": x.noteLink(id, int64(n)), "opened": true}, nil
+	case "alerts":
+		path += "/alerts"
+		if err := alertsAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "events":
+		path += "/events"
+		if err := eventsAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "operations":
+		path += "/operations"
+		if err := operationsAddress(a, q); err != nil {
+			return nil, err
+		}
+		// The v33 pane versions moved to its own screen: the name stays accepted and opens it.
+		if q.Get("block") == "versions" {
+			path = strings.TrimSuffix(path, "/operations") + "/versions"
+			q.Del("block")
+		}
+	case "versions":
+		path += "/versions"
+		if err := versionsAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "compare":
+		path += sc.path
+		if err := compareAddress(x, a, q); err != nil {
+			return nil, err
+		}
+	case "spread":
+		path += "/spread"
+		if err := spreadAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "connect":
+		path += "/connect"
+		if err := connectAddress(x, a, id, q); err != nil {
+			return nil, err
+		}
+		if err := connectClusters(x, a, id, q); err != nil {
+			return nil, err
+		}
+	case "connector":
+		cpath, err := connectorAddress(x, a, id, q)
+		if err != nil {
+			return nil, err
+		}
+		path += cpath
+	case "replays":
+		path += "/replays"
+		if err := replaysAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "approvals":
+		path += "/approvals"
+		if err := approvalsAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "journal":
+		path += "/" + name
+		if err := journalAddress(a, q, false); err != nil {
+			return nil, err
+		}
+	case "moves":
+		path += "/" + name
+		if err := movesAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "schemas":
+		path += sc.path
+		if subject := a.str("subject"); subject != "" {
+			if len(subject) > maxText {
+				return nil, fmt.Errorf("subject is too long")
+			}
+			if err := x.get(base+"/schemas/"+esc(subject), q, nil); err != nil {
+				return nil, err
+			}
+			q.Set("subject", subject)
+		}
+		if err := schemasAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "messages":
+		// The screen names a topic and what to do with it; no content of a message goes through here.
+		path += sc.path
+		if topic != "" {
+			if err := x.get(base+"/topics/"+esc(topic), q, nil); err != nil {
+				return nil, err
+			}
+			q.Set("topic", topic)
+		}
+		if m := a.str("mode"); m != "" {
+			if !slices.Contains(messagesModes, m) {
+				return nil, fmt.Errorf("mode must be one of %v for the screen messages", messagesModes)
+			}
+			if topic == "" {
+				return nil, fmt.Errorf("mode of the screen messages needs a topic")
+			}
+			// The page reads the mode read as no value.
+			if m == "produce" {
+				q.Set("mode", m)
+			}
+		}
+	case "teams":
+		path += sc.path
+		q.Set("tab", "teams")
+		if err := teamsAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "notes":
+		path += sc.path
+		q.Set("tab", "notes")
+		if err := notesAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "stream":
+		app := a.str("app")
+		if app == "" {
+			return nil, fmt.Errorf("app is required for the screen stream")
+		}
+		if err := x.get(base+"/streams/"+esc(app), onePosition(q), nil); err != nil {
+			return nil, err
+		}
+		path += "/streams/" + esc(app)
+		if v := a.str("view"); v != "" {
+			if !slices.Contains(streamViews, v) {
+				return nil, fmt.Errorf("view must be one of %v for the screen stream (omit it for the summary)", streamViews)
+			}
+			q.Set("view", v)
+		}
+	default:
+		path += sc.path
+	}
+	if a.str("mode") != "" && name != "messages" {
+		return nil, fmt.Errorf("mode goes with the screen messages")
+	}
+	if p := a.str("problem"); p != "" {
+		if name != "overview" {
+			return nil, fmt.Errorf("problem goes with the screen overview")
+		}
+		q.Set("focus", p)
+	}
+	alias := name == "overview" && a.str("map") == "spread"
+	for _, f := range []struct {
+		name   string
+		values []string
+	}{{"map", physicalMapViews}, {"layer", physicalLayers}} {
+		v := a.str(f.name)
+		if v == "" {
+			continue
+		}
+		if name != "overview" {
+			return nil, fmt.Errorf("%s goes with the screen overview", f.name)
+		}
+		if !slices.Contains(f.values, v) {
+			return nil, fmt.Errorf("%s must be one of %v", f.name, f.values)
+		}
+		// The v33 name of the gaps view still opens the screen spread: the map is not written, the screen has no layer.
+		if alias {
+			continue
+		}
+		q.Set(f.name, v)
+	}
+	if alias {
+		path += "/spread"
+	}
+	if name != "spread" {
+		for _, n := range []string{"measure", "by"} {
+			if a.str(n) != "" {
+				return nil, fmt.Errorf("%s goes with the screen spread", n)
+			}
+		}
+	}
+	if hl := a.str("highlight"); hl != "" {
+		if !slices.Contains(sc.anchors, hl) {
+			return nil, fmt.Errorf("highlight on the screen %s: one of %v", name, sc.anchors)
+		}
+		// The flow of a topic is on its consumers tab; that of a group, or of
+		// its reading of one topic, on their flow tab.
+		switch {
+		case hl == "flow" && name == "topic":
+			q.Set("tab", "consumers")
+		case hl == "flow" && name == "group" && topic != "":
+			q.Set("view", "topics")
+			q.Set("sub", "flow")
+		case hl == "flow" && name == "group":
+			q.Set("view", "flow")
+		}
+		q.Set("hl", hl)
+	}
+	link := x.link(path, q)
+	out := map[string]any{"screen": name, "link": link, "opened": true}
+	if zoomed != "" {
+		out["zoomed"] = zoomed
+	}
+	if name == "connect" {
+		out["rows"] = "not included: call connectors with the same filters (q, state, type, class, sort, connect) to name the connectors"
+	}
+	return out, nil
+}
+
+// navigation is the address an answer opens: that of the last screen the
+// model opened, with open_screen or with the open of a detail.
+func navigation(name string, out json.RawMessage) string {
+	var r struct {
+		Link   string `json:"link"`
+		Opened string `json:"opened_link"`
+	}
+	json.Unmarshal(out, &r)
+	if name == "open_screen" {
+		return r.Link
+	}
+	return r.Opened
+}
+
+// onePosition is the query of a screen, for a detail of a group read only for
+// its existence or its readings: one position, not a page of thousands. The
+// query of the link itself is left as it is.
+func onePosition(q url.Values) url.Values {
+	out := url.Values{}
+	for k, v := range q {
+		out[k] = v
+	}
+	out.Set("limit", "1")
+	return out
+}

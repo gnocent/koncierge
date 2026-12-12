@@ -1,0 +1,139 @@
+components:
+  parameters:
+    SchemaSubject:
+      name: subject
+      in: path
+      required: true
+      description: The name of a subject, URL-encoded (a slash is %2F).
+      schema:
+        type: string
+    Team:
+      name: team
+      in: query
+      description: Keep what this team owns; `-` keeps what no team owns.
+      schema: {type: string}
+    Tag:
+      name: tag
+      in: query
+      description: Keep the topics that carry this tag in the catalogue (lower case).
+      schema: {type: string}
+    MinLag:
+      name: min_lag
+      in: query
+      description: Keep what is at least that many messages behind (a whole number, 0 or more; 400 otherwise). For a topic, the lag of its readers added up.
+      schema: {type: integer, minimum: 0}
+    MinBytes:
+      name: min_bytes
+      in: query
+      description: Keep what holds at least that many bytes (a whole number, 0 or more; 400 otherwise).
+      schema: {type: integer, minimum: 0}
+    ClusterID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    ApprovalNumber:
+      name: approval
+      in: path
+      required: true
+      description: The number of a request for approval.
+      schema: {type: integer, format: int64}
+    TopicName:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+    GroupName:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+    MoveJobID:
+      name: job
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    ReplayJobID:
+      name: job
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    EventTypes:
+      name: types
+      in: query
+      description: Comma-separated event types to keep.
+      schema:
+        type: string
+    EventSeverities:
+      name: severities
+      in: query
+      description: Comma-separated severities to keep.
+      schema:
+        type: string
+    EventSubject:
+      name: subject
+      in: query
+      description: One object, with its partitions when it is a topic.
+      schema:
+        type: string
+    EventSearch:
+      name: q
+      in: query
+      description: Part of the subject, whatever the case.
+      schema:
+        type: string
+    At:
+      name: at
+      in: query
+      description: Date of the state, epoch milliseconds or RFC 3339; absent means the latest reading (live).
+      schema:
+        type: string
+    From:
+      name: from
+      in: query
+      description: Start of the window, epoch milliseconds or RFC 3339.
+      schema:
+        type: string
+    To:
+      name: to
+      in: query
+      description: End of the window, now by default.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 200
+        maximum: 10000
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        default: 0
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: koncierge_session
+    bearer:
+      type: http
+      scheme: bearer
+      description: A personal token (kc_...) or a platform secret (kcp_...), for /mcp only.
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

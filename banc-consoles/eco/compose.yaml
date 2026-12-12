@@ -1,0 +1,76 @@
+# Mini-bench of the ecosystem: one Kafka broker (KRaft), the Schema Registry of Confluent
+# and one Kafka Connect worker with the FileStream connectors. Three JVMs of 256 MB at
+# most, for the time of an acceptance run: bash banc-consoles/eco/up.sh, then
+# docker compose -f banc-consoles/eco/compose.yaml down -v (recette/pass-eco.sh does both).
+# No image is pulled: up.sh says which one is missing.
+#
+# The image of Kafka and of Connect is KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default;
+# 3.9.2 works too). Host ports, on 127.0.0.1 only:
+#   Kafka           localhost:29493
+#   Schema Registry http://127.0.0.1:28581
+#   Kafka Connect   http://127.0.0.1:28583
+# The tools of the registry (kafka-avro-console-producer...) run in its container, on
+# the network of the bench: kafka-eco:9092.
+name: koncierge-eco
+
+services:
+  kafka-eco:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kafka-eco
+    pull_policy: never
+    ports:
+      - "127.0.0.1:29493:29493"
+    volumes:
+      - ./server.properties:/mnt/shared/config/server.properties:ro
+    environment:
+      CLUSTER_ID: koncierge-eco-0000001
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092' || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  registry-eco:
+    image: ${KC_REGISTRY_IMAGE:-confluentinc/cp-schema-registry:7.9.1}
+    container_name: registry-eco
+    pull_policy: never
+    depends_on:
+      kafka-eco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:28581:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: registry-eco
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka-eco:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: "1"
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xms128m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/subjects > /dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  connect-eco:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: connect-eco
+    pull_policy: never
+    depends_on:
+      kafka-eco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:28583:8083"
+    volumes:
+      - ./connect.properties:/etc/connect/connect.properties:ro
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    command:
+      - bash
+      - -c
+      - mkdir -p /tmp/plugins /tmp/eco /tmp/eco-sink && cp /opt/kafka/libs/connect-file-*.jar /tmp/plugins/ && exec /opt/kafka/bin/connect-distributed.sh /etc/connect/connect.properties
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8083' || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 60

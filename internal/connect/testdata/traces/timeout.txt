@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Error while attempting to connect
+Caused by: java.net.SocketTimeoutException: Read timed out

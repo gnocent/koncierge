@@ -1,0 +1,5 @@
+# Leaders still held by brokers set aside
+tags: issue:leadership_away, demotion, leaders away, set aside, restart a broker, give back, ready_only
+leadership_away (info, not notified by default): a demotion of leaders (placement.leaders with away) is still open, that is, at least one partition it did still has exactly the order it laid down, and a broker it set aside still leads partitions at the last capture, or its job left partitions undone. The objects are the demotions (number of the job, with the leaders still held), the count is the leaders still held. It is read from the journal of the jobs and the last capture, never from the cluster. A demotion that holds no leader any more raises nothing: it is the state wanted before a restart.
+
+Do not restart a broker set aside while the count is not nil. Remedies: elect the leaders again (one election for the cluster, the first replica is now a broker that is not set aside), or give the demotion back (placement.undo of its job; with ready_only, only the partitions whose old first replica is in sync). Both are prepared, shown in their preview and approved by the person; nothing is written without that.

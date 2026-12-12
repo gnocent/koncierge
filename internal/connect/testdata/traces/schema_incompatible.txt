@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Error registering schema
+Caused by: io.confluent.kafka.schemaregistry.client.rest.exceptions.RestClientException: Schema being registered is incompatible with an earlier schema for subject "orders-value"; error code: 409

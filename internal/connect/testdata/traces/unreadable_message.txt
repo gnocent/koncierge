@@ -1,0 +1,6 @@
+org.apache.kafka.connect.errors.ConnectException: Tolerance exceeded in error handler
+	at org.apache.kafka.connect.runtime.errors.RetryWithToleranceOperator.execAndHandleError(RetryWithToleranceOperator.java:260)
+Caused by: org.apache.kafka.connect.errors.DataException: Converting byte[] to Kafka Connect data failed due to serialization error of topic orders.v2
+	at io.confluent.connect.avro.AvroConverter.toConnectData(AvroConverter.java:124)
+Caused by: org.apache.kafka.common.errors.SerializationException: Unknown magic byte!
+	at io.confluent.kafka.serializers.AbstractKafkaAvroDeserializer$DeserializationContext.<init>(AbstractKafkaAvroDeserializer.java:333)

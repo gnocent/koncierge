@@ -1,0 +1,424 @@
+paths:
+  /api/v1/messages/drafts:
+    get:
+      summary: The drafts of composed messages of the caller
+      description: "The drafts the caller wrote, the last changed first. A draft is private to its author. Carries no content of a Kafka message."
+      tags: [compose]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The drafts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MessageDraft"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Start a draft
+      description: "Keeps a new draft for the caller, 20 at most (409 `too_many_drafts`). The texts are cleaned; an alert it is about must be on a cluster the caller sees."
+      tags: [compose]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageDraftBody"
+      responses:
+        "201":
+          description: The draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}:
+    get:
+      summary: A draft
+      description: "A draft of the caller, with its photos. A draft of another account is a 404, as one that does not exist."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageDraft"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      summary: Change a draft
+      description: "Puts the fields sent over the draft (an absent field is kept) when `rev` is its revision (409 `stale` otherwise, 409 `already_sent` for a draft that went or may have gone); the reading of the preview is forgotten. A draft of another account is a 404."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageDraftBody"
+      responses:
+        "200":
+          description: The draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Erase a draft
+      description: "Erases a draft of the caller with its photos. A draft of another account is a 404."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "204":
+          description: Erased.
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/pieces:
+    post:
+      summary: Add a photo to a draft
+      description: "Keeps a photo a screen took: its kind, the clusters it is about (0 to 2, each one the caller sees, else 404; none only for `fleet`), the object, the date, its facts and perhaps a PNG image (checked, decoded and encoded again). The caller's role on each cluster is noted. The link is remade: its path, and of its query only `at`, `win` and `tab` (nothing on the screens of messages). 12 photos and 4 MiB per draft (409 `too_many_pieces`, 413; 409 `already_sent` for a draft that went or may have gone, as for every write of a photo: note, tick, order, erase). Carries no content of a Kafka message."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, at, title]
+              properties:
+                kind: {type: string}
+                clusters: {type: array, items: {type: string}}
+                object: {type: string}
+                at: {type: integer, format: int64}
+                title: {type: string}
+                lines: {type: array, items: {type: string}}
+                bars:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      label: {type: string}
+                      value: {type: number}
+                      text: {type: string}
+                link: {type: string}
+                image: {type: string, format: byte, description: A PNG, in base64.}
+      responses:
+        "201":
+          description: The photo.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/pieces/{piece}:
+    put:
+      summary: Tick a photo or write under it
+      description: "Ticks or unticks a photo (`kept`) and sets its note. A photo whose clusters the caller now has a lesser role on than when it was taken is `masked` (the draft shows only its place, its tick and the clusters of it that the caller still sees, never a hidden one) and is refused here (403 `masked`)."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: piece, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kept: {type: boolean}
+                note: {type: string}
+      responses:
+        "200":
+          description: The photo.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Erase a photo
+      description: "Erases a photo of a draft of the caller, a masked one too."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: piece, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "204":
+          description: Erased.
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/pieces/{piece}/image:
+    get:
+      summary: The image of a photo
+      description: "The PNG kept with a photo. 403 `masked` for a photo held back, 404 for one without image or of another account's draft."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: piece, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The image.
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/preview:
+    post:
+      summary: Preview a draft before sending it
+      description: "Resolves the mail channels of the draft into addresses as they are now, makes the sheet and the text, and keeps the reading on the draft. Gives the token the send must bring and the print of what was shown. A photo the author may no longer see is left out. The addresses are given to an operator; a reader reads their number. Without a relay (`no_relay`), without a recipient (`no_recipient`) or without a subject (`no_subject`) the sheet and the text are given all the same, with `reason` and no token (nothing can be sent). `missing` lists the clusters the message names that the author sees and does not operate (never a hidden one); while it is not empty there is no token (`reason` `missing_role`); a free message by an author who operates nowhere has `reason` `not_operator`. The `html` is for a frame: it holds no link to follow. 409 `unknown_channel`, `too_many_recipients`. `clusters` names only the clusters the author sees."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The preview.
+          content:
+            application/json:
+              schema: {type: object}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/pieces/order:
+    put:
+      summary: Put the photos of a draft in order
+      description: "`ids` are exactly the photos of the draft, in the new order (400 otherwise)."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [ids], properties: {ids: {type: array, items: {type: integer, format: int64}}}}
+      responses:
+        "200":
+          description: The photos in their new order.
+          content:
+            application/json:
+              schema: {type: object}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/export:
+    post:
+      summary: Export the sheet of a draft as a page
+      description: "The sheet as an HTML file, with no script and no address of a recipient. The export is entered in the journal."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The page.
+          content:
+            text/html:
+              schema: {type: string}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/recipients:
+    get:
+      summary: The mail channels a message may be addressed to
+      description: "The global mail channel and those of the teams, as they are now. An operator reads the addresses; a reader the names only. Each item is `{channel, addresses?, team?, kind?}`: `team` is the readable name of the team of a team channel, `kind` the type that alerts.notify sets for the channel (absent when it sets none)."
+      tags: [compose]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The channels.
+          content:
+            application/json:
+              schema: {type: object}
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/sent:
+    get:
+      summary: The journal of the sent messages
+      description: "The lines the caller may read, the last first: the exact text, the list of the photos, the addresses, no image. A message that names clusters is read by the accounts that operate every one of them; a free message by its author when they operate somewhere, and by the super administrators. Kept 365 days. A line the relay refused carries `refused: {code, address}` (SMTP code, address of the recipient), read by whoever reads the addresses of the line."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: since, in: query, schema: {type: integer, format: int64}, description: Lines at or after this date (Unix ms).}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 200}}
+      responses:
+        "200":
+          description: The lines.
+          content:
+            application/json:
+              schema: {type: object}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/messages/drafts/{draft}/send:
+    post:
+      summary: Send a previewed draft by mail, once
+      description: "Needs an operator somewhere and, on every cluster the message names, the operator role (403 `forbidden`, with `missing`: the clusters the author sees and does not operate, never a hidden one). 409 `no_relay` and `no_recipient`, 400 for a message with no subject, when the draft changed since the preview. The token of the preview is consumed in the write that enters the intent in the journal, before the relay is called; a second call with it gets what the first recorded (`replayed`). 409 `already_sent` (the draft went, is going or may have gone: it is never sent twice; the check is made in the write that consumes the token, which enters the line of the log), 409 `preview_stale` (the draft changed, or was previewed again), `changed` (the message or the addresses changed), `execution_token_expired`. 502 `send_failed` (nothing went; when the relay refused a recipient the answer also carries `refused: {code, address}`, the SMTP code and the address, and the replay says the same) or `message_result_unknown` (the relay did not answer after the content; nothing is sent again)."
+      tags: [compose]
+      security:
+        - session: []
+      parameters:
+        - {name: draft, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+      responses:
+        "200":
+          description: Handed to the relay.
+          content:
+            application/json:
+              schema: {type: object}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    MessageDraft:
+      type: object
+      required: [id, lang, template, subject, body, channels, about, tz, rev, created, updated, n_pieces]
+      properties:
+        id: {type: integer, format: int64}
+        n_pieces: {type: integer, minimum: 0, description: "The number of photos the draft keeps, masked ones included (the list counts them in one grouped query)."}
+        lang: {type: string, enum: [fr, en]}
+        tz: {type: integer, minimum: -720, maximum: 840, description: "offset of the author screen from UTC, in minutes, kept with the draft"}
+        template: {type: string}
+        subject: {type: string}
+        body: {type: string}
+        channels: {type: array, items: {type: string}}
+        about:
+          type: array
+          items:
+            type: object
+            required: [cluster, episode]
+            properties:
+              cluster: {type: string}
+              episode: {type: integer, format: int64}
+        rev: {type: integer, format: int64}
+        created: {type: integer, format: int64}
+        updated: {type: integer, format: int64}
+        sent_ms: {type: integer, format: int64, description: "When the last send of the draft that did not fail began (Unix ms); 0 while there is none."}
+        sent_id: {type: integer, format: int64, description: "The line of the log of the sent made by that send; 0 while there is none."}
+        sent_state: {type: string, enum: ["", sending, sent, unknown], description: "The state of that send: sending (under way), sent, unknown (it may have gone). Empty while the draft never went or its sends failed. A draft with a state is read only: every write of it or of its photos is a 409 `already_sent` (the check is in the write itself); only erasing is allowed."}
+        pieces:
+          type: array
+          items: {type: object}
+    MessageDraftBody:
+      type: object
+      description: An absent field is kept (empty on a new draft).
+      properties:
+        lang: {type: string, enum: [fr, en]}
+        tz: {type: integer, minimum: -720, maximum: 840, description: "offset of the author screen from UTC, in minutes, kept with the draft"}
+        template: {type: string}
+        subject: {type: string}
+        body: {type: string}
+        channels: {type: array, items: {type: string}}
+        about:
+          type: array
+          items:
+            type: object
+            properties:
+              cluster: {type: string}
+              episode: {type: integer, format: int64}
+        rev: {type: integer, format: int64, description: "The revision a change is made on (PUT)."}

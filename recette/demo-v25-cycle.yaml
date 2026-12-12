@@ -1,0 +1,25 @@
+# Démo de la v25, « densité et comparaison », sur le jeu `cycle` : un petit cluster simulé dont chaque débit suit le jour et la nuit
+# (../Koncierge-donnees/2026-11-21-cycle-16j, 16 jours du preset cycle-calm), décalé pour finir « maintenant » moins 3 heures,
+# puis rejoué par le serveur avec le preset `cycle` (les 3 dernières heures, au pas de 240 fois le réel, et le direct) : c'est là que
+# le simulateur joue ses incidents. Rien n'est écrit dans le jeu : recette/demo-v25.sh en lance une COPIE, dans le dossier de travail, et
+# réécrit ce fichier dans son dossier (port, dossier de travail) en y ajoutant `sim_replay` et `sim_speed`, que le script calcule : la
+# durée du rejeu dépend du moment où le décalage a fini. Depuis le dépôt : recette/demo-v25.sh (KONCIERGE_SET=cycle par défaut), qui
+# imprime l'adresse, le compte et les liens à regarder (http://localhost:8125).
+# Aucune section `metrics` : le jeu n'a pas d'agents, les débits des brokers de la vue « Volume » sont donc estimés (« ≈ »).
+server:
+  listen: 0.0.0.0:8125
+  data_dir: /tmp/koncierge-demo-v25/data
+# Le compte local `ops` est créé par le script avant le démarrage.
+auth:
+  mode: local
+assistant:
+  language: fr
+clusters:
+  # L'identifiant est celui de la passe qui a écrit le jeu (`large`) : le preset `cycle` est le même cluster que `cycle-calm`, qui l'a
+  # écrit (même graine, mêmes topics et groupes à la création, donc même identifiant de cluster), avec les incidents en plus.
+  - id: large
+    name: Cycle (16 jours simulés)
+    sim: cycle
+    # Une année garde tout : à 360 h le serveur purgerait, dès qu'il tourne, ce qui a plus de 15 jours, et la référence habituelle
+    # (7 jours) et la semaine d'avant de la courbe ont besoin de cette histoire.
+    retention: {aggregates: 8760h, topology: 8760h}

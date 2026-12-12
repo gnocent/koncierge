@@ -1,0 +1,402 @@
+package assistant
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+
+	connecthistory "koncierge/internal/connect/history"
+)
+
+// historyTools are the tools on the activity, the history and the events.
+func historyTools() []*Tool {
+	return []*Tool{
+		{
+			Name: "activity",
+			Description: "Messages produced into each topic, or read by each consumer group, between two dates, most active first " +
+				"(\"the consumer groups that read more than a million messages since 10:00\"). Kept at a 5-minute step for 15 days; " +
+				"a consumer group counts what it committed to Kafka, a reset of its offsets forwards included. The ranking is a chart." + chartHint,
+			Params: object([]string{"of"}, map[string]any{
+				"cluster": argCluster,
+				"of":      enum("What to count.", "topics", "groups"),
+				"from":    prop("string", "Start, RFC 3339 with its offset or a duration before now such as -3h; one hour before to when left out."),
+				"to":      prop("string", "End; now when left out."),
+				"min":     prop("number", "Only the objects with at least that many messages."),
+				"q":       prop("string", "Only the names that contain this."),
+				"topic":   prop("string", "Only this topic; with of consumer groups, what each consumer group read of it (\"which consumer groups read orders since 10:00?\")."),
+				"limit":   argLimit,
+			}),
+			run: activity,
+		},
+		{
+			Name: "history",
+			Description: "How a measure moved over time, on up to 24 points: the lag of a consumer group (group_lag; on one of its topics, " +
+				"group_topic_lag), its delay in seconds (group_delay), what it read per second of one topic (group_read), the size of " +
+				"a topic (topic_size), its produced rate (topic_rate), the disk used by a broker (broker_disk), its leaders " +
+				"(broker_leaders). Answers \"since when\" and \"is it growing\": the curve is a chart." + chartHint,
+			Params: object([]string{"measure", "object"}, map[string]any{
+				"cluster": argCluster,
+				"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "broker_disk", "broker_leaders"),
+				"object":  prop("string", "The consumer group, the topic or the id of the broker."),
+				"topic":   prop("string", "With group_topic_lag and group_read: the topic of the consumer group; its only one when left out."),
+				"from":    prop("string", "Start, RFC 3339 with its offset or a duration before now such as -24h; 6 hours before to when left out."),
+				"to":      prop("string", "End; now when left out."),
+			}),
+			run: history,
+		},
+		{
+			Name: "events",
+			Description: "The journal of what changed in a cluster, newest first: brokers lost or back, leaders elected, ISR shrunk, " +
+				"topics created or changed, rebalances, reassignments.",
+			Params: object(nil, map[string]any{
+				"cluster": argCluster,
+				"q":       prop("string", "Only the events whose subject contains this."),
+				"subject": prop("string", "Only the events of this object: a topic (with those of its partitions), a consumer group, or a broker id."),
+				"types": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Only these types: " +
+					"broker_joined, broker_left (the details say how it left: how is clean, abrupt or unknown, and how_by shutdown when the log recorded a controlled shutdown, fetch when it is deduced from its last fetch, nothing when unknown: never read it as proven when it is deduced), broker_restarted (a broker came back with a new incarnation; dated at the return, the details give down_ms and how it left), broker_release_changed (the version of a broker changed, dated at its return: the line and the patch before and now in the details; the patch is only known through the agent), broker_log_dirs_changed (the log directories of a broker between two incarnations: how many before and now, and the UUIDs added and removed; one fewer may be a directory removed from the configuration or one that cannot be read), broker_config_changed, quorum_leader_changed, quorum_voters_changed, topic_created, " +
+					"topic_deleted, topic_config_changed, partitions_added, leader_changed, isr_shrunk, isr_expanded, partition_offline, " +
+					"partition_online, replicas_changed, reassignment_started, reassignment_finished, group_created, group_deleted, " +
+					"group_state_changed, group_members_changed, group_rebalanced (a rebalance read in __consumer_offsets, with its generation, who joined and left, its duration; a cluster that reads it has these in place of the two before), offsets_rewound (the positions of a consumer group went back: a commit below the one before, on one or more partitions, which means messages to read again; the subject is the consumer group, the details list the partitions with their old and new offset, the messages to read again, and by: \"koncierge\" when an action of the audit trail set those offsets (audit_id is its entry), \"outside\" when someone else did, which is the one to look at), offsets_removed (the committed positions of a consumer group were erased, so it will read again from its reset policy: the details give the cause, always deduced because Kafka writes the same value each time (topic_deleted, koncierge, expired, outside, unknown), by when it is proved (\"kafka\", \"koncierge\" with audit_id, \"outside\"), the topics with their partitions and the totals; at_least when the count may be short, whole when the consumer group lost every position), offset_beyond_end (a consumer group committed an offset past the end of the log, which Kafka accepts: its lag then says 0 as if it had read everything, though no message is waiting and the offsets to come are skipped or an error; told once, when confirmed by the sample that follows, so a consumer group up to date on a busy topic is never one; the subject is the consumer group, the details list the partitions with their commit, end and offsets beyond the end), group_clients_changed (clients of a consumer group appeared or left: the details list at most 20 new and 20 gone client names, with their totals; a name is a client.id without its UUID and its Streams suffix; it coincides with a deployment, it does not prove one; the date is a range, ts_lo to ts_hi, when Koncierge was stopped or did not read the consumer group in between), capture_failed, capture_partial, metadata_log_gap (a stretch of the log of the metadata, __cluster_metadata, that Koncierge could not read and lost: ts_lo to ts_hi is the stretch, from_offset and to_offset the records lost; the events of that stretch are dated by the captures only), collection_gap (Koncierge was stopped, or paused, for more than three capture intervals and read nothing: ts_lo is its last capture before, ts_hi its first after, duration_ms the stretch; what happened in between is known only by those two captures), connector.failed (with the start of its trace), connector.recovered, connector.created, connector.deleted, connector.config_changed (the names of the keys changed, a masked one said as such, never a value), connector.state_changed (a pause, a restart, a worker that changed; by says who: a person through Koncierge, \"outside\" or \"unknown\"), connect.gap (a Connect cluster that did not answer), schema.registered (a version of a subject of the Schema Registry appeared: the details give the version, its id and what changed in its content; the date is that of the observation, or the date of the topic of the registry when it is read), schema.deleted (a version was deleted, softly or for good), schema.level_changed and schema.mode_changed (the compatibility level of a subject, or the global one, and the mode of the registry; the subject is * for the global ones), acl_added and acl_removed (an ACL appeared or was removed: the details give the principal, the operation, the resource and the permission, and by: \"koncierge\" when an action of the audit trail made it, \"outside\" when someone else did, which is the one to look at), log_dir_offline and log_dir_online (a log directory of a broker was reported failed by the broker, which stays up, and is back; the subject is the broker id, the details give the broker and the directory; the replicas of a failed directory are offline and keep the last size known)."},
+				"severities": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"severe", "warn", "info"}}, "description": "Only these severities."},
+				"from":       prop("string", "Start, RFC 3339 with its offset or a duration before now; 24 hours before to when left out."),
+				"to":         prop("string", "End; now when left out."),
+				"limit":      argLimit,
+			}),
+			run: events,
+		},
+	}
+}
+
+func activity(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	of := a.str("of")
+	if of != "topics" && of != "groups" {
+		return nil, fmt.Errorf("of must be topics or groups")
+	}
+	q := url.Values{"of": {of}, "limit": {fmt.Sprint(a.limit(20, 50))}}
+	for _, name := range []string{"from", "to"} {
+		ms, err := x.when(a, name)
+		if err != nil {
+			return nil, err
+		}
+		if ms > 0 {
+			q.Set(name, fmt.Sprint(ms))
+		}
+	}
+	if n, ok := a.num("min"); ok && n > 0 {
+		q.Set("min", fmt.Sprint(int64(n)))
+	}
+	if s := a.str("q"); s != "" {
+		q.Set("q", s)
+	}
+	if s := a.str("topic"); s != "" {
+		q.Set("topic", s)
+	}
+	var page struct {
+		From  int64 `json:"from"`
+		To    int64 `json:"to"`
+		Total int   `json:"total"`
+		Items []struct {
+			Name     string `json:"name"`
+			Messages int64  `json:"messages"`
+			From     int64  `json:"from"`
+			To       int64  `json:"to"`
+			Topics   int    `json:"topics"`
+		} `json:"items"`
+	}
+	if err := x.get("/clusters/"+esc(id)+"/activity", q, &page); err != nil {
+		return nil, err
+	}
+	type out struct {
+		Name     string `json:"name"`
+		Messages int64  `json:"messages"`
+		Topics   int    `json:"topics_read,omitempty"`
+		Measured string `json:"measured_from"`
+		Until    string `json:"measured_to"`
+		Link     string `json:"link"`
+	}
+	res := []out{}
+	screen := map[string]string{"topics": "/t/", "groups": "/g/"}[of]
+	topic := a.str("topic")
+	for _, it := range page.Items {
+		path := "/c/" + esc(id) + screen + esc(it.Name)
+		if of == "groups" && topic != "" {
+			path += "/t/" + esc(topic) // what a consumer group read of one topic: their reading
+		}
+		res = append(res, out{it.Name, it.Messages, it.Topics, x.date(it.From), x.date(it.To), x.link(path, nil)})
+	}
+	verb := map[string]string{"topics": "produced into", "groups": "read (committed) by"}[of]
+	ans := map[string]any{"cluster": id, "counted": "messages " + verb + " each", "from": x.date(page.From), "to": x.date(page.To),
+		"items": res, "matched": page.Total,
+		"note": "Measures are taken every 5 minutes: measured_from and measured_to say which ones were used."}
+	bars := make([]ChartItem, len(res))
+	for i, r := range res {
+		bars[i] = ChartItem{Label: r.Name, Value: float64(r.Messages), Link: r.Link}
+	}
+	if cid := x.deposit(barsChart("activity_"+of, "messages", id, page.From, page.To, x.env.Now.UnixMilli(), bars, page.Total)); cid != "" {
+		ans["chart_id"] = cid
+	}
+	return ans, nil
+}
+
+// measureInfo is how a measure of history is stored.
+type measureInfo struct {
+	kind, unit string
+	rate       bool // the derivative of a total, per second
+	perTopic   bool // kept per consumer group and topic: group|topic
+}
+
+// measures maps a measure of history to its stored series and key.
+var measures = map[string]measureInfo{
+	"group_lag":       {"group_total", "messages", false, false},
+	"group_topic_lag": {"group_lag", "messages", false, true},
+	"group_delay":     {"group_behind", "seconds", false, false},
+	"group_read":      {"group_commit", "messages per second (committed)", true, true},
+	"topic_size":      {"topic_bytes", "bytes (all replicas)", false, false},
+	"topic_rate":      {"topic_end", "messages per second", true, false},
+	"broker_disk":     {"broker_disk", "bytes", false, false},
+	"broker_leaders":  {"broker_leaders", "partitions led", false, false},
+}
+
+// measureTarget is the stored series that a call of history or compare names: what to read, and the screen that
+// draws it.
+type measureTarget struct {
+	measure, object, topic, key, screen string
+	info                                measureInfo
+}
+
+// target resolves the measure, the object and, for a measure of a group on a topic, the topic of a call (the only
+// one of the group when it is left out) in the cluster id. The screen is that of the reading of the topic by the
+// group for a measure of the pair.
+func (x *exec) target(id string, a args) (measureTarget, error) {
+	measure := a.str("measure")
+	m, ok := measures[measure]
+	if !ok {
+		return measureTarget{}, fmt.Errorf("measure must be one of %s", strings.Join(sortedKeys(measures), ", "))
+	}
+	object := a.str("object")
+	if object == "" {
+		return measureTarget{}, fmt.Errorf("object is required: the consumer group, topic or broker id")
+	}
+	key, topic := object, a.str("topic")
+	if m.perTopic {
+		if topic == "" {
+			var g struct {
+				Readings []struct {
+					Topic string `json:"topic"`
+				} `json:"readings"`
+			}
+			// Its readings only: one position of the page is enough.
+			if err := x.get("/clusters/"+esc(id)+"/groups/"+esc(object), url.Values{"limit": {"1"}}, &g); err != nil {
+				return measureTarget{}, err
+			}
+			if len(g.Readings) != 1 {
+				return measureTarget{}, fmt.Errorf("topic is required with %s: the consumer group reads %d topics", measure, len(g.Readings))
+			}
+			topic = g.Readings[0].Topic
+		}
+		key = object + "|" + topic
+	}
+	var screen string
+	switch {
+	case m.perTopic:
+		screen = x.link("/c/"+esc(id)+"/g/"+esc(object)+"/t/"+esc(topic), nil)
+	case strings.HasPrefix(measure, "group_"):
+		screen = x.link("/c/"+esc(id)+"/g/"+esc(object), url.Values{"view": {"history"}})
+	case strings.HasPrefix(measure, "topic_"):
+		screen = x.link("/c/"+esc(id)+"/t/"+esc(object), url.Values{"tab": {"curves"}})
+	default:
+		screen = x.link("/c/"+esc(id)+"/b/"+esc(object), nil)
+	}
+	return measureTarget{measure: measure, object: object, topic: topic, key: key, screen: screen, info: m}, nil
+}
+
+// values reads the stored series of t in the cluster id over from..to (epoch milliseconds) at the step of five
+// minutes: its values, or for a rate the per-second derivative of the total between two readings. Instants are
+// in epoch milliseconds.
+func (x *exec) values(id string, t measureTarget, from, to int64) ([]ChartPoint, error) {
+	q := url.Values{"kind": {t.info.kind}, "key": {t.key}, "step": {"300"}, "from": {fmt.Sprint(from)}, "to": {fmt.Sprint(to)}}
+	var s struct {
+		Points []struct{ T, V int64 } `json:"points"`
+	}
+	if err := x.get("/clusters/"+esc(id)+"/series", q, &s); err != nil {
+		return nil, err
+	}
+	out := make([]ChartPoint, 0, len(s.Points))
+	for i, p := range s.Points {
+		v := float64(p.V)
+		if t.info.rate {
+			if i == 0 {
+				continue
+			}
+			dt := p.T - s.Points[i-1].T
+			if dt <= 0 {
+				continue
+			}
+			v = round(float64(max(p.V-s.Points[i-1].V, 0)) / float64(dt))
+		}
+		out = append(out, ChartPoint{T: p.T * 1000, V: v})
+	}
+	return out, nil
+}
+
+func history(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	t, err := x.target(id, a)
+	if err != nil {
+		return nil, err
+	}
+	to, err := x.when(a, "to")
+	if err != nil {
+		return nil, err
+	}
+	if to == 0 {
+		to = x.env.Now.UnixMilli()
+	}
+	from, err := x.when(a, "from")
+	if err != nil {
+		return nil, err
+	}
+	if from == 0 {
+		from = to - 6*3600*1000
+	}
+	drawn, err := x.values(id, t, from, to) // the values, in epoch milliseconds, for the chart too
+	if err != nil {
+		return nil, err
+	}
+	type point struct {
+		At    string  `json:"at"`
+		Value float64 `json:"value"`
+	}
+	vals := make([]point, 0, len(drawn))
+	for _, p := range drawn {
+		vals = append(vals, point{x.date(p.T), p.V})
+	}
+	measure, object, screen, m := t.measure, t.object, t.screen, t.info
+	if len(vals) == 0 {
+		return map[string]any{"cluster": id, "measure": measure, "object": object, "points": []point{},
+			"note": "nothing stored over this window: check the name, or the window (15 days are kept)", "link": screen}, nil
+	}
+	lo, hi := vals[0].Value, vals[0].Value
+	for _, p := range vals {
+		lo, hi = min(lo, p.Value), max(hi, p.Value)
+	}
+	// At most 24 points, evenly picked, the last one kept.
+	picked := vals
+	if len(vals) > 24 {
+		picked = make([]point, 0, 24)
+		for i := 0; i < 23; i++ {
+			picked = append(picked, vals[i*(len(vals)-1)/23])
+		}
+		picked = append(picked, vals[len(vals)-1])
+	}
+	ans := map[string]any{"cluster": id, "measure": measure, "unit": m.unit, "object": object,
+		"first": vals[0], "last": vals[len(vals)-1], "min": lo, "max": hi, "points": picked, "step_s": 300, "link": screen}
+	if cid := x.deposit(lineChart(measure, object, id, screen, from, to, x.env.Now.UnixMilli(), drawn)); cid != "" {
+		ans["chart_id"] = cid
+	}
+	return ans, nil
+}
+
+func events(x *exec, a args) (any, error) {
+	id, err := x.cluster(a)
+	if err != nil {
+		return nil, err
+	}
+	to, err := x.when(a, "to")
+	if err != nil {
+		return nil, err
+	}
+	if to == 0 {
+		to = x.env.Now.UnixMilli()
+	}
+	from, err := x.when(a, "from")
+	if err != nil {
+		return nil, err
+	}
+	if from == 0 {
+		from = to - 24*3600*1000
+	}
+	// The whole window is summed up by type, so that an old event among many
+	// recent ones is not lost; the newest come in detail.
+	q := url.Values{"from": {fmt.Sprint(from)}, "to": {fmt.Sprint(to)}, "limit": {"2000"}}
+	if s := a.str("q"); s != "" {
+		q.Set("q", s)
+	}
+	if s := a.str("subject"); s != "" {
+		q.Set("subject", s)
+	}
+	for _, name := range []string{"types", "severities"} {
+		if list := strs(a, name); len(list) > 0 {
+			q.Set(name, strings.Join(list, ","))
+		}
+	}
+	var list struct {
+		Items []struct {
+			TsLo     int64           `json:"ts_lo"`
+			TsHi     int64           `json:"ts_hi"`
+			Type     string          `json:"type"`
+			Severity string          `json:"severity"`
+			Subject  string          `json:"subject"`
+			Details  json.RawMessage `json:"details"`
+		} `json:"items"`
+		Next string `json:"next"`
+	}
+	if err := x.get("/clusters/"+esc(id)+"/events", q, &list); err != nil {
+		return nil, err
+	}
+	type out struct {
+		Between []string        `json:"between"`
+		Type    string          `json:"type"`
+		Sev     string          `json:"severity"`
+		Subject string          `json:"subject,omitempty"`
+		Details json.RawMessage `json:"details,omitempty"`
+	}
+	type kind struct {
+		Count    int             `json:"count"`
+		First    string          `json:"first"`
+		Last     string          `json:"last"`
+		Subjects []string        `json:"subjects"`
+		Example  json.RawMessage `json:"example_details,omitempty"`
+		first    int64
+	}
+	byType := map[string]*kind{}
+	res := []out{}
+	limit := a.limit(20, 40)
+	for _, e := range list.Items {
+		d := connecthistory.Public(e.Type, e.Details)
+		if len(d) > 300 {
+			d = nil
+		}
+		k := byType[e.Type]
+		if k == nil {
+			k = &kind{Last: x.date(e.TsHi), Subjects: []string{}}
+			byType[e.Type] = k
+		}
+		k.Count++
+		k.First, k.first = x.date(e.TsLo), e.TsLo // newest first: the last seen is the oldest
+		// Four subjects and a short example a type: a busy window of many
+		// types must fit.
+		if e.Subject != "" && len(k.Subjects) < 4 && !slices.Contains(k.Subjects, e.Subject) {
+			k.Subjects = append(k.Subjects, e.Subject)
+		}
+		if len(d) > 0 && len(d) <= 120 {
+			k.Example = d
+		}
+		if len(res) < limit {
+			res = append(res, out{[]string{x.date(e.TsLo), x.date(e.TsHi)}, e.Type, e.Severity, e.Subject, d})
+		}
+	}
+	return fit(map[string]any{"cluster": id, "from": x.date(from), "to": x.date(to), "total": len(list.Items), "by_type": byType,
+		"more_than_shown": list.Next != "", "link": x.link("/c/"+esc(id)+"/events", nil),
+		"note": "by_type sums up the whole window (four subjects a type); newest details the latest events. An event happened between the two dates of between: the captures that saw it change."},
+		"newest", res), nil
+}

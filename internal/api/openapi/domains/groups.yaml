@@ -1,0 +1,1365 @@
+paths:
+  /api/v1/clusters/{id}/groups:
+    get:
+      summary: Consumer groups with their lag
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: family
+          in: query
+          description: Keep one family of groups.
+          schema: {type: string}
+        - name: topic
+          in: query
+          description: Keep the groups that read this topic, a member assigned to it or positions on it (at a date too).
+          schema: {type: string}
+        - $ref: "#/components/parameters/Team"
+        - name: critical
+          in: query
+          description: "`true` keeps what an operator marked critical (`critical` set on the rows)."
+          schema:
+            type: boolean
+            default: false
+        - name: state
+          in: query
+          description: "Keep the groups in this state in Kafka (case aside). `Unknown` keeps those that Kafka calls so and every group whose state Koncierge does not list: the row keeps the name that Kafka gave (`state`), the filter and `counts.state` range it under `Unknown`."
+          schema:
+            type: string
+            enum: [Stable, PreparingRebalance, CompletingRebalance, Empty, Dead, Assigning, Reconciling, NotReady, Unknown]
+        - name: nature
+          in: query
+          description: "Keep the applications (`app`), the groups of the sinks of Connect and of its workers (`connect`: a sink that the last reading of a Connect cluster knows, by the name of its group, or a group of protocol type `connect`) or the Kafka Streams applications (`streams`: type `streams` or assignor `stream`). The list of topics has a parameter of the same name with values of its own."
+          schema:
+            type: string
+            enum: [app, connect, streams]
+        - name: health
+          in: query
+          description: Keep the groups whose worst position has this health; a group with no position has none and is never kept.
+          schema:
+            type: string
+            enum: [ok, warn, bad]
+        - name: type
+          in: query
+          description: Keep the groups of this type in Kafka (case aside). A group of a broker that does not tell its type (before Kafka 3.8) is `classic`.
+          schema:
+            type: string
+            enum: [classic, consumer, share, streams]
+        - name: coordination
+          in: query
+          description: Keep the groups that assign their partitions themselves (`manual`, see schema Coordination) or the others (`coordinated`).
+          schema:
+            type: string
+            enum: [manual, coordinated]
+        - name: activity
+          in: query
+          description: Keep the groups that run (`active`), that do not (`inactive`) or that are not judged (`unknown`). A coordinated group is active when it has members, inactive otherwise; a manual group is what its commits say (`active` of schema Coordination), `unknown` in a view at a date.
+          schema:
+            type: string
+            enum: [active, inactive, unknown]
+        - name: trend
+          in: query
+          description: Keep the groups whose lag rises, stays or falls (`rising`, `stable`, `falling`, the slope of schema CatchUp) or that are up to date (`up_to_date`). A group with no position, or whose speed is not measured, has none and is in no block.
+          schema:
+            type: string
+            enum: [rising, stable, falling, up_to_date]
+        - name: verdict
+          in: query
+          description: Keep the groups that have one of these verdicts (schema Verdict). Several values are given repeated (`verdict=stuck&verdict=stopped`) or separated by commas (`verdict=stuck,stopped`); the case and the spaces around a value are ignored; a value that is not a verdict is a 400.
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [retention, stuck, stopped, hot_partition, slow, healthy, idle, unknown]
+          style: form
+          explode: true
+        - name: host
+          in: query
+          description: Keep the groups that have a member on this address (a machine of the clients, as the coordinator saw it, without the leading slash).
+          schema: {type: string}
+        - name: net
+          in: query
+          description: Keep the groups that have a member on this subnet, a CIDR such as `10.20.3.0/24` or `fd00:10:5::/64`. Anything that is not a CIDR is a 400.
+          schema: {type: string}
+        - name: coordinator
+          in: query
+          description: Keep the groups that this broker coordinates (its identifier; 0 is one).
+          schema: {type: integer, minimum: 0}
+        - name: broker
+          in: query
+          description: Keep the groups that read a partition led by one of these brokers (`broker=1,2`, or repeated), the groups exposed to them; an identifier that is no broker of the cluster keeps none. Needs the offsets, so live only.
+          schema:
+            type: array
+            items: {type: integer, minimum: 0}
+          style: form
+          explode: false
+        - name: balance
+          in: query
+          description: Keep the groups by how evenly their load is shared between the members (field `balance`).
+          schema:
+            type: string
+            enum: [balanced, unbalanced, idle, no_member, unmeasured, not_applicable]
+        - name: seen
+          in: query
+          description: "`true` adds, live, the object `activity` to each row (what Koncierge has seen of the group, kept without a limit): `last_commit` (ms; from the stream of `__consumer_offsets` when it is read, else the last reading in which a position changed, so not exact), `last_member` (ms; the last reading of the topology in which the group had a member) and `observed_since` (ms; when Koncierge began to watch the cluster). A signal with no date was not seen since `observed_since`, not necessarily never. Not named `activity`: that is the filter of the groups that run."
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/MinLag"
+        - name: sort
+          in: query
+          description: "`verdict` sorts from the worst verdict (`retention`) to the best, in the order of schema Verdict, then by name; `type` sorts by type, then by name; `catchup` sorts the groups that do not catch up first, then the longest to catch up to the shortest, then those that keep pace, then those up to date, the groups with no figure (stopped, not measured, no position) last whatever the direction; `priority` puts first the groups to deal with (`class` `act`), then those that drain (`easing`), then the others; in a class the groups marked critical, then those that rise before those that stay, then the largest lag first (a group that drains: the longest to empty first); `trend` puts the lag that rises fastest first (`net_rate`, the groups with none last); `retention` puts first the groups whose retention already deleted messages they had not read, then the nearest end (`retention_left`), the groups with no figure last; `reprocess` sorts on the window of reprocessing (`reprocess.messages`), the groups with none last whatever the direction; `desc` reverses it."
+          schema:
+            type: string
+            enum: [name, members, partitions, topics, rate, lag, state, verdict, type, catchup, priority, trend, retention, reprocess]
+            default: name
+        - name: desc
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: One page of groups. `rate` is what a group reads of its topics, in msg/s. Each one names in topics_by_lag up to 5 of the topics it reads, the most behind first, with their lag; `family` is the family of its name, `growing` says that its lag grows on one of its topics at least, and `team` is the team that owns it (left out when none does). A group that assigns its partitions itself also carries `coordination`, `active`, `active_source`, `last_advance` and `indiscernible` (schema Coordination). A group that the collection follows (classic or of the consumer protocol) also carries `rebalances` (schema GroupRebalances), live only. Each also carries its `verdict` (schema Verdict). `counts` gives the number of groups by value of `type`, of `coordination`, of `activity` and of `verdict`, each counted with every other filter on and its own off, so that a block of the screen says what it would give. Each item is a GroupRow. `sort=lag` puts the groups whose lag was not read (`lag_unreadable`) after the others, ascending or descending; such a group has no lag, so `min_lag` above 0 does not keep it.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      now: {type: integer, format: int64, description: "Live: the clock of the server, ms. The age of a reading is counted from it, never from the clock of the browser."}
+                      offsets_at: {type: integer, format: int64, description: "Live: when the offsets that the lags, the speeds and the slopes stand on were read, ms. Left out until a reading is there (`offsets_pending`)."}
+                      offsets_pending: {type: boolean, description: "Live: no reading of the offsets is there yet. No group is then said to be unreadable: its lag is not known yet."}
+                      refused: {type: integer, description: "Live: how many groups of the cluster, whatever the filters, have their commits refused by the broker at the last reading of the offsets (`commits_refused`)."}
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/GroupRow"
+                      counts:
+                        type: object
+                        properties:
+                          type:
+                            type: object
+                            description: Groups by `classic`, `consumer`, `share` and `streams`, the four present (0 when none).
+                            additionalProperties: {type: integer}
+                          coordination:
+                            type: object
+                            description: Groups by `coordinated` and `manual`.
+                            additionalProperties: {type: integer}
+                          activity:
+                            type: object
+                            description: Groups by `active`, `inactive` and `unknown`.
+                            additionalProperties: {type: integer}
+                          verdict:
+                            type: object
+                            description: Groups by verdict, all eight present (0 when none).
+                            additionalProperties: {type: integer}
+                          class:
+                            type: object
+                            description: "Groups to deal with (`act`), groups that drain (`easing`) and groups with no class (`none`: healthy, up to date, not judged, a speed not measured), with every filter on: no block owns them, and the three add up to the groups listed. The source of the count of the classes."
+                            additionalProperties: {type: integer}
+                          nature:
+                            type: object
+                            description: Groups by `app`, `connect` and `streams`, the other filters on and its own off.
+                            additionalProperties: {type: integer}
+                          state:
+                            type: object
+                            description: "Groups by state, the other filters on and its own off: the five of the classic protocol always (0 when none), Assigning, Reconciling, NotReady and Unknown when a group is in one."
+                            additionalProperties: {type: integer}
+                          trend:
+                            type: object
+                            description: "Groups by `rising`, `stable`, `falling` and `up_to_date`, the four present (0 when none), the other filters on and its own off; `unmeasured` counts the groups that have no slope (no position, or a speed not measured yet) so that the keys add up to the groups listed."
+                            additionalProperties: {type: integer}
+                          balance:
+                            type: object
+                            description: "Groups by how evenly the load is shared between the members: `balanced`, `unbalanced`, `idle` (a member has no partition), `no_member`, `unmeasured` (the rates are not known: at a date, or before two readings) and `not_applicable` (share, manual), the six present (0 when none), the other filters on and its own off."
+                            additionalProperties: {type: integer}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/consumers/topology:
+    get:
+      summary: Where the consumers run and who coordinates their groups
+      description: |
+        The topology of the consumers, for the groups that the filters of the list of groups keep (the same filters: `state`, `health`, `type`, `trend`, `nature`, `coordination`, `activity`, `verdict`, `min_lag`, `q`, `family`, `topic`, `team`, `critical`, `host`, `net`, `coordinator`, `broker`, `balance`). Everything is read from the collection, never from the cluster. `side=machines` (default) groups the members by address (a machine is an address of a client: Kafka gives no name) and the addresses by subnet, as the racks of the clients; `side=brokers` gives each broker the groups it coordinates, the partitions of `__consumer_offsets` it leads (where the validations of those groups arrive), the groups that read through it, and, live with the stream of `__consumer_offsets` read, the validations per second that reach it.
+        At a date (`at`) there is no validation and the leader comes from the last rebalance event before it.
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: side
+          in: query
+          schema: {type: string, enum: [machines, brokers], default: machines}
+        - name: group_by
+          in: query
+          description: "The width of the subnets of the machines: 24 (a /24, a /64 for IPv6), 16 (a /16, a /48) or 0 (no grouping). An address that is not an IP address goes under the net `\"\"`."
+          schema: {type: string, enum: ["24", "16", "0"], default: "24"}
+        - name: tsort
+          in: query
+          description: How the machines are ordered, the most first (not `sort`, which is the table's).
+          schema: {type: string, enum: [lag, members, groups, leaders], default: lag}
+        - name: limit
+          in: query
+          description: How many machines at most (the subnets and `hosts_total` cover them all).
+          schema: {type: integer, minimum: 1, maximum: 2000, default: 2000}
+      responses:
+        "200":
+          description: The machines side or the brokers side, by `side`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [at, live, side, groups]
+                properties:
+                  at: {type: integer, format: int64}
+                  live: {type: boolean}
+                  side: {type: string, enum: [machines, brokers]}
+                  groups: {type: integer, description: How many groups the filters kept.}
+                  nets:
+                    type: array
+                    description: "Machines side: the subnets, those that are no IP address last."
+                    items:
+                      type: object
+                      properties:
+                        net: {type: string}
+                        hosts: {type: integer}
+                        members: {type: integer}
+                        groups: {type: integer}
+                        classes: {type: object, additionalProperties: {type: integer}}
+                  hosts:
+                    type: array
+                    description: "Machines side: the machines, ordered by `tsort`, at most `limit`."
+                    items:
+                      type: object
+                      properties:
+                        host: {type: string}
+                        net: {type: string}
+                        members: {type: integer}
+                        groups: {type: integer}
+                        topics: {type: integer}
+                        lag: {type: integer, format: int64}
+                        lag_known: {type: boolean}
+                        delay_hi_ms: {type: integer, format: int64}
+                        read_rate: {type: number}
+                        rate_known: {type: boolean}
+                        leaders: {type: integer}
+                        idle_members: {type: integer}
+                        states: {type: object, additionalProperties: {type: integer}}
+                        classes: {type: object, additionalProperties: {type: integer}}
+                        client_roots:
+                          type: array
+                          description: The three most frequent roots of the client.id of its members (a Kafka Streams thread suffix, a UUID and a final number removed).
+                          items:
+                            type: object
+                            properties:
+                              root: {type: string}
+                              members: {type: integer}
+                        seen:
+                          type: object
+                          description: The follow of the address (live), absent when it is not followed.
+                          properties:
+                            new_since: {type: integer, format: int64}
+                  hosts_total: {type: integer}
+                  since_ms: {type: integer, format: int64, description: When the addresses began to be followed (live).}
+                  ready_ms: {type: integer, format: int64, description: "Until then no address is told new."}
+                  gone_from_ms: {type: integer, format: int64, description: "After a start of Koncierge, no address is told gone before this date."}
+                  churning: {type: boolean, description: "20 new addresses or more in 24 h: none is told."}
+                  unread: {type: boolean, description: "The addresses were not read at the last reading: no new, no gone, which is not nothing."}
+                  gone_hosts:
+                    type: array
+                    description: "Addresses told gone in the last 24 h, the latest first (20 at most), seen in a group the reader may see. `last_ms` is the true last sight."
+                    items:
+                      type: object
+                      properties:
+                        host: {type: string}
+                        net: {type: string}
+                        last_ms: {type: integer, format: int64}
+                        span_ms: {type: integer, format: int64, description: Between the first and the last sight.}
+                  gone_hosts_total: {type: integer}
+                  new_24h: {type: integer, description: "Addresses seen for the first time in the last 24 h, the count that decides `churning`; present only then."}
+                  read_ms: {type: integer, format: int64, description: "The last reading of the addresses; present only when `unread`."}
+                  started_ms: {type: integer, format: int64, description: "The start of Koncierge; present only while `gone_from_ms` is."}
+                  gone_min_ms: {type: integer, format: int64, description: "The shortest `span_ms` of the `gone_hosts` listed; present only when some are."}
+                  gone_max_ms: {type: integer, format: int64, description: "The longest `span_ms` of the `gone_hosts` listed; present only when some are."}
+                  no_member_groups: {type: integer}
+                  undescribed: {type: integer}
+                  shared_hosts: {type: integer, description: Addresses with 20 members or more (a NAT, a network of pods).}
+                  brokers:
+                    type: array
+                    description: "Brokers side: one entry per broker of the reading, by identifier."
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        rack: {type: string}
+                        host: {type: string}
+                        unreachable: {type: boolean, description: The collection set the broker aside.}
+                        coordinated: {type: integer}
+                        offsets_partitions: {type: integer, description: Partitions of `__consumer_offsets` it leads.}
+                        commits_rate: {type: number, description: "Live, stream read: validations per second of the groups it coordinates."}
+                        commits_share: {type: number}
+                        coordinated_states: {type: object, additionalProperties: {type: integer}}
+                        coordinated_classes: {type: object, additionalProperties: {type: integer}}
+                        exposed:
+                          type: object
+                          description: The groups that read a partition it leads.
+                          properties:
+                            groups: {type: integer}
+                            lag: {type: integer, format: int64}
+                            lag_known: {type: boolean}
+                            classes: {type: object, additionalProperties: {type: integer}}
+                            states: {type: object, additionalProperties: {type: integer}}
+                        top_committers:
+                          type: array
+                          description: The five groups that validate the most through it, with what they read.
+                          items:
+                            type: object
+                            properties:
+                              group: {type: string}
+                              rate: {type: number}
+                              share: {type: number}
+                              read_rate: {type: number}
+                        exposed_top:
+                          type: array
+                          description: "The groups that read the partitions it leads, the most behind first (ten at most): the lag counts those partitions only."
+                          items:
+                            type: object
+                            properties:
+                              group: {type: string}
+                              partitions: {type: integer, description: Partitions it leads where the group has a position.}
+                              of: {type: integer, description: Partitions the group reads in all, when known.}
+                              lag: {type: integer, format: int64}
+                              lag_known: {type: boolean}
+                              class: {type: string}
+                              state: {type: string}
+                  offsets_partitions_total: {type: integer}
+                  no_coordinator: {type: integer, description: Groups kept whose coordinator is no broker of the reading.}
+                  commits_rate_total: {type: number}
+                  stream: {type: string, description: "The state of the reading of `__consumer_offsets` (live, starting, denied, failing, closed, off): why a validation figure is missing."}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}:
+    get:
+      summary: One group with its members and positions
+      description: "A group may hold positions on tens of thousands of partitions. `positions` is one page of them: the most behind are selected, by lag, then topic, then partition, and `offset` counts in that order; the page itself is given by topic then partition. `positions_total` counts all the positions and `topics` sums them by topic, whatever the page. Reach the others with `offset`, or narrow `positions` to some topics with `q`."
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+        - $ref: "#/components/parameters/At"
+        - name: seen
+          in: query
+          description: "`true` adds, live, the object `activity` to the `summary` (what Koncierge has seen of the group, kept without a limit): `last_commit` (ms; from the stream of `__consumer_offsets` when it is read, else the last reading in which a position changed, so not exact), `last_member` (ms; the last reading of the topology in which the group had a member) and `observed_since` (ms; when Koncierge began to watch the cluster). A signal with no date was not seen since `observed_since`, not necessarily never. Not named `activity`: that is the filter of the groups that run."
+          schema:
+            type: boolean
+            default: false
+        - name: q
+          in: query
+          description: Keep the positions on the topics whose name holds this text, whatever the case. Only `positions` is filtered; `topics` stays complete.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Positions of the page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 2000
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupDetail"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/lag-grid:
+    get:
+      summary: The lag of the partitions a group reads, hour by hour over 72 hours, or over a period
+      description: "The grid of a heatmap. With `from`, `to` and `cols` (together) the grid is those `cols` columns of the window, the first at `from`, each (`to` less `from`) / `cols` seconds, and `from`, `step` and `hours` of the answer say so; the series are kept 72 h, the columns before them have no measure. With `rates=1` each row also has `produced` and `read`, the speed (msg/s) at which the partition was written and read, the mean of each column, and the answer has `read_rate`, what the group read of the whole topic over the period. Without them, one column a hour over 72 hours, the last one being the hour in progress (a slot of 3600 s aligned on the Unix epoch, `from` the start of the first); the view ends at `at`, else now. A cell is the greatest lag of the partition in the hour, end offset less commit read at the same instant in the series of a minute that the collection keeps 72 h (never under 0, a position past the end is a lag of 0), `null` where the hour has no measure, which is not a lag of 0. `rows` are the 48 partitions that were most late over the 72 hours (their greatest cell, then the sum of their hours, then their number), `rest` folds the others in one row, the greatest of each hour. A partition on which the group has no commit is in neither: `measured` counts the others. At most 2,000 partitions of a topic are read (about a second for 1,000): past that, the ones read are those that lag most now, or the lowest numbers at a past date, and `complete` is false: `rest` then says nothing of the partitions not read. `thresholds` are the lag, in messages, from which a partition is to watch or bad: the delays of the group (60 s and 300 s) at the speed of a fair share of what it read of the topic in the last hour; null when it read nothing."
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+        - name: topic
+          in: query
+          required: true
+          description: A topic of the group.
+          schema: {type: string}
+        - $ref: "#/components/parameters/At"
+        - name: from
+          in: query
+          description: Start of the window (ms or RFC 3339); with `to` and `cols`.
+          schema: {type: string}
+        - name: to
+          in: query
+          description: End of the window (ms or RFC 3339); with `from` and `cols`.
+          schema: {type: string}
+        - name: cols
+          in: query
+          description: Columns of the window, 1 to 1,000; with `from` and `to`.
+          schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: rates
+          in: query
+          description: "`1` adds the speeds written and read to each row, and `read_rate`; `read` only `read_rate` (a grid that converts its lag to time needs no more)."
+          schema: {type: string, enum: ["1", "read"]}
+      responses:
+        "200":
+          description: The lag by partition and hour.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [group, topic, from, step, hours, partitions, read, measured, complete, rows]
+                    properties:
+                      group: {type: string}
+                      topic: {type: string}
+                      from: {type: integer, format: int64, description: Unix second, the start of the first hour.}
+                      step: {type: integer, description: Seconds of an hour column, 3600.}
+                      hours: {type: integer, description: Columns, 72.}
+                      partitions: {type: integer, description: Partitions of the topic.}
+                      read: {type: integer, description: Those whose series were read.}
+                      measured: {type: integer, description: Those with a lag in some hour.}
+                      complete: {type: boolean, description: All the partitions were read; only then does `rest` say that no other partition goes above it.}
+                      thresholds:
+                        type: object
+                        nullable: true
+                        properties:
+                          warn: {type: integer, format: int64}
+                          bad: {type: integer, format: int64}
+                      rows:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            partition: {type: integer}
+                            max: {type: integer, format: int64, description: Its greatest cell.}
+                            cells:
+                              type: array
+                              items: {type: integer, format: int64, nullable: true}
+                            produced:
+                              type: array
+                              description: With `rates`, msg/s written, the mean of each column.
+                              items: {type: number, nullable: true}
+                            read:
+                              type: array
+                              description: With `rates`, msg/s read by the group, the mean of each column.
+                              items: {type: number, nullable: true}
+                      read_rate: {type: number, description: "With `rates`: msg/s the group read of the whole topic over the period; left out when none."}
+                      rest:
+                        type: object
+                        description: The partitions that are not in `rows`, folded; left out when there is none.
+                        properties:
+                          count: {type: integer}
+                          cells:
+                            type: array
+                            items: {type: integer, format: int64, nullable: true}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/commits:
+    get:
+      summary: The commits of a group, and where they come from
+      description: "Live only. When the stream of `__consumer_offsets` is read and live (`stream` is `live`), `source` is `stream` and the time of the last commit of each partition and the number of commits by minute are exact: they count what was written since the stream began, so a group with no `last_commit` committed nothing since; `since` is the date from which the list of `partitions` is complete: the start of the stream, or the end of the last cap if the commits went above the ceiling since (a partition that committed only while capped is not held). Otherwise `source` is `captures` and `stream` says why: `off` (not read: `collect.consumer_offsets: false`, or a simulated cluster that does not play it), `starting`, `denied` (the account lacks Read on the topic), `failing` (`error` says why) or `closed`; `untracked` marks a group whose commits have a version the reading does not know, `dropped` a group that the stream does not hold while it has had no room for every group, and `capped` that the commits of the cluster go above the ceiling of the stream (20,000 a second over the last minute), which holds no offsets then. `partitions` lists the partitions committed the longest ago first, up to `limit`; `partitions_total` counts them all."
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+        - name: limit
+          in: query
+          description: Partitions listed.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 200
+      responses:
+        "200":
+          description: The commits.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupCommits"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/assignment:
+    get:
+      summary: The last assignment known of a group, dated
+      description: "What a gesture by machine is built on. A group that has members now gives its assignment (`live`, `at` the last reading). A group with none has no assignment (Kafka drops it): the answer is that of the last capture in which it had members, `at` that capture, when the history still holds it; otherwise `known` is false and `reason` says why: `never_seen_with_members` (Koncierge never saw a member of it) or `capture_gone` (it did, and the capture is no longer kept). The machine is the address a member connects from (`client_host`), which is all Kafka says of it. Read from the collection, nothing is asked of the cluster."
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+      responses:
+        "200":
+          description: The assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupAssignment"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/holders:
+    get:
+      summary: Who holds each partition of a group, and since when
+      description: "For each partition assigned at `at` (else now): the member that holds it and since when, read from the intervals of the history (7 days before `at`, 200 intervals at most) and the rebalances the stream of the group told. `exact` is true when the stream told the handover (`since` is its date), false when only a reading saw it (`since` is then the date of that reading: the handover was towards it). `at_least` is true when the reading cannot go further back (the window, 200 intervals, a gap between two intervals, an interval that does not describe the group, a right that was lost): the member may have held the partition longer. The holder is the same member as long as its static instance, else its member id, does not change. A group that is not described (right missing, coordinator not reached) has no holder: `holders` is empty. `from` is the start of the window read, `last_rebalance` the date of the last rebalance of the group the stream told in it. Read from the history, nothing is asked of the cluster."
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The holders.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupHolders"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/retention:
+    get:
+      summary: The corridor of retention of a group
+      description: |
+        For each partition the group commits (of the topics that exist), the start of the log (what the retention purges), its end and the position of the group over the 24 hours before the view, one point every 5 minutes, from the series the collection keeps (start, end and commit, one point a minute: nothing is asked of Kafka), and where those lines lead. Only the partitions of the topics of the group are read, at any size of cluster.
+
+        The series (`start`, `end`, `commit`, 288 values each) hold the last offset read in each step; -1 where none was read. `from` and `to` bound them (Unix ms), `step` is in seconds. With `at`, they end at that date.
+
+        Trends: `purge_rate` is the slope of `start` and `read_rate` that of `commit`, in messages an hour, each a least-squares line through the points of the day since the last reset (a point under the one before: a topic made again, a position put back). The start climbs by steps and the position by batches: a line through every point does not take the slope of the step the first and last points stand on.
+
+        The slope kept for the position is the lower of that of the 24 hours and that of the last hour (when it holds 2 points at least): a group that stopped an hour ago keeps, in the line of the day, the pace it had, and the projection would be too optimistic. `read_rate` is that slope.
+
+        Projection, by partition (`method`). Kafka purges whole segments, one at a time. When the start climbed at least 3 times in the day (short segments), the line of the start follows the purge: `method` is `steps`, and the catch is where the line of the start meets that of the position (`eta`). A start that climbs less often (the default segments of a week and 1 GiB, at a few messages a second) is flat for days and then jumps: no line says when. If the retention of the topic is by age (`retention.ms` above 0) and the collection can date the message at the position of the group, `method` is `age`: that message gets older by k = 1 - read/write seconds a second (`read_rate` and `write_rate`, the trend of the end; `purge_rate` is absent), and it is purged when its whole segment is past `retention.ms`, no earlier than when its own age reaches it (`eta`, absent when the age is only known from below: Koncierge is younger than the marks it needs) and no later than a segment after (`eta_late`). A segment lasts `segment.ms` of the topic (7 days when it sets none), or less when `segment.bytes` (1 GiB by default) fills sooner at the pace the partition is written at, if the size of a message is known (the mean of the topic, from the replicas). Without either (retention by size only, retention not read, age of the message not known) `no_projection` is `segments`: the segments are too far apart to project, which is not "no catch". A topic that keeps everything (`retention.ms` -1 and no `retention.bytes`) has no catch to expect. A retention by size too (`retention.bytes` with `retention.ms`) may purge earlier than the age says.
+
+        Zone: `overrun` when the start is past the position at the last step where both are known (`lost` messages, start minus position, and `overrun_at` the estimated date, interpolated between the steps; `overrun_open` when it was already so at the start of the window, the date is then the oldest known); `danger` when the projected catch is within the hour, `risk` within `horizon` seconds (6 hours), the date in `overrun_at`; no zone otherwise. The zone follows `eta` (the earliest date: prudence); without it, or when it has passed, `danger` when `eta_late` is within the hour. A date that is not after the view has no zone, and no `next`: nothing has said that the catch came, the next reading will. `eta` is given whenever the retention is to catch the group after the reading, beyond `horizon` too (no zone then; not past a year). `no_overrun` says that none is to be expected: the group reads at least as fast as the retention purges (the paces differ by less than 5 %: the noise of the lines; by age, the message gets older by less than 0.05 second a second), or has nothing left to read (its position is at the end, or the lag is gone before the lines meet: the start cannot pass the end).
+
+        A group that the retention caught and that started again at the beginning of the log (`auto.offset.reset=earliest`) is not overrun at the last step, but what it lost is a fact: `overrun_seen_at` is the date of the last reading of the window where the start was past the position, and `lost` the messages then. `summary.resumed` counts those partitions, `summary.resumed_lost` the messages.
+
+        `no_projection` says that nothing is projected, and gives why: `compacted` (a topic whose `cleanup.policy` is `compact` alone: nothing is purged by age; `compact,delete` purges by age and is projected like any other), `short_history` (less than 2 hours of data on the start or the position, `history_ms` says how much), `segments` (see above), `past` (a view at a date). The rates, `method` and the projected zones are then absent; an overrun, a fact, is still said.
+
+        The partitions are the most threatened first: those overrun (the most messages lost first), then those with a zone by the nearest date, then those the group has recovered from, then those with a date beyond the horizon (or one that has passed) by date, then the others by the share of the log between the position and the start (smallest first), those of a compacted topic last: they take no place among the twelve unless there are fewer than twelve others. 12 are given unless `all=1`, which gives up to 240 (a partition is three series of 288 values); `total` counts them all, and `summary` too: partitions by zone, the messages lost, and `next`, the nearest projected catch (a partition not yet overrun).
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+        - $ref: "#/components/parameters/At"
+        - name: all
+          in: query
+          description: "`1` gives the most threatened partitions up to 240, not the 12 first; `total` counts them all."
+          schema:
+            type: string
+            enum: ["1"]
+        - name: topic
+          in: query
+          description: "Keeps one topic of the group: its partitions, its line of `topics` and a `summary` and a `total` that count only them (the crossing of a group and a topic)."
+          schema: {type: string}
+      responses:
+        "200":
+          description: The corridor.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [at, live, from, to, step, horizon, group, total, items, topics, summary]
+                properties:
+                  at: {type: integer, format: int64, description: The date of the view, Unix ms.}
+                  live: {type: boolean}
+                  from: {type: integer, format: int64, description: The start of the window, Unix ms.}
+                  to: {type: integer, format: int64, description: The end of the window, Unix ms (the date of the view).}
+                  step: {type: integer, description: Seconds between two values of the series.}
+                  horizon: {type: integer, description: How far a catch is projected, seconds.}
+                  group: {type: string}
+                  total: {type: integer, description: The partitions of the group in the corridor, all of them.}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic, partition, start, end, commit]
+                      properties:
+                        topic: {type: string}
+                        partition: {type: integer, format: int32}
+                        start: {type: array, items: {type: integer, format: int64}, description: "The first offset still in the log, at the end of each step; -1 where it was not read."}
+                        end: {type: array, items: {type: integer, format: int64}, description: "The end offset of the log; -1 where not read."}
+                        commit: {type: array, items: {type: integer, format: int64}, description: "The position of the group; -1 where not read."}
+                        purge_rate: {type: number, description: "Messages an hour purged (the slope of `start`); absent without projection and with `method` age."}
+                        read_rate: {type: number, description: "Messages an hour read (the slope of `commit`); absent without projection."}
+                        write_rate: {type: number, description: "Messages an hour written (the slope of `end`); with `method` age only."}
+                        method: {type: string, enum: [steps, age], description: "How the dates are projected: `steps` (the lines of the start and of the position meet), `age` (the age of the message at the position reaches `retention.ms`); absent without projection."}
+                        zone: {type: string, enum: [overrun, danger, risk], description: Absent when none.}
+                        overrun_at: {type: integer, format: int64, description: "Unix ms: the estimated date of the catch for `overrun`, the projected one for `danger` and `risk`."}
+                        eta: {type: integer, format: int64, description: "Unix ms: the earliest date at which the retention catches the group, whenever it does after the reading, past `horizon` as well (`steps`: where the line of the start meets the line of the position; `age`: when the message at the position reaches `retention.ms`; the same date as `overrun_at` for `danger` and `risk`); may be before the date of the view, then without zone (the next reading says); absent without projection, when none is to be expected, past a year, and with `age` when the age of the message is only known from below."}
+                        eta_late: {type: integer, format: int64, description: "`method` age: the latest date, a segment of the log after the retention says (the segment of the message is purged whole)."}
+                        overrun_seen_at: {type: integer, format: int64, description: "Unix ms: the last reading of the window where the start was past the position, when it no longer is (the group started again): the catch is a fact; `lost` is what was lost then."}
+                        overrun_open: {type: boolean, description: "`overrun` already at the start of the window: `overrun_at` is that start, the catch is older."}
+                        lost: {type: integer, format: int64, description: "`overrun`: the messages the retention took before the group read them (an estimate: start minus position at the last step); with `overrun_seen_at`, at the last reading where it was so."}
+                        no_overrun: {type: boolean, description: No catch is to be expected.}
+                        no_projection: {type: string, enum: [compacted, short_history, segments, past]}
+                        history_ms: {type: integer, format: int64, description: "With `short_history`: the data there are, ms."}
+                  topics:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic, partitions]
+                      properties:
+                        topic: {type: string}
+                        partitions: {type: integer, description: The partitions of it that the group commits.}
+                        retention_ms: {type: integer, format: int64, description: "retention.ms in force, -1 for no limit; absent when unread."}
+                        segment_ms: {type: integer, format: int64, description: "segment.ms when the topic sets it; absent when it is the default of the broker."}
+                        compacted: {type: boolean}
+                  summary:
+                    type: object
+                    required: [zones]
+                    properties:
+                      zones:
+                        type: object
+                        required: [overrun, danger, risk]
+                        properties:
+                          overrun: {type: integer}
+                          danger: {type: integer}
+                          risk: {type: integer}
+                      lost: {type: integer, format: int64, description: "The messages lost on the partitions overrun; absent when none."}
+                      resumed: {type: integer, description: "The partitions that were overrun in the window and no longer are (the group started again); absent when none."}
+                      resumed_lost: {type: integer, format: int64, description: "The messages lost on those partitions."}
+                      overrun_parts:
+                        type: array
+                        description: "The partitions the retention has caught, the most messages lost first, 12 at most, whatever the number of partitions given; absent when none."
+                        items:
+                          type: object
+                          required: [topic, partition]
+                          properties:
+                            topic: {type: string}
+                            partition: {type: integer, format: int32}
+                      next:
+                        type: object
+                        description: The nearest projected catch (danger or risk); absent without one.
+                        required: [topic, partition, at]
+                        properties:
+                          topic: {type: string}
+                          partition: {type: integer, format: int32}
+                          at: {type: integer, format: int64, description: Unix ms.}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/topics/{topic}:
+    get:
+      summary: The reading of one topic by one group
+      description: What is produced into the topic and how the group reads it (`reading`, judged like a pair of the flow, absent while the group has no position there), its position on every partition of the topic against the end of the log, a partition without a commit included, and the members that hold its partitions.
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+        - name: topic
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: "#/components/parameters/At"
+        - name: from
+          in: query
+          description: With `to`, live only, the start of the period (Unix ms or a duration back) over which each partition gets its `trend` and `net_rate`, by the speeds averaged over the period. Without both, neither is computed.
+          schema: {type: string}
+        - name: to
+          in: query
+          description: The end of the period of the trend (see `from`).
+          schema: {type: string}
+      responses:
+        "200":
+          description: The crossing.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - $ref: "#/components/schemas/Coordination"
+                  - type: object
+                    required: [group, state, members, topic, positions, holders, subjects]
+                    properties:
+                      group: {type: string}
+                      state: {type: string, description: The state of the group in Kafka.}
+                      members: {type: integer}
+                      topic: {type: string}
+                      produced: {type: number, description: What is produced into the topic in msg/s.}
+                      reading:
+                        $ref: "#/components/schemas/GroupTopic"
+                      positions:
+                        type: array
+                        items:
+                          type: object
+                          required: [topic, partition]
+                          properties:
+                            topic: {type: string}
+                            partition: {type: integer, format: int32}
+                            commit: {type: integer, format: int64, description: Absent without a committed offset.}
+                            end: {type: integer, format: int64}
+                            lag: {type: integer, format: int64}
+                            rate: {type: number, description: What the group reads of the partition in msg/s, live only.}
+                            retention_left_ms: {type: integer, format: int64, description: "Live only. The retention by time less the age of the message the position is about to read, ms, never under 0; left out when nothing waits, when the topic has no retention by time or when the age is not known yet."}
+                            retention_left_open: {type: boolean, description: "The message is older than anything remembered: its age is a lower bound and `retention_left_ms` a most."}
+                            retention_bytes_too: {type: boolean, description: "The topic also has a retention in bytes, which can delete before: `retention_left_ms` is by time alone."}
+                            member: {type: string}
+                            trend: {type: string, enum: [rising, stable, falling], description: "With `from` and `to`: the slope of the lag of the partition over the period, by the same ranking and the same thresholds (105 % and 95 % of what is produced) as the group's. Left out when a speed is not measured, in a view at a date, for a share group, and past the partitions read (`trend_window`)."}
+                            net_rate: {type: number, description: "With `trend`: produced less read over the period, in msg/s (positive when the lag rises, as `net_rate` of the group)."}
+                            stalled_since: {type: integer, format: int64, description: "Live only: Unix ms from which the group has not moved this position though it lags, as the stream of `__consumer_offsets` saw the advances (or, with no advance ever seen, from which Koncierge watches: see `verdict.no_commit`). Left out for a partition that moves."}
+                      trend_window:
+                        type: object
+                        description: What the trend of the positions rests on, when `from` and `to` were given.
+                        properties:
+                          from: {type: integer, format: int64}
+                          to: {type: integer, format: int64}
+                          read: {type: integer, description: How many partitions of the topic the trend was read for (at most 2000, those that lag most).}
+                          of: {type: integer, description: How many partitions the topic has.}
+                          absent: {type: string, enum: [past, share], description: "No trend: `past`, a view at a date; `share`, a share group."}
+                      verdict:
+                        type: object
+                        description: "Live only, read from what the collection holds and never from the cluster: which partition of the topic the group does not move on, or what was checked and set aside. Correlation, not cause."
+                        required: [kind, blocked, ruled_out]
+                        properties:
+                          kind: {type: string, enum: [blocked, hot, none, unknown], description: "`blocked`: a partition lags and has not advanced for longer than the window of the advances of the group (the oldest is designated); `hot`: none stands still but one holds more than half of the lag; `none`: the advances are known and no partition is in cause; `unknown`: no verdict, `reason` says why (it never says that no partition is in cause)."}
+                          reason: {type: string, enum: [stopped, no_activity], description: "With `unknown`: `stopped` (the group has no member and no commit that moves: every partition stands still with it; the oldest one that lags and stands still is still designated in `partition`, for the jump) or `no_activity` (the advances of its positions are not known: fewer than two seen)."}
+                          partition: {type: integer, format: int32, description: The partition designated (blocked, hot).}
+                          lag: {type: integer, format: int64, description: Its lag.}
+                          since: {type: integer, format: int64, description: For `blocked`, Unix ms from which it has not moved.}
+                          no_commit: {type: boolean, description: "`since` is then the date from which Koncierge watches: no advance of this position was ever seen."}
+                          others:
+                            type: object
+                            description: The lag of the other partitions of the topic, when one is designated.
+                            properties:
+                              partitions: {type: integer}
+                              min: {type: integer, format: int64}
+                              max: {type: integer, format: int64}
+                          blocked: {type: integer, description: How many partitions of the topic stand still.}
+                          ruled_out:
+                            type: array
+                            description: "What was checked and does not hold. A hypothesis that could not be checked (an activity not known yet) is not listed."
+                            items:
+                              type: object
+                              required: [code]
+                              properties:
+                                code: {type: string, enum: [stalled, hot, rebalance], description: "`stalled`: every partition advances; `hot`: the lag is spread (`min`, `max`, `ratio` over `partitions`); `rebalance`: none in the window `window_ms`."}
+                                partitions: {type: integer}
+                                min: {type: integer, format: int64}
+                                max: {type: integer, format: int64}
+                                ratio: {type: number}
+                                window_ms: {type: integer, format: int64}
+                      team:
+                        type: object
+                        description: "The team that owns the group, or the topic when the group has none, and how it is told, for the trail under the verdict. The address of a webhook is never given: it holds a secret."
+                        required: [name, channel, mail]
+                        properties:
+                          name: {type: string}
+                          channel: {type: string, enum: ["", webhook, mail], description: "`webhook` when the team has one, else `mail` when it has addresses, else empty."}
+                          mail: {type: array, items: {type: string}, description: The addresses of its mail, none when it has none.}
+                      subjects:
+                        type: array
+                        description: "The subjects of the Schema Registry that the name of each ties to the topic (`<topic>-key`, `<topic>-value`, `<topic>-<record>`); empty without a registry."
+                        items: {type: string}
+                      holders:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, client_id, client_host, partitions]
+                          properties:
+                            id: {type: string}
+                            client_id: {type: string}
+                            client_host: {type: string}
+                            partitions:
+                              type: array
+                              items: {type: integer, format: int32}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/groups/{name}/critical:
+    put:
+      summary: Mark a group critical, or remove the mark
+      description: |
+        The caller must be an operator of the cluster (403); with no role on it, 404. Nothing is written to Kafka, so there is neither plan nor approval; the change is audited as `critical.update` (the kind and the new state). A mark that is already as asked changes nothing and writes no line of audit; a mark that is there keeps its author and its date. Removing the mark is always allowed, which clears one whose group is gone; a group that does not exist takes no mark (404).
+      tags: [groups]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/GroupName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CriticalRequest"
+      responses:
+        "200":
+          description: The mark as it is now (`critical` false when there is none).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CriticalMark"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    GroupHolders:
+      type: object
+      required: [holders, from]
+      properties:
+        holders:
+          type: array
+          items:
+            type: object
+            required: [topic, partition, member, since]
+            properties:
+              topic: {type: string}
+              partition: {type: integer, format: int32}
+              member: {type: string, description: "Member id of the holder."}
+              instance: {type: string, description: "Static instance id of the holder, when it has one."}
+              since: {type: integer, format: int64, description: "Date from which it holds the partition (ms): the handover when `exact`, towards it otherwise, a lower bound when `at_least`."}
+              exact: {type: boolean, description: "The stream told the handover."}
+              at_least: {type: boolean, description: "The reading cannot go further back: held longer, perhaps."}
+        from: {type: integer, format: int64, description: "Start of the window that was read (ms)."}
+        last_rebalance: {type: integer, format: int64, description: "Date of the last rebalance told in the window (ms); left out when none."}
+        unread: {type: boolean, description: "The group was not described (a right is missing, its coordinator is not reached): the empty list means not read, not nobody."}
+    GroupAssignment:
+      type: object
+      required: [known, live, members, hosts]
+      properties:
+        known: {type: boolean, description: "The assignment is known."}
+        reason: {type: string, enum: [never_seen_with_members, capture_gone], description: "Why it is not known."}
+        live: {type: boolean, description: "The group has members now: this is its assignment in force."}
+        at: {type: integer, format: int64, description: "Date of the reading or of the capture the assignment comes from (ms)."}
+        members:
+          type: array
+          items:
+            type: object
+            required: [id, client_host, parts]
+            properties:
+              id: {type: string}
+              instance_id: {type: string, description: "The static identity of the member (`group.instance.id`), absent for a dynamic member."}
+              client_host: {type: string}
+              parts: {$ref: "#/components/schemas/AssignmentParts"}
+        hosts:
+          type: array
+          description: "The machines, by address, with what their members read: topics mixed, in order."
+          items:
+            type: object
+            required: [host, members, parts]
+            properties:
+              host: {type: string}
+              members: {type: integer}
+              parts: {$ref: "#/components/schemas/AssignmentParts"}
+    AssignmentParts:
+      type: array
+      items:
+        type: object
+        required: [topic, partitions]
+        properties:
+          topic: {type: string}
+          partitions: {type: array, items: {type: integer, format: int32}}
+    GroupCommits:
+      type: object
+      required: [source, stream, commits_total, partitions_total]
+      properties:
+        source: {type: string, enum: [stream, captures]}
+        stream: {type: string, enum: [off, starting, live, denied, failing, closed], description: The reading of `__consumer_offsets`.}
+        error: {type: string, description: Why the reading is denied or failing.}
+        untracked: {type: boolean, description: The group has a commit of a version the reading does not know.}
+        capped: {type: boolean, description: "The commits of the cluster go above the ceiling of the stream (20,000 a second over the last minute): it holds no offsets then, so the commits are the captures'."}
+        dropped: {type: boolean, description: "The stream has no room for every group (its limit is reached) and does not hold this one: it may be among those it left, so the commits are the captures'."}
+        since: {type: integer, format: int64, description: "When the stream began, ms, or when it began to follow the offsets again if the commits of the cluster went above its ceiling since (stream only): the `partitions` are those committed from then on."}
+        last_commit: {type: integer, format: int64, description: "The last commit of the group, ms: the stream's when it holds one, else the date kept without a limit (it survives a restart; without the stream it is the last reading in which a position changed, not exact, `source` being `captures`); absent when none was seen."}
+        commits_total: {type: integer, format: int64, description: The commits read since the stream began.}
+        window_minutes: {type: integer}
+        per_minute:
+          type: array
+          description: Commits by minute over `window_minutes`, the oldest first, the last being the minute under way. The screen no longer draws it; it draws the curve `group_commits` of `/curve` (a point per slice of 30 s, kept), and `rate` is still worked out from it.
+          items: {type: integer}
+        rate: {type: number, description: Commits a minute over the whole minutes read since the stream began; absent while there is none.}
+        partitions_total: {type: integer}
+        partitions:
+          type: array
+          description: The last commit of each partition, the oldest first.
+          items:
+            type: object
+            required: [topic, partition, offset, at]
+            properties:
+              topic: {type: string}
+              partition: {type: integer, format: int32}
+              offset: {type: integer, format: int64}
+              at: {type: integer, format: int64, description: When it was written, ms.}
+    GroupDetail:
+      allOf:
+        - $ref: "#/components/schemas/Dated"
+        - type: object
+          properties:
+            summary:
+              description: The group as a list gives it, with its `verdict` (schema Verdict); a group that assigns its partitions itself also carries the fields of Coordination, a group followed live its `rebalances`.
+              allOf:
+                - $ref: "#/components/schemas/Coordination"
+                - $ref: "#/components/schemas/GroupRebalances"
+                - type: object
+                  properties:
+                    verdict:
+                      $ref: "#/components/schemas/Verdict"
+                    usual:
+                      $ref: "#/components/schemas/GroupUsual"
+                    catchup:
+                      $ref: "#/components/schemas/CatchUp"
+            group: {type: object}
+            positions:
+              type: array
+              description: "One page of the positions of the group, by topic then partition. A share group has no commit (no `commit`, no `rate`): each of its partitions carries `start_offset` (where the broker holds the start of its share, approximate: it stays behind what was acknowledged, never a base for a lag; left out when the broker has none), `end`, `lag` (the messages not acknowledged, left out when the broker did not give it) and `members`, the number of its members that hold the partition (several share one; 0 when none does). Live, with the stream of `__consumer_offsets`, each carries `last_advance` (ms), when a commit last moved the position forward, left out for a partition that the stream saw no advance of since it began to watch, and without the stream. Live, a position whose commit stands past the end of the log, confirmed by two successive readings, carries `beyond_end`, the offsets past the end (its `lag` is 0); the field is left out otherwise. Each also carries `leader`, the broker that leads its partition, left out when none is online. Live, a position with messages waiting on a topic that has a retention by time carries `retention_left_ms`: the retention less the age of the message it is about to read (never under 0), left out when the age is not known yet, when nothing waits, or when the topic keeps its messages for ever or by compaction. `retention_left_open` (true) says that the message is older than anything remembered: its age is a lower bound, so `retention_left_ms` is a most; `retention_bytes_too` (true) says that the topic also has a retention in bytes, which can delete before: the figure is by time alone."
+              items: {type: object}
+            positions_total:
+              type: integer
+              description: All the positions of the group, whatever the page and `q`.
+            streams_app:
+              type: boolean
+              description: "`true` when the group is a Kafka Streams application, by the same deduction as `/clusters/{id}/streams` in the same view: its topology is then at `/clusters/{id}/streams/{app}` under the name of the group. Left out for a group that is not one, which that route answers 404 for."
+            session_timeouts:
+              type: object
+              additionalProperties: {type: integer, format: int32}
+              description: "Live only: the session timeout, in milliseconds, that each member of a classic group declared when it joined, by member id, as the stream of `__consumer_offsets` read it in the metadata of the group. It is the delay, not the time left: Kafka does not publish the last heartbeat of a member. Left out without the stream, for a membership that the stream did not read itself, and for the groups of the other types."
+            roles:
+              type: object
+              description: "The two roles that are told apart: the coordinator (a broker) and the leader (a member of a classic group, which computes the assignment)."
+              required: [coordinator]
+              properties:
+                coordinator:
+                  type: object
+                  required: [id, coordinated]
+                  properties:
+                    id: {type: integer}
+                    rack: {type: string}
+                    host: {type: string}
+                    unreachable: {type: boolean, description: It is no broker of the reading, or the collection set it aside.}
+                    coordinated: {type: integer, description: How many groups it coordinates.}
+                leader:
+                  type: object
+                  description: "Live: that of the stream of `__consumer_offsets` (`from: stream`); at a date: that of the last rebalance event before it (`from: event`)."
+                  required: [member, from]
+                  properties:
+                    member: {type: string}
+                    client_id: {type: string}
+                    host: {type: string}
+                    assign_ms: {type: integer, format: int64, description: The time the leader took to compute the assignment of the generation (its record minus the start of the state), between 0 and an hour; left out when not dated.}
+                    assign_slow: {type: boolean, description: The assignment took more than 10 s.}
+                    at: {type: integer, format: int64}
+                    from: {type: string, enum: [stream, event]}
+                leader_reason:
+                  type: string
+                  description: "Why there is no leader: `no_stream` (the stream is not read), `not_held` (it does not hold the group), `no_member`, `no_event` (at a date, no rebalance event before it), `consumer` (the broker computes the assignment, KIP-848), `none` (a share or a streams group). Never guessed."
+                  enum: [no_stream, not_held, no_member, no_event, consumer, none]
+            balance:
+              type: object
+              description: "How evenly the load (messages written per second to the partitions) is shared between the members. At a date, and before two readings of the ends of the logs, `unmeasured`: the partitions are counted, never called balanced."
+              required: [state]
+              properties:
+                state: {type: string, enum: [balanced, unbalanced, idle, no_member, unmeasured, not_applicable]}
+                members:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id: {type: string}
+                      partitions: {type: integer}
+                      rate: {type: number}
+                      x: {type: number, description: Its rate over the fair share.}
+                fair_rate: {type: number}
+                worst_x: {type: number}
+                best_x: {type: number, description: The busiest member's rate over the fair share for the best split in whole partitions (greedy).}
+                best_approx: {type: boolean, description: The rates of the partitions differ, so `best_x` is a bound that can be reached, not the exact optimum.}
+                idle: {type: integer, description: Members with no partition while the group reads some.}
+                cause: {type: string, enum: [partitions, assignment], description: "`partitions`: the split in whole partitions does not allow better; `assignment`: a better split exists."}
+                even:
+                  type: object
+                  description: "Cause `partitions` and rates equal within 10 %: what would make the load even, said in text (adding partitions is a gesture of the topic)."
+                  properties:
+                    partitions: {type: integer, description: The number of partitions, a multiple of the members, that is just above.}
+                    members: {type: array, items: {type: integer}, description: Numbers of members (at most three, the nearest) that divide the partitions.}
+            timeouts:
+              type: object
+              description: "Live, classic protocol, stream read: the delays that each member declared when it joined, by member id, with whether they are long (session beyond 60 s, rebalance beyond 10 min)."
+              additionalProperties:
+                type: object
+                properties:
+                  session_ms: {type: integer, format: int32}
+                  rebalance_ms: {type: integer, format: int32}
+                  session_high: {type: boolean}
+                  rebalance_high: {type: boolean}
+            brokers:
+              type: array
+              description: "The brokers that lead the partitions the group reads, most partitions first (a partition with no leader online is left out). Same age as the positions of the page."
+              items:
+                type: object
+                required: [id, partitions]
+                properties:
+                  id: {type: integer, format: int32}
+                  rack: {type: string}
+                  partitions: {type: integer}
+                  lag: {type: integer, format: int64, description: "Sum of the lags of those partitions, left out when none was read."}
+            static_gone:
+              type: array
+              description: "Live, classic protocol, state Stable: the members with a static instance that are probably gone (a partition in lag, no validation for longer than the greater of 60 s and three times the cadence, another member validated since, a session of 60 s or more). The window ends at `not_after`: past it the member beats, so the sentence goes. Dated times in ms."
+              items:
+                type: object
+                properties:
+                  member: {type: string}
+                  instance: {type: string}
+                  partitions: {type: array, items: {type: string}, description: "topic/partition"}
+                  last_commit: {type: integer, format: int64}
+                  session_ms: {type: integer, format: int64}
+                  not_before: {type: integer, format: int64, description: Earliest the coordinator can expire it (last validation + session).}
+                  not_after: {type: integer, format: int64, description: Latest it can be (last validation + cadence + session).}
+            static_reason:
+              type: string
+              enum: [session_unknown]
+              description: "A static member would have been judged but its session delay is not known (the stream has not seen the group join since Koncierge started)."
+            eager:
+              type: object
+              description: "Live, classic protocol, the assignor stops every member at each rebalance: how many rebalances the group had in 24 h."
+              properties:
+                assignor: {type: string}
+                count: {type: integer}
+                members: {type: integer}
+                at_least: {type: boolean}
+            clients:
+              type: object
+              description: "Live, the follow of the client names of the group (U-46): the names told new in the last 24 h and the names told gone in the last 24 h (20 each at most, the totals whole), a coincidence and never a cause. `unread` is true when the group was not read at the last reading (no coordinator, not described, refused): no name is told new or gone then, which is not the same as nothing. Absent in a view at a date and for a group nothing follows yet."
+              properties:
+                new: {type: array, items: {type: string}}
+                new_total: {type: integer}
+                gone: {type: array, items: {type: string}}
+                gone_total: {type: integer}
+                churning: {type: boolean, description: "10 new names or more in 24 h: none is told, the names change too fast to be followed one by one."}
+                unread: {type: boolean}
+                since_ms: {type: integer, format: int64, description: When the group began to be followed.}
+                ready_ms: {type: integer, format: int64, description: "Until then (24 h of follow observed) no name is told new."}
+                gone_from_ms: {type: integer, format: int64, description: "After a start of Koncierge, no name is told gone before this date."}
+                new_24h: {type: integer, description: "Names seen for the first time in the last 24 h, the count that decides `churning`; present only then."}
+                read_ms: {type: integer, format: int64, description: "The last reading of the group; present only when `unread`."}
+                started_ms: {type: integer, format: int64, description: "The start of Koncierge; present only while `gone_from_ms` is."}
+                gone_min_ms: {type: integer, format: int64, description: "The shortest time between the first and the last sight of the names gone listed; present only when some are."}
+                gone_max_ms: {type: integer, format: int64, description: "The longest time between the first and the last sight of the names gone listed; present only when some are."}
+            topics:
+              type: array
+              description: The topics the group has positions on, by name, whatever the page and `q`. A share group in a view at a date (no positions kept) has one line per topic of its series, with the `lag` they hold and `partitions` at 0 (not kept); `summary.lag` is their sum, left out when the series hold none.
+              items:
+                type: object
+                required: [topic, partitions, lag]
+                properties:
+                  topic: {type: string}
+                  partitions: {type: integer, description: Positions of the group on the topic.}
+                  lag: {type: integer, format: int64, description: Sum of the lags of those positions.}
+                  lag_unreadable: {type: boolean, description: "A share group only: the lag of one partition at least of the topic was not read, so `lag` is that of the others."}
+                  rate: {type: number, description: What the group reads of the topic in msg/s, live only.}
+            readings:
+              type: array
+              description: The topics the group has positions on, what is wrong first.
+              items:
+                $ref: "#/components/schemas/GroupTopic"
+    GroupTopic:
+      type: object
+      required: [topic, rate, lag]
+      description: One topic that a group reads, judged like a pair of the flow. A topic of a share group whose lag was not read has no `health` and carries `lag_unreadable` (its `lag` is then 0 for want of a reading). `rate` is what the group reads of it in msg/s, `delay` the lag over the rate in seconds (what the state rests on, not a time to catch up), `catchup` when the group catches up on the topic (schema CatchUp), `behind` the bounds of its true delay on its worst partition in ms (live only).
+      properties:
+        topic: {type: string}
+        health: {type: string, enum: [ok, warn, bad]}
+        rate: {type: number}
+        lag: {type: integer, format: int64}
+        lag_unreadable: {type: string, description: "Why the lag of a share group on the topic was not read; absent when it was."}
+        delay: {type: number}
+        catchup:
+          $ref: "#/components/schemas/CatchUp"
+        behind:
+          type: object
+          properties:
+            lo: {type: integer, format: int64}
+            hi: {type: integer, format: int64, description: "The delay is at most this. Left out when `open`: the bound is then not known, the delay being beyond `lo` with no known end."}
+            open: {type: boolean}
+        growing: {type: boolean}
+        lost: {type: boolean}
+        retention_risk:
+          type: boolean
+          description: The retention deleted messages it had not read (lost), or its delay uses most of the retention.
+    Coordination:
+      type: object
+      description: |
+        What is said of a group that assigns its partitions itself (`assign()`, Flink, Spark): a classic group with no protocol type and no member, which Kafka sees as Empty whatever it does. Left out for every other group (absent `coordination` means coordinated), so that nothing changes for them. The group is judged by its commits, live only (absent in a view at a date, where the judgement of a group without member stands): it is `active` when the lag is zero, or when its position moved forward at two distinct instants and the last is more recent than max(5 min, 2 x the interval between the last two); `unknown` until two advances were seen (a reset is one instant, a commit that repeats an offset is none); `inactive` otherwise. A group with no position at all is `unknown`.
+      properties:
+        coordination: {type: string, enum: [manual]}
+        active: {type: string, enum: [active, inactive, unknown]}
+        active_source:
+          type: string
+          enum: [stream, captures]
+          description: Where the advances of its position were read, the stream of `__consumer_offsets` (every commit) or the captures (one reading every 15 s, coarser); left out when there is nothing to read.
+        last_advance: {type: integer, format: int64, description: When its position last moved forward, ms.}
+        indiscernible:
+          type: boolean
+          description: Not active and judged on the captures alone, which cannot tell a consumer that stopped from one that is stuck or commits rarely. The screens say "stopped or stuck, indistinguishable".
+        stalled:
+          type: array
+          description: |
+            On the page of one group only, live, once two advances of the group were seen (not while its judgement is `unknown`), whether it is judged `active` or not, and for a coordinated group too (which carries no other field of Coordination): what the group reads, lags and has not moved for longer than the window of the group (max(5 min, 2 x the interval)), the oldest first, up to 1000. A coordinated group reads the partitions assigned to its members. From the stream each item is a partition, with the date of its last advance (a commit that repeats the offset is none), or, when the stream saw none of it since it began to watch (its start, or the last write of Koncierge), that instant (`no_commit`), once it is watched for longer than the window; from the captures it is a topic, without `partition`.
+          items:
+            type: object
+            required: [topic, since]
+            properties:
+              topic: {type: string}
+              partition: {type: integer, format: int32, description: "Left out for a topic (captures)."}
+              since: {type: integer, format: int64, description: "The last advance known, ms; with `no_commit`, the instant from which none was seen."}
+              no_commit: {type: boolean, description: "No advance of the position was seen since `since` (a commit of the same offset is none)."}
+        stalled_total: {type: integer, description: How many there are, when `stalled` is cut.}
+    GroupRow:
+      description: |
+        One group of the list of groups (and the `summary` of the page of a group). `type` is the type of the group in Kafka: `classic`, `consumer` (KIP-848), `share` (KIP-932) or `streams` (KIP-1071); it is `classic` too for a broker that does not tell it (before ListGroups v5). `protocol_type` and `protocol` are those of its protocol (`consumer`, `share`, `streams`, or that of a client such as `connect`; the assignor for `protocol`), and are left out when Kafka does not tell them (a group that only commits, a description that failed or was refused).
+      allOf:
+        - $ref: "#/components/schemas/Coordination"
+        - type: object
+          required: [name, state, members, topics]
+          properties:
+            name: {type: string}
+            state: {type: string, description: "The state of the group in Kafka: Stable, PreparingRebalance, CompletingRebalance, Empty, Dead, Assigning or Reconciling."}
+            type: {type: string, enum: [classic, consumer, share, streams]}
+            protocol_type: {type: string}
+            protocol: {type: string}
+            members: {type: integer}
+            topics:
+              type: array
+              nullable: true
+              items: {type: string}
+            coordinator: {type: integer, description: "The broker that answers for the group; 0 is an identifier like another."}
+            coordinator_unreachable: {type: boolean, description: "The coordinator is no broker of the reading, or the collection set it aside: what is shown of the group is the last it gave."}
+            coordinator_rack: {type: string, description: "The rack of the coordinator, when the reading knows the broker and it declares one."}
+            reprocess:
+              type: object
+              description: "The window of reprocessing: what the group would read again after a hard stop, from the jumps between its validations read in `__consumer_offsets`, summed over its partitions. About: a compacted topic or transactions make offsets and messages differ. Live only; left out with `reprocess_reason` when it is not known."
+              required: [messages, every_ms, at]
+              properties:
+                messages: {type: integer, format: int64, description: "The offsets jumped by the last validation that moved forward, summed over the partitions held."}
+                every_ms: {type: integer, format: int64, description: "The mean time between two validations of a partition, in milliseconds."}
+                at: {type: integer, format: int64, description: "The last validation read (ms since epoch)."}
+            reprocess_reason: {type: string, enum: [stream_off, capped, untracked, unseen], description: "Why `reprocess` is left out: the stream is not read, it holds no offsets above its ceiling, it left the group out, or it has not seen two validations that moved forward. Absent at a date and for a cluster that reads no stream."}
+            members_here: {type: integer, description: "With the filter host or net: how many members of the group are on that machine or in that sub-network."}
+            leader_here: {type: boolean, description: "With the filter host or net: the leader of the group (classic protocol) is one of them."}
+            balance:
+              type: object
+              description: "How evenly the load (the messages written per second to the partitions) is shared between the members. `unmeasured` at a date and before two readings of the ends of the logs: never balanced by default."
+              required: [state]
+              properties:
+                state: {type: string, enum: [balanced, unbalanced, idle, no_member, unmeasured, not_applicable]}
+                worst_x: {type: number, description: "The busiest member's load over the fair share (1 is even); left out when not measured."}
+                idle: {type: integer, description: Members with no partition while the group reads some.}
+            lag: {type: integer, format: int64, description: "Messages behind, over the topics it reads; known live and at a date. For a share group it is the lag the broker counts (the messages not acknowledged, not the end minus the start), live. Left out, not 0, when it was not read (`lag_unreadable`)."}
+            lag_max: {type: integer, format: int64, description: The most behind of its partitions; live only.}
+            lag_unreadable: {type: string, description: "A share group only: why its lag was not read (request not supported by the broker, right missing on the group, a partition without state), in the words of the broker. `lag` and `lag_max` are then left out. Absent when the lag was read."}
+            partitions: {type: integer, description: Those of the topics it reads.}
+            rate: {type: number, description: What it reads of them in msg/s.}
+            health: {type: string, enum: [ok, warn, bad], description: Its worst position.}
+            topics_by_lag:
+              type: array
+              description: Up to 5 of the topics it reads, the most behind first. A list only.
+              items:
+                type: object
+                required: [topic, lag]
+                properties:
+                  topic: {type: string}
+                  lag: {type: integer, format: int64}
+            family: {type: string, description: The family of its name. A list only.}
+            growing: {type: boolean, description: Its lag grows on one of its topics at least. A list only.}
+            team: {type: string, description: The team that owns it, by its name; left out when none does.}
+            critical: {type: boolean, description: "An operator marked the group critical (`PUT /api/v1/clusters/{id}/groups/{name}/critical`); left out otherwise. The marks are as they are now, whatever `at`."}
+            verdict:
+              $ref: "#/components/schemas/Verdict"
+            usual:
+              $ref: "#/components/schemas/GroupUsual"
+            catchup:
+              $ref: "#/components/schemas/CatchUp"
+            nature:
+              type: string
+              enum: [connect, streams]
+              description: "A sink of Connect or its workers, or a Kafka Streams application; left out for an application."
+            class:
+              type: string
+              enum: [act, easing]
+              description: "`act`: to deal with, its health is `warn` or `bad` and its lag rises or stays (`trend`); `easing`: its health is `warn` or `bad` and its lag falls. Left out for a healthy group whatever its lag does, a group up to date, one that is not judged, or one whose speed is not measured. List and page."
+            retention_left:
+              $ref: "#/components/schemas/RetentionLeft"
+            lag_context:
+              $ref: "#/components/schemas/LagContext"
+            commits_refused: {type: boolean, description: "Live, list: the broker refused the commits of the group at the last reading of the offsets (a right missing, a coordinator out of reach). Its `lag` is then left out, not 0, and so are the slope, the catch-up and the deadline."}
+            activity:
+              type: object
+              description: "With `seen=true` and live: what Koncierge has seen of the group, kept without a limit, dates in ms as it observed them."
+              properties:
+                last_commit: {type: integer, format: int64, description: "The last commit seen: from the stream of `__consumer_offsets` when it is read, else the last reading in which a position of the group changed. Absent when none was seen since `observed_since`."}
+                last_member: {type: integer, format: int64, description: "The last reading of the topology in which the group had a member. Absent when none since `observed_since`."}
+                observed_since: {type: integer, format: int64, description: "When Koncierge began to watch the cluster."}
+        - $ref: "#/components/schemas/GroupRebalances"
+    CatchUp:
+      type: object
+      required: [state]
+      description: "When what a group (a node, a link or a family of the flow, a pair of group and topic) catches up, in one formula everywhere: the lag over what it reads less what is produced into the topic, for the longest of its topics, when it reads at least 5 % faster than the topic is written (`read` above 1.05 times `produced`). Within 5 % either way (`read` from 0.95 to 1.05 times `produced`) it keeps pace (`keeping_pace`): its lag is stable, there is no time to tell; it does not catch up (`never`) when it reads under 0.95 times what is produced, its lag rises. The speeds are those of the flow: what the group reads and what is produced, over the window of the reading (a sliding window of the last readings live, a slice of 5 minutes at a date). The `delay` of the same objects, the lag over the speed of reading, stays what the state of health rests on and is no catch-up. `state`: `eta` (`eta_ms` is the time), `never` (lagging, and reading under what is produced by more than 5 %: the lag rises), `keeping_pace` (lagging, reading within 5 % of what is produced: stable, no time and no hypothesis), `up_to_date` (nothing waits), `stopped` (it lags and nothing reads it: no member, no commit, or a speed of 0), `unknown` (a speed, of reading or of production, is not measured yet). A share group has none."
+      properties:
+        state: {type: string, enum: [eta, never, keeping_pace, up_to_date, stopped, unknown]}
+        eta_ms: {type: integer, format: int64, description: "The time to read what waits, in ms; with `eta` only."}
+        topic: {type: string, description: "The topic the figure and its base are of: the longest to catch up (`eta`), or the one that lags most and does not catch up (`never`, `stopped`) or keeps pace (`keeping_pace`). Left out for a node or a link that gathers several groups."}
+        read: {type: number, description: "The base: what the group reads of `topic`, in msg/s, one decimal; left out when no speed is known."}
+        produced: {type: number, description: "The base: what is produced into `topic`, in msg/s, one decimal."}
+        hypothesis:
+          type: object
+          description: "A group (a list row or a page) that does not catch up (`never`), and whose usual speed of reading is known (4 days of reading at least), gives what it would take at that speed. Never given with an exact time."
+          required: [read_p95, produced, topics, days]
+          properties:
+            eta_ms: {type: integer, format: int64, description: "The lag of the group over `read_p95` less `produced`, in ms; left out when `read_p95` does not exceed `produced` by 5 % (the rule of the figure): even at its usual speed it does not catch up."}
+            read_p95: {type: number, description: "Its usual speed of reading, msg/s: the 95th percentile of what it reads over the 7 days before today, all its topics (see GroupUsual)."}
+            produced: {type: number, description: "What is produced into all the topics the group reads, added up, msg/s: the perimeter of `read_p95`, the whole group. It is not the `produced` of the base of the figure, which is of one topic when `topics` is above 1."}
+            topics: {type: integer, description: "How many topics `produced` adds up: those the group reads whose production is known."}
+            days: {type: integer, description: "The days of reading the usual speed rests on."}
+        trend: {type: string, enum: [rising, stable, falling], description: "The slope of the lag, read in the same formula (no second measure): `falling` when it reads more than 105 % of what is produced (`eta`), `stable` within 5 % (`keeping_pace`; also stopped with no production), `rising` under 95 % (`never`; also stopped with a production that is measured and not nil). Left out when the group is up to date or a speed is not measured (stopped with a production not measured). Of a group, the base is that of the figure; of a node, a link or a family, the one that rises."}
+        net_pct: {type: number, description: "The net speed of the lag as a share of what is produced into the base topic, in %, one decimal: (production - reading) over production. Positive: the lag rises (+28: it grows by 28 % of the production); negative: it falls (-30: it reads 130 % of the production). Left out when nothing is produced."}
+        net_rate: {type: number, description: "The same in msg/s, production less reading, one decimal; the same sign. Given when `net_pct` is, and when nothing is produced (then negative: what it reads)."}
+        since: {type: integer, format: int64, description: "When the rise began, Unix ms: that of the base pair of a group, the oldest of the pairs that rise for a node, a link or a family. With `trend` `rising` only, left out when it is not known."}
+    LagContext:
+      type: object
+      description: "What coincides with the rise of the lag of a group to deal with (`class` `act`), live only, in the same terms for the list, the page of a group and the alerts. Never a cause: a figure of now against the median of the same hour over 7 days, for what is produced into the topic that decides (`catchup.topic`) and for what the group reads. Left out for a group that drains, a healthy one, a view at a date and while the usual values are not read. An empty object says that nothing is unusual."
+      properties:
+        burst: {type: number, description: "What is produced is this many times its habit of the hour, at least 1.5."}
+        burst_from_silence: {type: boolean, description: "The topic is usually silent at this hour (a median of 0) and receives a batch: a burst without a ratio."}
+        slow: {type: number, description: "What the group reads is this share of its habit of the hour, under 0.7 (0.45: 45 %)."}
+        usual_missing: {type: string, enum: [short_history, few_days, no_series, no_now], description: "Nothing to compare with, and nothing found otherwise, each reason being its own and none guessed: `short_history` (less than 7 days of history, `age_days` says how many), `few_days` (less than 5 days measured of the 7), `no_series` (the pass of the usual values has no series for the topic or the group) or `no_now` (what is produced or read now is not measured)."}
+        age_days: {type: integer, description: "With `short_history`: the age of the series, in days."}
+    RetentionLeft:
+      type: object
+      description: "Live only; left out for a group with nothing waiting. The time that the retention by time leaves before it deletes messages that the group has not read: the shortest, over all the topics of the group, of the retention less the age of the oldest message not read on the worst partition. A lower bound (\"at the earliest\"): a group that reads grows older less fast than the clock. The proof `retention_close` of the verdict is the same calculation restricted to the positions at risk: they do not contradict, but this one can name a topic that the proof does not. The corridor of the page of the group (`retention_risk`) is another, finer, projection."
+      properties:
+        ms: {type: integer, format: int64, description: "The time left, ms, never under 0."}
+        retention_ms: {type: integer, format: int64, description: "The retention of `topic`, ms."}
+        topic: {type: string, description: "The topic `ms` is of, or, with `lost`, one whose messages were already deleted."}
+        open: {type: boolean, description: "The age of the oldest message not read has no known end (a partition whose delay is open): `ms` is a most."}
+        lost: {type: boolean, description: "The position stands before the start of the log: the retention deleted messages the group had not read."}
+        reason: {type: string, enum: [compacted, age_unknown, no_retention], description: "Without a figure: a topic cleaned by compaction, an age not known yet (`topic` is the one whose age is not known: the bound is unknown, however near the others are), a topic that keeps its messages for ever."}
+        bytes_too: {type: boolean, description: "The topic also has a retention in bytes (`retention.bytes` above 0), which can delete before the one by time: `ms` is by time alone."}
+    GroupUsual:
+      type: object
+      description: What a group usually does at this hour, live only.
+      properties:
+        read:
+          allOf:
+            - $ref: "#/components/schemas/UsualFigure"
+          description: What it reads, its topics added up, in msg/s.
+        lag:
+          allOf:
+            - $ref: "#/components/schemas/UsualFigure"
+          description: Its lag, in messages.
+        read_p95:
+          allOf:
+            - $ref: "#/components/schemas/UsualFigure"
+          description: Its usual speed of reading, in msg/s - the 95th percentile of what it reads over the 7 days before today (nearest rank), known from 4 of the 7 days; only `value` and `days`, there is no `now`.
+    GroupRebalances:
+      type: object
+      properties:
+        rebalances:
+          type: object
+          description: |
+            How a group rebalanced over the last hour, live only; left out when it is not known (a view at a date, a group the collection does not follow). The problem `group_rebalancing` stands when `count` is at least 5, or `longest_ms` is over 5 minutes; for the source `epoch` (a group of the consumer protocol, KIP-848), when `count` is at least 10, or `longest_ms` is over 5 minutes.
+          required: [count, longest_ms, source]
+          properties:
+            count: {type: integer, description: "Rebalances of the last hour. For the source `epoch` it is a number of changes of assignment, not of rebalances: the gap of the group epoch over the hour, the sum of its rises from one reading to the next (the first reading ever and an epoch that falls, a group made again, count 0), and one restart of a member makes 2."}
+            longest_ms: {type: integer, format: int64, description: "The longest, ms, a lower bound that counts a stay in PreparingRebalance still going on; 0 when none was seen lasting (the captures see a rebalance only if it lasts through one). For the source `epoch`, the stay in progress in Assigning or Reconciling."}
+            last: {type: integer, format: int64, description: "The date of the latest, ms (for the source `epoch`, of the reading that saw the epoch rise last); left out when there is none."}
+            top_member: {type: string, description: "The member that came or went the most often: the instance id of a static member, the member id otherwise (a dynamic member that restarts changes it). `stream` only; left out when it named none."}
+            top_member_moves: {type: integer, description: "How many times `top_member` came or went in the hour (at least 2); left out with it."}
+            over: {type: boolean, description: "The group is in the problem group_rebalancing; left out otherwise."}
+            source:
+              type: string
+              enum: [stream, captures, epoch]
+              description: "`stream` reads each rebalance of `__consumer_offsets`, exactly (at most the last 20 of the hour); `captures` only the passages in PreparingRebalance that a capture saw, so a short rebalance between two captures is missed; `epoch` the epoch of a group of the consumer protocol (KIP-848), which the stream does not tell, so `top_member` is never given."
+    Verdict:
+      type: object
+      required: [name, proofs]
+      description: |
+        The one word that says what is wrong with a group, or not, with what decided it. A group has one, the worst that applies, in this order: `retention` (the retention has caught its reading, or is about to: the group is in `retention_risk`), `stuck` (members present and partitions they hold that lag and do not move: `group_stuck`), `stopped` (nobody reads and messages wait: `stopped_with_lag`, or a manual group judged inactive), `hot_partition` (one partition holds more than half of the lag of a group of at least 3 partitions), `slow` (it reads and its lag grows: `growing_lag`), `healthy` (up to date, or catching up), `idle` (no member, nothing to read), `unknown` (what the members and the commits say does not tell: a judgement not made yet, positions not read, a manual group seen on the captures alone). A share group (it has no commit and no position per member, only the lag the broker counts) is `healthy` (members, and no lag or a lag that does not grow), `stopped` (no member, messages wait: `stopped_with_lag`, and its topics are not without a reader), `slow` (its lag grows with members connected: proof `lag_not_falling`), `idle` (no member, nothing waits) or `unknown` (its lag was not read, with the cause in the proof `lag_unreadable`, or it is not known at all (not sampled yet, no series at the date of the view: `positions_unknown`)); it is never `stuck`, `hot_partition` nor `retention`. A group past the end of the log (`beyond_end`) is never `healthy`: it has the verdict that applies otherwise, or `unknown`. The proofs of the verdict come first, then those of the lesser verdicts that also apply. In a view at a date the commits are not kept: nothing says a group is `stuck` or `hot_partition` there.
+      properties:
+        name: {type: string, enum: [retention, stuck, stopped, hot_partition, slow, healthy, idle, unknown]}
+        proofs:
+          type: array
+          items:
+            type: object
+            required: [code, text]
+            description: |
+              What decided it: a `code` and its `values`, for the interface to write the sentence in its language, and a `text` in English. Codes and values (dates in ms since the epoch, delays in ms, speeds in msg/s): `retention_lost` (topics, topic, lag), `retention_close` (topics, topic, age_ms, retention_ms, remaining_ms, lag), `retention_deadline` (topic, partition, at, remaining_ms: on the page of a group, instead of `retention_close`, when the retention corridor projects a catch), `retention_near` (topics, topic, age_ms, retention_ms, lag: on the page of a group that reads, instead of `retention_close`, when the corridor projects none), `frozen_partitions` (stalled, of, unit `partitions` or `topics`, since, lag), `members_present` (members), `no_member` (lag, last_advance), `manual_inactive` (lag, last_advance, source), `hot_partition` (topic, partition, lag, total, share in percent, partitions, and, when a member holds the partition, member, client_id, host and rack), `lag_growing` (topic, topics, lag, since, read and produced when known), `up_to_date`, `catching_up` (lag, eta_ms when it can be told), `keeping_pace` (lag, topic, read, produced: it reads within 5 % of what is produced, its lag is stable), `no_position`, `no_member_no_lag`, `not_judged` (lag), `no_advance_seen` (lag, members), `indiscernible` (lag, last_advance, source), `not_described` (lag), `positions_unknown`, `beyond_end` (partitions), `rebalancing` (lag, state), and for a share group `lag_unreadable` (cause, in the words of the broker) and `lag_not_falling` (lag, members).
+            properties:
+              code: {type: string}
+              values: {type: object, additionalProperties: true}
+              text: {type: string}

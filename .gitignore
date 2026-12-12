@@ -1,0 +1,52 @@
+node_modules/
+
+# Build output and local data of the server.
+bin/
+data/
+local.mk
+
+# Front-end dependencies and caches (web/dist, compiled, IS versioned).
+web/node_modules/
+web/node_modules
+web/.vite/
+
+# Playwright results.
+web/test-results/
+web/test-results-*/
+web/playwright-report/
+
+# Test certificates of the secure bench.
+banc-consoles/secure/certs/
+banc-consoles/meta/certs/
+
+# Agents of the collect bench (downloaded, checksums in banc-consoles/collect/README).
+banc-consoles/collect/agents/
+
+# Jars of the Kafka connector of Flink and Spark (downloaded by banc-consoles/engines/jars.sh).
+banc-consoles/engines/jars/
+
+# Real configuration, files of secrets and certificates: never versioned.
+# koncierge.example.yaml stays.
+/koncierge.yaml
+/koncierge.env
+/secrets/
+*.pw
+*.key
+*.token
+*.pem
+*.crt
+*.p12
+*.pfx
+*.jks
+*-api-key.txt
+otlp-authorization.txt
+!koncierge.example.yaml
+
+# The captures of the catalogue of the screens (make catalogue).
+captures/catalogue/
+
+# Go test binaries (go test -c)
+*.test
+
+# the pages of the Data menu, not the data directories above
+!/docs/*/4-use/data/

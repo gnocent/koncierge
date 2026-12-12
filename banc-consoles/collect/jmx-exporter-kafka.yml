@@ -1,0 +1,147 @@
+# jmx_exporter rules for Koncierge: they expose exactly the MBeans and attributes
+# of the normalized broker metrics (internal/brokermetrics), under stable names.
+# Nothing else is exported from the JMX tree (includeObjectNames), so the page
+# stays small (a few KiB) even on a broker with tens of thousands of partitions.
+#
+# Use with the agent of jmx_exporter 1.0.x:
+#   -javaagent:/opt/jmx_prometheus_javaagent.jar=0.0.0.0:9404:/opt/jmx-exporter-kafka.yml
+#
+# Counters are the cumulative `Count` of the Yammer meters; Koncierge computes the
+# rates itself (a `OneMinuteRate` is 0 until its first tick and differs between
+# readers). The idle counter of the request handlers is in nanoseconds.
+# The JVM's own series (jvm_*, process_*) are left to the agent.
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  - kafka.server:type=BrokerTopicMetrics,name=BytesInPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=BytesOutPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=BytesRejectedPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=MessagesInPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=FailedProduceRequestsPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=FailedFetchRequestsPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=TotalProduceRequestsPerSec
+  - kafka.server:type=BrokerTopicMetrics,name=TotalFetchRequestsPerSec
+  - kafka.server:type=ReplicaManager,name=IsrShrinksPerSec
+  - kafka.server:type=ReplicaManager,name=IsrExpandsPerSec
+  - kafka.server:type=ReplicaManager,name=UnderReplicatedPartitions
+  - kafka.controller:type=ControllerStats,name=LeaderElectionRateAndTimeMs
+  - kafka.controller:type=ControllerStats,name=UncleanLeaderElectionsPerSec
+  - kafka.controller:type=KafkaController,name=OfflinePartitionsCount
+  - kafka.controller:type=KafkaController,name=ActiveControllerCount
+  - kafka.server:type=KafkaRequestHandlerPool,name=RequestHandlerAvgIdlePercent
+  - kafka.server:type=KafkaRequestHandlerPool,name=BrokerRequestHandlerAvgIdlePercent
+  - kafka.network:type=SocketServer,name=NetworkProcessorAvgIdlePercent
+  - kafka.network:type=RequestChannel,name=RequestQueueSize
+  - kafka.network:type=RequestMetrics,name=TotalTimeMs,request=Produce
+  - kafka.network:type=RequestMetrics,name=TotalTimeMs,request=FetchConsumer
+  - kafka.network:type=RequestMetrics,name=TotalTimeMs,request=FetchFollower
+  - java.lang:type=OperatingSystem
+  - java.lang:type=Memory
+  - kafka.server:type=app-info,*
+rules:
+  # The software version of the broker (AppInfoParser): an information series of value 1.
+  - pattern: 'kafka.server<type=app-info, id=(.+)><>Version: (.+)'
+    name: koncierge_broker_version
+    value: 1
+    type: GAUGE
+    labels:
+      version: "$2"
+  # Cumulative counters (rates are computed by Koncierge).
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=BytesInPerSec><>Count'
+    name: koncierge_broker_bytes_in_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=BytesOutPerSec><>Count'
+    name: koncierge_broker_bytes_out_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=BytesRejectedPerSec><>Count'
+    name: koncierge_broker_bytes_rejected_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=MessagesInPerSec><>Count'
+    name: koncierge_broker_messages_in_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=FailedProduceRequestsPerSec><>Count'
+    name: koncierge_broker_produce_failed_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=FailedFetchRequestsPerSec><>Count'
+    name: koncierge_broker_fetch_failed_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=TotalProduceRequestsPerSec><>Count'
+    name: koncierge_broker_produce_requests_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=TotalFetchRequestsPerSec><>Count'
+    name: koncierge_broker_fetch_requests_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=ReplicaManager, name=IsrShrinksPerSec><>Count'
+    name: koncierge_broker_isr_shrinks_total
+    type: COUNTER
+  - pattern: 'kafka.server<type=ReplicaManager, name=IsrExpandsPerSec><>Count'
+    name: koncierge_broker_isr_expands_total
+    type: COUNTER
+  # Only a ZooKeeper-mode controller has this one; a KRaft node has no such MBean.
+  - pattern: 'kafka.controller<type=ControllerStats, name=LeaderElectionRateAndTimeMs><>Count'
+    name: koncierge_broker_leader_elections_total
+    type: COUNTER
+  - pattern: 'kafka.controller<type=ControllerStats, name=UncleanLeaderElectionsPerSec><>Count'
+    name: koncierge_broker_unclean_leader_elections_total
+    type: COUNTER
+  # Nanoseconds of idle time of the request handler threads. Kafka 4.x has a
+  # broker-only counter (pool=broker); Kafka 3.9 only the one that counts both
+  # pools in combined mode (pool=all).
+  - pattern: 'kafka.server<type=KafkaRequestHandlerPool, name=BrokerRequestHandlerAvgIdlePercent><>Count'
+    name: koncierge_broker_request_handler_idle_ns_total
+    type: COUNTER
+    labels:
+      pool: broker
+  - pattern: 'kafka.server<type=KafkaRequestHandlerPool, name=RequestHandlerAvgIdlePercent><>Count'
+    name: koncierge_broker_request_handler_idle_ns_total
+    type: COUNTER
+    labels:
+      pool: all
+  # Gauges.
+  - pattern: 'kafka.network<type=RequestChannel, name=RequestQueueSize><>Value'
+    name: koncierge_broker_request_queue_size
+    type: GAUGE
+  - pattern: 'kafka.network<type=SocketServer, name=NetworkProcessorAvgIdlePercent><>Value'
+    name: koncierge_broker_network_idle_ratio
+    type: GAUGE
+  - pattern: 'kafka.server<type=ReplicaManager, name=UnderReplicatedPartitions><>Value'
+    name: koncierge_broker_under_replicated_partitions
+    type: GAUGE
+  - pattern: 'kafka.controller<type=KafkaController, name=OfflinePartitionsCount><>Value'
+    name: koncierge_broker_offline_partitions
+    type: GAUGE
+  - pattern: 'kafka.controller<type=KafkaController, name=ActiveControllerCount><>Value'
+    name: koncierge_broker_active_controller
+    type: GAUGE
+  - pattern: 'kafka.network<type=RequestMetrics, name=TotalTimeMs, request=(Produce|FetchConsumer|FetchFollower)><>99thPercentile'
+    name: koncierge_broker_request_time_p99_ms
+    type: GAUGE
+    labels:
+      request: "$1"
+  # The mean and the count of the same requests (cumulative since the start of the
+  # broker): Koncierge works out the mean of the interval between two readings.
+  - pattern: 'kafka.network<type=RequestMetrics, name=TotalTimeMs, request=(Produce|FetchConsumer|FetchFollower)><>Mean'
+    name: koncierge_broker_request_time_mean_ms
+    type: GAUGE
+    labels:
+      request: "$1"
+  - pattern: 'kafka.network<type=RequestMetrics, name=TotalTimeMs, request=(Produce|FetchConsumer|FetchFollower)><>Count'
+    name: koncierge_broker_request_time_requests_total
+    type: COUNTER
+    labels:
+      request: "$1"
+  - pattern: 'java.lang<type=OperatingSystem><>ProcessCpuLoad'
+    name: koncierge_broker_process_cpu_ratio
+    type: GAUGE
+  - pattern: 'java.lang<type=Memory><HeapMemoryUsage>used'
+    name: koncierge_broker_heap_used_bytes
+    type: GAUGE
+  # File descriptors of the broker's JVM. Without these rules, the page of the Java
+  # agent still has process_open_fds and process_max_fds (the same numbers); with a
+  # standalone jmx_exporter those describe the exporter, hence these two.
+  - pattern: 'java.lang<type=OperatingSystem><>OpenFileDescriptorCount'
+    name: koncierge_broker_open_fds
+    type: GAUGE
+  - pattern: 'java.lang<type=OperatingSystem><>MaxFileDescriptorCount'
+    name: koncierge_broker_max_fds
+    type: GAUGE

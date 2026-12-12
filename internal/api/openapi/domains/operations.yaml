@@ -1,0 +1,866 @@
+paths:
+  /api/v1/clusters/{id}/operations:
+    get:
+      summary: Operations of a period
+      description: >-
+        The operations declared on the cluster that meet the period (state `programmed`, `active` or `ended`, their units counted by state), the jobs of moves of Koncierge in the period, and the bars `outside` Koncierge (stretches of changes of replicas that no job explains). Nothing is written to the cluster and nothing is read from it: the answer comes from the collection and the base.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: from
+          in: query
+          description: Start of the period, Unix ms (default 0).
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: End of the period, Unix ms (default none).
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The operations, the jobs and the bars.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationList"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Declare an operation
+      description: >-
+        Declares a rolling restart, patches of the systems or an upgrade: Koncierge follows it unit by unit and does not send the alerts that it expects. It gives no order and writes nothing to the cluster, so it needs no approval. One operation at a time on a cluster: 409 `operation_overlap` when the window meets another. Operators only. Journal `operation.declare`.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperationDeclaration"
+      responses:
+        "201":
+          description: The operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationDeclared"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/around:
+    get:
+      summary: What happened near a job of moves
+      description: >-
+        What happened near a job of moves of Koncierge that finished, worked out when it is read from the history (never from the cluster), with the same wait and the same 5 s budget as an operation; nothing is kept. state is pending, done or not_computed. A job that did not finish is a conflict. Never says that the job caused it.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: job
+          in: query
+          description: The job of moves. Either job or seen.
+          schema:
+            type: integer
+        - name: seen
+          in: query
+          description: The date (ms) of the first departure of a group of restarts that no operation declared, as the list gives it in seen[].from. Worked out the same way; a group with a broker still away is a conflict.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: What happened near the job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Around"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/versions:
+    get:
+      summary: Versions of the brokers over a period
+      description: >-
+        The version each broker ran (spans with their line, patch and source), the machines that hold them (`mixed` when their brokers do not run the same version) and the stops of each broker (from `broker_left` to its return). Answered from the collection and the base; nothing is read from the cluster.
+      tags: [operations]
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: from
+          in: query
+          description: Start of the period, Unix ms (default 0).
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: End of the period, Unix ms (default none).
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The brokers, the machines, the spans and the stops.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, brokers, groups]
+                properties:
+                  partial: {type: boolean, description: "True when the recall is bounded (30 days before `from`) and some broker has no version read at `from`: what it ran before the period, and a stop begun before the recall, are not known. Left out when every broker is known at `from`."}
+                  upgrade: {type: boolean, description: "A version_upgrade operation was in progress at the end of the period (now when `to` is not given): the mix of versions is expected and the alert is not raised."}
+                  read_at: {type: integer, format: int64, description: "Unix ms of the capture that the brokers and the machines come from: the last one, or the one in force at `to`. The date of the capture, not of the question."}
+                  stale: {type: boolean, description: "The capture is older than five minutes at the end of the period (now when `to` is not given): what is shown may have changed."}
+                  mixed_since: {type: integer, format: int64, description: "Unix ms when the brokers began to run a mix of versions (two lines, or two known fixes, among the brokers that run), by the rule of the alert brokers_versions_mixed, over 30 days before the period at least. Left out when there is no mix."}
+                  mixed_at_least: {type: boolean, description: "No moment without the mix is known: `mixed_since` is the first date read, not the date the mix began."}
+                  from: {type: integer, format: int64}
+                  to: {type: integer, format: int64}
+                  brokers:
+                    type: array
+                    items:
+                      type: object
+                      required: [broker, host, spans, stops]
+                      properties:
+                        broker: {type: integer, format: int32}
+                        host: {type: string, description: The machine of the broker, as on the map of the cluster.}
+                        rack: {type: string, description: The rack of the machine, when the cluster gives one.}
+                        lost: {type: boolean, description: "The map of the period's end does not list the broker: its last version is the last one read, not one it runs, and it is away (its stops end with an open one)."}
+                        spans:
+                          type: array
+                          description: The versions of the broker, oldest first; empty when none was ever read.
+                          items:
+                            type: object
+                            required: [from, to, line, source]
+                            properties:
+                              from: {type: integer, format: int64}
+                              to: {type: integer, format: int64, description: End of the span; 0 while it holds.}
+                              line: {type: string, description: "The line (3.9, 4.0); empty when not known."}
+                              patch: {type: string, description: "The fix (3.9.1) when the agent gave it."}
+                              source: {type: string, description: "features, api_versions or agent."}
+                        stops:
+                          type: array
+                          description: The stretches when the broker was away; one begun before the period starts at its start.
+                          items:
+                            type: object
+                            required: [from, to]
+                            properties:
+                              from: {type: integer, format: int64, description: "Its departure; the start of the period when it began before. With `early`, not a departure: see there."}
+                              to: {type: integer, format: int64, description: Its return; 0 while the broker is not back.}
+                              early: {type: boolean, description: "The departure is not read (the broker is lost and no broker_left is in the recall): `from` is the start of the period, or the last sign of life of the broker (a version read, a return) if later. Away at the earliest from then, never a date of the stop."}
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      required: [host, brokers, mixed]
+                      properties:
+                        host: {type: string}
+                        brokers: {type: array, items: {type: integer, format: int32}}
+                        mixed: {type: boolean, description: The brokers of the machine do not all run the same known version.}
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/restart-ready:
+    get:
+      summary: Can this broker, machine or rack be restarted?
+      description: >-
+        The verdict (`yes`, `yes_but`, `wait`, `no`, `unknown`) with its reasons and the counts of partitions, judged partition by partition from the last capture. Nothing is read from the cluster. Give exactly one of `broker`, `machine` or `rack`.
+      tags: [operations]
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: broker, in: query, description: A broker id., schema: {type: string}}
+        - {name: machine, in: query, description: A machine name., schema: {type: string}}
+        - {name: rack, in: query, description: A rack name., schema: {type: string}}
+      responses:
+        "200":
+          description: The unit and its verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unit, kind, brokers, at, ready]
+                properties:
+                  unit: {type: string}
+                  kind: {type: string, enum: [broker, machine, rack]}
+                  brokers: {type: array, items: {type: integer, format: int32}}
+                  at: {type: integer, format: int64, description: The capture judged, Unix ms.}
+                  ready:
+                    type: object
+                    required: [verdict, reasons, quorum, counts]
+                    properties:
+                      verdict: {type: string, enum: [yes, yes_but, wait, "no", unknown]}
+                      reasons: {type: array, items: {type: string}}
+                      quorum: {type: string, enum: [kept, lost, not_applicable]}
+                      counts:
+                        type: object
+                        properties:
+                          partitions: {type: integer}
+                          hopeless: {type: integer}
+                          offline: {type: integer}
+                          under_min: {type: integer}
+                          acks_all_refused: {type: integer}
+                          acks_all_topics: {type: integer}
+                          already: {type: integer}
+                          out_of_isr: {type: integer}
+                          reassigning: {type: integer}
+                          unread: {type: integer}
+                          leaders: {type: integer}
+                          group_coordinators: {type: integer}
+                          txn_coordinators: {type: integer}
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/leadership-away:
+    get:
+      summary: The demotions of leaders still open
+      description: >-
+        The jobs `placement.leaders` with `away` of the last 30 days that are open, with the leaders that an away broker still holds at the last capture and the state of the job. One rule: a demotion is open if its job is active, or if a reordering it laid is still in place (a given back demotion, or one whose order changed since, is closed). An election alone neither opens a demotion nor keeps it open (there is nothing to give back: its failure is read in the job, and the leaders left to the broker in the readiness of the brokers). Only an open demotion holds leaders. Deduced from the journal of the jobs and the last capture; nothing is read from the cluster.
+      tags: [operations]
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The open demotions, the latest job first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [demotions, at]
+                properties:
+                  demotions:
+                    type: array
+                    items:
+                      type: object
+                      required: [job, state, away, open, ready, not_ready, held, failed, created]
+                      properties:
+                        job: {type: integer, format: int64}
+                        state: {type: string, description: "running, paused, cancelling, finishing, done or cancelled."}
+                        reason: {type: string}
+                        away: {type: array, items: {type: integer, format: int32}}
+                        open: {type: integer, description: Partitions that still have the order the job laid down.}
+                        ready: {type: integer, description: Among them, those whose old first replica is in sync at the last capture (what giving back what is ready gives back).}
+                        not_ready: {type: integer, description: Among them, those whose old first replica is not in sync yet.}
+                        held: {type: integer, description: "Partitions of the perimeter of this open demotion (reorderings laid, failed, cancelled or not yet done, and its elections), not claimed by a more recent open job, that an away broker still leads at the last capture while another broker is the first replica (an election) or while the demotion did not succeed. Not bounded by `open`: it counts the failed, cancelled and not yet done as well as the laid."}
+                        failed: {type: integer, description: Partitions the job could not do.}
+                        created: {type: integer, format: int64, description: Unix ms.}
+                  held: {type: integer, description: Leaders still held by the jobs, all demotions together. Absent when the state is unknown.}
+                  away_leaders: {type: integer, description: Leaders that the brokers set aside lead in all at the last capture, whatever the job. Absent when unknown.}
+                  left: {type: integer, description: Among them, those that no job holds (partitions left, or of a topic created since). Absent when unknown.}
+                  leaders: {type: object, additionalProperties: {type: integer}, description: "Leaders that each broker set aside leads at the last capture, by broker id (0 included). Absent when unknown."}
+                  unknown: {type: string, enum: [no_reading, capture_old, journal_unreadable], description: "The state cannot be judged (capture older than five minutes, journal unreadable); the counts are absent, which is not 0."}
+                  partial: {type: boolean, description: "True when the journal holds more demotions than were read: the list is cut."}
+                  at: {type: integer, format: int64, description: The capture judged, Unix ms.}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/current:
+    get:
+      summary: The operation in progress
+      description: >-
+        The operation declared and in progress, as a line of the fleet (`kind` declared), for the line at the top of the pages. Answered from the engine: nothing is read from the cluster, so it holds when the cluster is out of reach. `current` is null when none is in progress (a programmed or a finished one is not).
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The operation in progress, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [current]
+                properties:
+                  current:
+                    nullable: true
+                    allOf:
+                      - $ref: "#/components/schemas/FleetOperation"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/{operation}:
+    get:
+      summary: One operation
+      description: >-
+        The operation, its units (state, times, restarts, check after the restart), its advice while it is in progress (`over`, `wait_isr` with `eta`, `wait_leaders`, `go`, `blocked`, `done`, `stale`), the units it covers, the alerts it expected (nothing was sent for them), the state of the cluster at its start and, once ended, its report. Nothing is written to the cluster and nothing is read from it: the answer comes from the collection and the base.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationDetail"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/preview:
+    post:
+      summary: Preview a declaration
+      description: >-
+        What the declaration would do: the units, for each whether the alert of its loss will be expected (nothing sent) or will go out (it puts partitions under their minimum), the topics whose minimum equals their factor, the state of the cluster, the usual time of a unit, and the operation whose window it meets. Operators only. Nothing is written to the cluster and nothing is read from it: the answer comes from the collection and the base.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperationDeclaration"
+      responses:
+        "200":
+          description: The preview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationPreview"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/{operation}/end:
+    post:
+      summary: End an operation
+      description: >-
+        Ends the operation in progress and freezes its report. 409 `operation_not_active` when it is not in progress. Operators only. Journal `operation.end`.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Done.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/{operation}/cancel:
+    post:
+      summary: Cancel a programmed operation
+      description: >-
+        Cancels an operation that has not started. 409 `operation_started` for one that has. Operators only. Journal `operation.cancel`.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Done.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/operations/{operation}/units/{unit}/mark:
+    post:
+      summary: Say a unit done
+      description: >-
+        A person says that a unit is restarted and well, whatever the follow-up says: its state becomes `marked`. 409 `operation_not_active` when the operation is not in progress. Operators only. Journal `operation.mark`.
+      tags: [operations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: operation
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: unit
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Done.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/annotations:
+    get:
+      summary: Annotations of a period
+      description: >-
+        What people wrote about the cluster (a note, or a change made by hand or by another tool) that meets the period, the oldest first. Open to whoever has a role on the cluster. The text is plain text: whoever shows it must not interpret Markdown or HTML in it, and whoever feeds it to a model takes it for data.
+      tags: [annotations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: from
+          in: query
+          description: Start of the period, Unix ms (default a week before `to`).
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          description: End of the period, Unix ms (default now).
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: The annotations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Annotation"}}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Write an annotation
+      description: >-
+        Operators of the cluster only. Always about the cluster; `scope` says what it is about there: the cluster itself (no name), a broker (its number), a topic, a group or a team of the configuration. `to` 0 is an instant. Text of 1 to 500 characters, reference of 64 at most, on one line. Journal `annotation.create` (`<cluster>/annotation/<id>`, with the nature and the scope, never the text).
+      tags: [annotations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationWrite"
+      responses:
+        "201":
+          description: The annotation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/chronicle:
+    get:
+      summary: What happened around an object
+      description: >-
+        The changes, holes of the collection, alerts, operations, jobs, annotations and gestures that meet the period, for an object (`kind`, `name`) and, with `near=near`, its neighbours one hop away (those of the last reading). Newest first, 200 at most (`partial` says it was cut). A change and the gesture of Koncierge that made it are one line. The gestures of the journal are given to the operators of the cluster only (`gestures` says which); an event keeps its own author. Kept one minute by cluster, object, period and right. Items are close in time, which proves no cause.
+      tags: [annotations]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: kind
+          in: query
+          required: true
+          schema: {type: string, enum: [cluster, broker, topic, group, connector]}
+        - name: name
+          in: query
+          description: Name of the object (not for the cluster); a connector is `<connect>/<connector>`.
+          schema: {type: string}
+        - name: near
+          in: query
+          schema: {type: string, enum: [self, near]}
+        - name: before
+          in: query
+          description: >-
+            "Just before": the period becomes `[before - back, before)` (`from` and `to` are not read) and the answer carries `before`, the elements by distance (on the object, next to it), what began before and was seen after as an interval, and counts by type for the rest of the cluster.
+          schema: {type: string, format: date-time}
+        - name: back
+          in: query
+          schema: {type: string, enum: [30m, 2h, 24h], default: 30m}
+        - name: from
+          in: query
+          description: Start, Unix ms (default a day before `to`).
+          schema: {type: integer, format: int64}
+        - name: to
+          in: query
+          description: End, Unix ms (default now).
+          schema: {type: integer, format: int64}
+      responses:
+        "200":
+          description: The chronicle.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChronicleAnswer"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/annotations/{annotation}:
+    parameters:
+      - $ref: "#/components/parameters/ClusterID"
+      - name: annotation
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      summary: Read one annotation
+      description: By its number, with the rights of the list (whoever has a role on the cluster). 404 when it was removed.
+      tags: [annotations]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The annotation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      summary: Replace an annotation
+      description: >-
+        Same body and bounds as the creation, plus `updated`, the stamp that the caller read: 409 `conflict` when somebody saved it since. The cluster and the creation date stay; the author becomes the caller. Operators of the cluster only. Journal `annotation.update`.
+      tags: [annotations]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationWrite"
+      responses:
+        "200":
+          description: The annotation as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Somebody saved it since. `by` and `at` say who and when; `current` is its state now (to read again without a second call).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  code: {type: string}
+                  by: {type: string}
+                  at: {type: integer, format: int64}
+                  current:
+                    $ref: "#/components/schemas/Annotation"
+    delete:
+      summary: Delete an annotation
+      description: For good. Operators of the cluster only. Journal `annotation.delete`.
+      tags: [annotations]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: The annotation is gone.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    OperationDeclaration:
+      type: object
+      required: [kind, brokers, unit, parallel, hours]
+      properties:
+        kind: {type: string, enum: [rolling_restart, system_patches, version_upgrade]}
+        brokers: {type: array, items: {type: integer}, description: The brokers of the operation, resolved by the caller (a machine or a rack named holds its own).}
+        rack: {type: string, description: The rack named, for the record.}
+        machine: {type: string, description: The machine named, for the record.}
+        unit: {type: string, enum: [broker, machine, rack], description: What is restarted at once.}
+        parallel: {type: integer, enum: [1, 2], description: Units stopped at once; 2 only in the same rack and not for a rack.}
+        start: {type: integer, format: int64, description: "Unix ms; absent or 0 is now, at most 30 days ahead."}
+        hours: {type: integer, minimum: 1, maximum: 12, description: Duration of the window.}
+        note: {type: string, description: At most 500 characters.}
+    OperationDeclared:
+      type: object
+      properties:
+        id: {type: integer}
+        start: {type: integer, format: int64}
+        end: {type: integer, format: int64}
+    OperationUnit:
+      type: object
+      properties:
+        operation: {type: integer}
+        unit: {type: string, description: The broker id, the machine or the rack.}
+        state: {type: string, enum: [pending, down, catching_up, checked, worse, marked]}
+        down: {type: integer, format: int64}
+        back: {type: integer, format: int64}
+        synced: {type: integer, format: int64, description: When all its replicas were back in the ISR.}
+        restarts: {type: integer}
+        deduced: {type: boolean, description: Deduced from its leaders and the ISR, not seen stopped in a capture.}
+        overlap: {type: boolean, description: Went down beyond the declared parallelism.}
+        early: {type: boolean, description: Went down while the advice was to wait.}
+        checks: {type: object, description: "The check after the restart: a verdict (`same`, `not_worse`, `wait`, `worse`) and its points (`isr`, `leaders`, `config`, `peers`, `agents`, `cluster`)."}
+        marked_by: {type: string}
+    Operation:
+      type: object
+      properties:
+        id: {type: integer}
+        cluster: {type: string}
+        kind: {type: string}
+        scope: {type: object}
+        unit: {type: string}
+        parallel: {type: integer}
+        start: {type: integer, format: int64}
+        end: {type: integer, format: int64}
+        started: {type: integer, format: int64}
+        ended: {type: integer, format: int64}
+        ended_by: {type: string, enum: [person, deadline, cancelled]}
+        author: {type: string}
+        closer: {type: string}
+        note: {type: string}
+        created: {type: integer, format: int64}
+        state: {type: string, enum: [programmed, active, ended]}
+        units: {type: object, additionalProperties: {type: integer}, description: The units by state.}
+        reported: {type: boolean}
+    OperationList:
+      type: object
+      properties:
+        operations: {type: array, items: {$ref: "#/components/schemas/Operation"}}
+        jobs: {type: array, items: {type: object}, description: The jobs of moves of Koncierge in the period.}
+        outside: {type: array, items: {type: object, properties: {from: {type: integer, format: int64}, to: {type: integer, format: int64}, count: {type: integer}}}}
+        outside_missing: {type: boolean, description: The history of the cluster could not be read, so the absence of a bar outside Koncierge says nothing.}
+        jobs_more: {type: boolean, description: Only the last 50 jobs are listed and the oldest listed starts after the period began; older ones may exist.}
+        seen:
+          type: array
+          description: The restarts of brokers that no operation declared, in groups (a machine, a rolling restart nobody declared), earliest first. Each restart says its state (down, catching_up, checked, worse, no_before, unsettled, or journal for one only the journal of the metadata says, with no check). Never said to be a restart made by someone.
+          items: {type: object}
+        seen_more: {type: integer, description: Restarts beyond the 200 most recent, counted and not listed.}
+        seen_journal_missing: {type: boolean, description: The journal of the metadata could not be read in time; the restarts seen by the captures are listed, those of the journal alone may be missing.}
+    OperationDetail:
+      type: object
+      properties:
+        operation: {$ref: "#/components/schemas/Operation"}
+        state: {type: string}
+        units: {type: array, items: {$ref: "#/components/schemas/OperationUnit"}}
+        defs: {type: array, items: {type: object}}
+        advice: {type: object}
+        within: {type: array, items: {type: string}}
+        beyond: {type: array, items: {type: string}}
+        expected: {type: array, items: {type: object}}
+        before: {type: object}
+        report: {type: object, description: "What the operation says of itself once ended; `linked` lists the alerts linked to a root that were held back with it (episode references: id, alert, kind, subject, from, to)."}
+        around:
+          $ref: "#/components/schemas/Around"
+    AroundLine:
+      type: object
+      description: One thing that happened near the operation (a type of event, or restarted, left_not_back, joined_alone, log_dirs, the same preceded by outside_ for brokers outside the perimeter).
+      required: [key, count]
+      properties:
+        key: {type: string}
+        count: {type: integer}
+        brokers: {type: array, items: {type: integer, format: int32}}
+        groups: {type: integer}
+        names: {type: array, items: {type: string}}
+        actors: {type: array, items: {type: string}, description: What the events themselves say (details.actor); open to a reader.}
+        by: {type: array, items: {type: string}, description: Names drawn from the journal of audit; operators only.}
+        audit_ids: {type: array, items: {type: integer, format: int64}, description: Entries of the journal of audit; operators only.}
+        outside: {type: integer, description: Changes made outside Koncierge.}
+        unknown: {type: integer, description: Changes where nothing says who.}
+        bars: {type: integer, description: replicas_changed outside Koncierge, as the stretches they make.}
+    Around:
+      type: object
+      description: What happened near an operation, a job of moves or a group of restarts, never said to be caused by it. state is pending (due_at says when it is worked out), done, or not_computed (an operation, never worked out and no longer will be; a job or a group seen, not worked out in time, ask again later). The names drawn from the journal of audit (by, audit_ids) are given to operators only.
+      required: [state]
+      properties:
+        state: {type: string, enum: [pending, done, not_computed]}
+        due_at: {type: integer, format: int64}
+        grouped: {type: array, items: {$ref: "#/components/schemas/AroundLine"}}
+        head: {type: array, items: {$ref: "#/components/schemas/AroundLine"}}
+        rest: {type: array, items: {$ref: "#/components/schemas/AroundLine"}}
+        jobs: {type: array, items: {type: integer, format: int64}}
+        rest_more: {type: integer}
+        gaps: {type: array, items: {type: object, properties: {type: {type: string}, from: {type: integer, format: int64}, to: {type: integer, format: int64}}}}
+        missing: {type: boolean, description: The history could not be read; what is listed may be incomplete.}
+    OperationPreview:
+      type: object
+      properties:
+        units: {type: array, items: {type: object}}
+        structural: {type: array, items: {type: object}}
+        safe: {type: boolean}
+        before: {type: object}
+        usual_ms: {type: integer, format: int64}
+        overlap: {$ref: "#/components/schemas/Operation"}
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64}
+    ChronicleAnswer:
+      type: object
+      required: [object, items, gestures]
+      properties:
+        object:
+          type: object
+          properties: {kind: {type: string}, name: {type: string}}
+        items:
+          type: array
+          items:
+            type: object
+            required: [source, ts, object]
+            properties:
+              source: {type: string, enum: [event, gesture, episode, operation, job, annotation, gap]}
+              type: {type: string}
+              ts_lo: {type: integer, format: int64}
+              ts: {type: integer, format: int64}
+              object:
+                type: object
+                properties: {kind: {type: string}, name: {type: string}}
+              relation: {type: string}
+              count: {type: integer}
+              ref: {type: integer, format: int64}
+              gesture_id: {type: integer, format: int64}
+              actor: {type: string, description: The author of the gesture tied to the change (the journal), for an operator only.}
+              week: {type: string, description: The week of the file of the event; with `ref`, it names the event (an id is unique only in its week).}
+              details: {type: object, description: Old and new values of the event, without the entry of the audit trail for a reader.}
+              author: {type: string, description: The author that the event carries itself.}
+              key: {type: string, description: "Unique in the whole window, the week included (`source:week:ref`): the key of a list."}
+              covers: {type: string, description: "For an ACL that covers the object (`acl_added`, `acl_removed`), carried on the line of the object (relation `self`): what it covers, e.g. `topic bill* (prefixed)`."}
+              ongoing: {type: boolean, description: "An alert, an operation or a job that has not ended: `ts` is the end of the window read, not its end."}
+        partial: {type: boolean}
+        pending: {type: boolean, description: A change of the last moments may still be seen by the next reading.}
+        gestures: {type: boolean, description: False when the caller does not read the journal of audit.}
+        near_more: {type: integer}
+        near_at: {type: integer, format: int64, description: With `near=near`. The date of the state the neighbours are read from, always the present one (the latest capture), never the date asked.}
+        near_today: {type: boolean, description: True when the window ends before `near_at`, so that the neighbours are today's and may differ from those of then.}
+        collection:
+          type: object
+          description: How fresh the reading of the cluster is. The chronicle is read from the history; `late` is a latest capture older than twice the interval (the cluster is unreachable or the collection stopped, since `last_seen`).
+          required: [state, last_seen]
+          properties:
+            state: {type: string, enum: [ok, late, none]}
+            last_seen: {type: integer, format: int64}
+        before:
+          type: object
+          description: Only with `before=`. Close in time, never a cause.
+          required: [at, back, self, near]
+          properties:
+            at: {type: integer, format: int64}
+            back: {type: integer, format: int64, description: Milliseconds.}
+            self: {type: array, items: {type: object}}
+            near: {type: array, items: {type: object}}
+            late: {type: array, items: {type: object}, description: Began before `at`, seen after it, an interval.}
+            gaps: {type: array, items: {type: object}, description: The holes of the collection that meet the window, an interval each.}
+            elsewhere: {type: object, additionalProperties: {type: integer}, description: Count by type on the rest of the cluster.}
+            older: {type: object, description: The newest change of the object before the period, when nothing stands on it in it.}
+    Annotation:
+      type: object
+      required: [id, cluster, nature, scope, from, text, author, created, updated]
+      properties:
+        id: {type: integer, format: int64}
+        cluster: {type: string}
+        nature: {type: string, enum: [note, change]}
+        scope: {type: string, enum: [cluster, broker, topic, group, team]}
+        name: {type: string}
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64, description: 0 or absent for an instant.}
+        text: {type: string}
+        ref: {type: string}
+        author: {type: string}
+        created: {type: integer, format: int64}
+        updated: {type: integer, format: int64}
+    AnnotationWrite:
+      type: object
+      required: [nature, scope, from, text]
+      properties:
+        nature: {type: string, enum: [note, change]}
+        scope: {type: string, enum: [cluster, broker, topic, group, team]}
+        name: {type: string}
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64}
+        text: {type: string, maxLength: 500}
+        ref: {type: string, maxLength: 64}
+        updated: {type: integer, format: int64, description: The stamp read, for a replacement.}

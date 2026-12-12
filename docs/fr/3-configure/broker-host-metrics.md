@@ -1,0 +1,60 @@
+# Métriques des brokers et des hôtes
+
+Cette page répond à : comment lire les métriques internes des brokers et des machines ?
+
+Un cluster peut dire où écoutent des agents de métriques : le **jmx_exporter** (format Prometheus) ou **Jolokia** (JSON sur HTTP) dans la JVM de chaque broker, et le **node_exporter** sur chaque machine. Koncierge les lit chaque minute (10 s par appel, 16 agents à la fois, dans une boucle à part qui ne ralentit jamais la capture Kafka), transforme les compteurs en débits et garde une valeur par minute pendant `retention.coarse` (3 jours) et la moyenne sur 5 minutes pendant `retention.aggregates` (15 jours). Sans ces sections, rien n'est lu.
+
+```yaml
+clusters:
+  - id: prod
+    metrics:
+      source: prometheus        # ou jolokia
+      port: 7071                # sur l'hôte que le broker annonce
+      # scheme: https
+      # username: koncierge
+      # password_file: agent.pw
+      # tls: {ca_file: ca.pem}
+      # brokers: {3: "kafka-c.example:7072"}
+    hosts:
+      port: 9100
+      # names: {kafka-a: "10.0.0.1:9100"}
+```
+
+- L'adresse de l'agent d'un broker est son hôte annoncé plus `port`, sauf si `brokers` en donne une autre. `metrics.port` est obligatoire même si `brokers` nomme chaque broker.
+- Les machines suivent la table broker vers hôte (`hosts.map`, `hosts.pattern`, sinon le nom annoncé). Vu de l'extérieur de Docker, chaque broker annonce `localhost` : renseignez `hosts.map`.
+- Les secrets sont lus dans des fichiers seulement. Une page de plus de 16 Mio est refusée.
+- Jolokia 1.7 et 2.x sont lus. Les débits viennent des compteurs, jamais de `OneMinuteRate`.
+
+## Les 28 métriques
+
+Mêmes noms quel que soit l'agent : débits d'octets et de messages, requêtes en échec et totales, changements d'ISR, élections de leader, part de repos des threads de requêtes et réseau, taille de file, partitions sous-répliquées et hors ligne, contrôleur actif, latences p99 et moyennes, CPU et tas de la JVM, descripteurs de fichiers. La liste avec les unités est dans le [catalogue des seuils](thresholds-catalogue.md). Certaines sont facultatives : avec le jmx_exporter, elles demandent le fichier de règles de Koncierge et sont dites « absentes » sans lui. Pour une machine : CPU, mémoire, chaque système de fichiers, disque et interface réseau (Docker, tmpfs, loop et interfaces virtuelles sont écartés).
+
+## Où on les voit
+
+La page d'un broker a une section *Métriques internes* : état de l'agent, puis des courbes (produit et lu, p99 du produce et du fetch, temps de repos, file, CPU, tas). Le zoom sur une machine montre CPU, mémoire, systèmes de fichiers, disques et réseau. Un agent muet dit depuis quand et pourquoi.
+
+## Ce qui ne va pas
+
+- `agent_silent`, `host_agent_silent` (avertissement).
+- `request_threads_saturated` : threads au repos sous 20 % sur 5 minutes (avertissement, sévère sous 10 %).
+- `host_disk_full` : un système de fichiers à plus de 85 % (avertissement, sévère au-delà de 95 %).
+
+Ils passent par les [alertes](alerts-and-thresholds.md). Vous pouvez aussi écrire des [seuils](thresholds-catalogue.md) sur chacune de ces métriques.
+
+## Vérifier
+
+`koncierge check` essaie chaque agent : combien répondent, lesquels non et pourquoi, et, dans une ligne `partial:`, les métriques absentes.
+
+## Export et assistant
+
+Les valeurs sortent avec les autres niveaux, sous `export.max_series` (voir [observability-export](observability-export.md)). L'outil `broker_metrics` de l'assistant donne la dernière valeur, la moyenne sur 15 minutes et la tendance ; aucun identifiant ne lui parvient.
+
+## Limites
+
+Un broker arrêté sort de la liste des agents : aucun `agent_silent` n'est levé pour lui. Le disque est dit en octets par l'historique et l'export, et en pourcentage du répertoire le plus plein par les alertes : deux sources, deux chiffres.
+
+## Voir aussi
+
+- [Catalogue des seuils](thresholds-catalogue.md)
+- [Export vers l'observabilité](observability-export.md)
+- [Ajouter un cluster](../2-install/add-a-cluster.md)

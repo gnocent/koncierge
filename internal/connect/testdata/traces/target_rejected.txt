@@ -1,0 +1,1 @@
+org.apache.kafka.connect.errors.ConnectException: Bulk request failed: [{"type":"mapper_parsing_exception","reason":"failed to parse field [amount] of type [long]"}]

@@ -1,0 +1,45 @@
+# Configuration of the demo of the v30 (recette/demo-v30.sh), without Kafka and without Docker: the bootstrap (server, auth with ops as the
+# super administrator), the thresholds of the alerts (lot D2) and the clusters of the demo of the ten lots. The script appends the clusters
+# of recette/demo-v29-accueil.yaml (flotte, perdu, jamais and c01 to c37) to the list below, replaces the port and the working folder, and
+# creates the local account ops. Only simulated data. The clusters are those of web/e2e/serve.sh (same ids, same presets), where the specs of
+# each lot read them.
+#   - retard (B1): the groups that the lag screens show: one that rises, one that stays, one that drains, a healthy one, a burst, a sink of
+#     Connect, Streams, a name too long, a group close to its retention, states of Kafka that are not Stable. It replays 15 minutes in 30 s
+#     so that the speeds are measured.
+#   - topics30 (C2): one topic for each verdict of the effective retention (the configuration of a topic, the technical topics hidden).
+#   - histoire (E1): a simulated Connect whose connectors have fifteen days of history (written before the start by web/e2e/seed -connect).
+#   - schemas30 (E2): a simulated registry that keeps its history in _schemas, dated over twenty months.
+#   - atelier (F1): small, open to actions: a reassignment is prepared there (rebalance, drain...) and its preview says its estimated duration.
+#     flotte (accueil file) has one that Koncierge did not start.
+#   - gestes (B2b): the preset gestes, replayed, open to actions: billing-sink, invoices-static (a static member), legacy-reporting (never
+#     seen with members) and history-sink (200 partitions, two of them blocked).
+#   - demo and kafka4 (H0): the existing clusters of the Flux. demo starts 15 minutes in the past.
+#   - lent (C1b): small, whose reads are slow (150 ms for each fetch of 500 records): the progress of a reading is seen as it goes.
+#   - D2: the rules below are in the section alerts of the settings (in the database after the first start); ops, a super administrator,
+#     edits them in the screen, and the problems shipped with Koncierge are listed beside them.
+#   - G1 (the audit): nothing is seeded, the page shows the gestures made during the demo.
+server:
+  listen: 0.0.0.0:8129
+  data_dir: /tmp/koncierge-demo-v30/data
+auth:
+  mode: local
+  # The editor of the rules is open to a super administrator only (lot D2).
+  super_admins: [ops]
+alerts:
+  # Ten seconds, not the 2 minutes of the default: the alerts are there when the demo is looked at.
+  min_duration: 10s
+  rules:
+    - {name: retard-ledger, metric: group.lag_seconds, op: ">", value: 120, match: '^ledger-writer$', severity: severe, clusters: [retard]}
+    - {name: retard-volume, metric: group.lag_messages, op: ">", value: 10000, match: '^(search-indexer|invoice-mailer)$', clusters: [retard]}
+    - {name: taille-orders, metric: topic.bytes, op: ">", value: 1, match: '^orders$', severity: info, clusters: [demo]}
+    - {name: retard-billing-sink, metric: group.lag_messages, op: ">", value: 100, match: '^billing-sink$', clusters: [gestes]}
+clusters:
+  - {id: retard, name: Retard, environment: production, sim: retard, sim_replay: 15m, sim_speed: 30, connect: [{name: main, sim: true}]}
+  - {id: topics30, name: Topics30, environment: preproduction, sim: topics30, sim_replay: 15m, sim_speed: 30, actions: {enabled: true}, families: {rules: [{match: '^(connect|mm2)', name: connect}]}}
+  - {id: histoire, name: Histoire, sim: small, actions: {enabled: true}, connect: [{name: main, sim: true}]}
+  - {id: schemas30, name: Schemas30, sim: small, schema_registry: {sim: true, sim_history: true}, actions: {enabled: true}}
+  - {id: atelier, name: Atelier, environment: preproduction, sim: small, actions: {enabled: true}}
+  - {id: gestes, name: Gestes, environment: production, sim: gestes, sim_replay: 15m, sim_speed: 30, collect: {consumer_offsets: true}, actions: {enabled: true}}
+  - {id: demo, name: Demo, environment: development, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: kafka4, name: Kafka4, sim: kafka4}
+  - {id: lent, name: Lent, environment: preproduction, sim: small, sim_fetch_delay: 150ms}

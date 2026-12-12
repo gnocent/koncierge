@@ -1,0 +1,16 @@
+# Variant of the bench of the metadata log where the start of the log moves fast (fact 6 of the
+# step 1b, recette/meta_facts_test.go). Use: KC_META_COMPOSE_OVERRIDE=compose.snapshots.yaml bash
+# up.sh. The controllers take a snapshot after 200 KB of records or 20 s, roll their segment every
+# 10 s, and may drop what a snapshot covers after 20 s. The bench is not meant to run long like this.
+x-snapshots: &snapshots
+  environment:
+    KAFKA_METADATA_LOG_MAX_SNAPSHOT_INTERVAL_MS: "20000"
+    KAFKA_METADATA_LOG_MAX_RECORD_BYTES_BETWEEN_SNAPSHOTS: "200000"
+    KAFKA_METADATA_LOG_SEGMENT_MS: "10000"
+    KAFKA_METADATA_MAX_RETENTION_MS: "20000"
+    KAFKA_METADATA_MAX_RETENTION_BYTES: "1000000"
+
+services:
+  n1: *snapshots
+  n2: *snapshots
+  n3: *snapshots

@@ -1,0 +1,55 @@
+# Configuration de la démo de la vidéo de présentation (recette/demo-video.sh), sans Kafka et sans Docker : quatre clusters simulés d'une
+# boutique fictive, rejoués sur 15 jours (360 h) puis en direct, avec leurs cas types datés depuis « maintenant ».
+# Le script remplace le port et le dossier de travail, et crée le compte local `ops`. Données simulées seulement.
+# La rétention des agrégats et de la topologie passe à 480 h : la base rejouée couvre 15 jours (360 h) et grandit ensuite de quelques jours.
+server:
+  listen: 0.0.0.0:8150
+  data_dir: /tmp/koncierge-demo-video/data
+auth:
+  mode: local
+  super_admins: [ops]
+clusters:
+  - id: kafka-prod-par1
+    name: kafka-prod-par1
+    environment: production
+    sim: video-prod-par1
+    sim_replay: 360h
+    sim_speed: 3000
+    actions: {enabled: true, security: true, produce: true}
+    retention: {aggregates: 480h, topology: 480h}
+    metrics: {sim: true}
+    hosts: {sim: true}
+    schema_registry: {sim: true}
+    collect: {consumer_offsets: true}
+  - id: kafka-prod-ams1
+    name: kafka-prod-ams1
+    environment: production
+    sim: video-prod-ams1
+    sim_replay: 360h
+    sim_speed: 3000
+    actions: {enabled: true, security: true, produce: true}
+    retention: {aggregates: 480h, topology: 480h}
+    metrics: {sim: true}
+    hosts: {sim: true}
+  - id: kafka-staging-01
+    name: kafka-staging-01
+    environment: preproduction
+    sim: video-staging
+    sim_replay: 360h
+    sim_speed: 3000
+    actions: {enabled: true, security: true, produce: true}
+    retention: {aggregates: 480h, topology: 480h}
+    metrics: {sim: true}
+    hosts: {sim: true}
+  - id: kafka-analytics-01
+    name: kafka-analytics-01
+    environment: production
+    sim: video-analytics
+    sim_replay: 360h
+    sim_speed: 3000
+    actions: {enabled: true, security: true, produce: true}
+    retention: {aggregates: 480h, topology: 480h}
+    metrics: {sim: true}
+    hosts: {sim: true}
+    schema_registry: {sim: true}
+    connect: [{name: main, sim: true}]

@@ -1,0 +1,13 @@
+# Specs that suppose a young server: their simulated scenario plays in the first minutes of the server (a group that drains
+# in half an hour, a rebalance or a rewind near the start, a rolling restart from the thirtieth second, no capture an hour
+# ago), or they read the events of the last hour only. In one run of the whole suite (more than two hours on the
+# development VM) they come too late and fail; alone, on a fresh server, they pass (measured on 28/11, v31).
+# scripts/verif.sh runs them first, in a run of their own with its own server (KONCIERGE_E2E_YOUNG=only), then the rest
+# (KONCIERGE_E2E_YOUNG=skip). One file name per line, relative to web/e2e.
+retard-v30.spec.ts
+offsets.spec.ts
+rewind.spec.ts
+retention.spec.ts
+repartition-c3.spec.ts
+operations-v31.spec.ts
+topologie-suite-v32.spec.ts

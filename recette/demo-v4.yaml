@@ -1,0 +1,29 @@
+# Démo de la v4, sans Kafka : trois clusters simulés de 2, 3 et 5 racks, dont
+# les 12 dernières heures sont rejouées au démarrage, 180 fois plus vite.
+# Dans WSL, depuis le dépôt : make build, puis recette/demo-v4.sh, qui vide
+# l'historique, démarre Koncierge et joue quelques actions après le rejeu.
+# Puis http://127.0.0.1:8090.
+server:
+  listen: 127.0.0.1:8090
+  data_dir: /tmp/koncierge-demo-v4
+auth:
+  mode: none
+clusters:
+  - id: zones
+    name: Zones cloud (2 racks)
+    sim: showcase2
+    sim_replay: 12h
+    sim_speed: 180
+    actions: {enabled: true, produce: true}
+  - id: datacenters
+    name: Trois datacenters (3 racks)
+    sim: showcase3
+    sim_replay: 12h
+    sim_speed: 180
+    actions: {enabled: true}
+  - id: salle
+    name: Salle de 5 racks
+    sim: showcase5
+    sim_replay: 12h
+    sim_speed: 180
+    actions: {enabled: true}

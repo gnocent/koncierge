@@ -1,0 +1,157 @@
+// The state of the home screen of the fleet: what GET /api/v1/fleet says (every 10 s, from the memo of the server), the bodies
+// of the blocks in view (GET /api/v1/fleet/blocks, the visible ones only), and the filters. The server filters, searches and
+// orders: nothing is sorted here.
+import { api, FLEET_SORTS, type Fleet, type FleetBlock, type FleetQuery, type FleetSort } from './api';
+import { fleetViewOf, openedOf, viewParams, type FleetViewName } from './fleetAddress';
+import { Poll } from './poll.svelte';
+
+/** The most blocks one request asks for (the server refuses more): more than that are asked for in several requests. */
+const MAX_BLOCKS = 60;
+/** The blocks that come into view within this delay are asked for together, in one request. */
+const GATHER_MS = 80;
+
+class FleetView {
+  /** The clusters of the caller, in order, with the counts of the fleet and the next actions; null before the first answer. */
+  fleet = $state<Fleet | null>(null);
+  /** The bodies of the blocks that were in view, by cluster. */
+  blocks = $state<Record<string, FleetBlock>>({});
+  /** Why the last reading failed; empty while it goes through. The last answers stay on screen. */
+  error = $state('');
+  /** When the reading began to fail, without a success since (Unix ms); 0 while it goes through. */
+  failingSince = $state(0);
+
+  env = $state<string[]>([]);
+  q = $state('');
+  sort = $state<FleetSort>('sick');
+  /** The view of the clusters: the blocks, the compact rows or the table. */
+  view = $state<FleetViewName>('full');
+  /** The cluster whose detail is open (the address says it); its body is always asked for, in view or not. */
+  opened = $state<string | null>(null);
+
+  /** The compact view (kept for the bar, which writes it until it writes `view`). */
+  get dense(): boolean {
+    return this.view === 'dense';
+  }
+  set dense(on: boolean) {
+    this.view = on ? 'dense' : 'full';
+  }
+
+  private poll = new Poll();
+  private started = false;
+  private visible = new Set<string>();
+  /** The blocks that came into view and are not asked for yet: asked for together after GATHER_MS. */
+  private pending = new Set<string>();
+  private gather: ReturnType<typeof setTimeout> | undefined;
+
+  get query(): FleetQuery {
+    return {
+      env: this.env.length ? this.env : undefined,
+      q: this.q.trim() || undefined,
+      sort: this.sort,
+    };
+  }
+
+  /** Starts reading the fleet every 10 s; call it again to stop it (stop) when the screen goes. */
+  start() {
+    this.started = true;
+    this.poll.start(async (signal) => {
+      try {
+        this.fleet = await api.fleet(this.query, signal);
+        await this.loadBlocks(signal);
+        this.error = '';
+        this.failingSince = 0;
+      } catch (e) {
+        if (!signal.aborted) this.failed(e);
+        throw e;
+      }
+    }, true);
+  }
+
+  stop() {
+    this.started = false;
+    this.poll.stop();
+    clearTimeout(this.gather);
+    this.gather = undefined;
+    this.pending.clear();
+    this.visible = new Set(); // back on the screen, every block in view is asked for again
+  }
+
+  /** The reading failed: it is said, and the date it began to fail is kept (the first one). */
+  private failed(e: unknown) {
+    this.error = (e as Error).message;
+    if (!this.failingSince) this.failingSince = Date.now();
+  }
+
+  /** Takes the filters from the address (env, q, sort, dense): a link to a filtered home is the same screen. */
+  fromUrl(q: URLSearchParams) {
+    this.env = (q.get('env') ?? '').split(',').filter(Boolean);
+    this.q = q.get('q') ?? '';
+    const sort = q.get('sort');
+    this.sort = FLEET_SORTS.includes(sort as FleetSort) ? (sort as FleetSort) : 'sick';
+    this.view = fleetViewOf(q);
+    this.open(openedOf(q));
+  }
+
+  /** The cluster whose detail is open changed: its body is asked for like that of a block that comes into view. */
+  open(id: string | null) {
+    if (id === this.opened) return;
+    this.opened = id;
+    if (id && this.started) {
+      this.pending.add(id);
+      if (this.gather === undefined) this.gather = setTimeout(() => this.flush(), GATHER_MS);
+    }
+  }
+
+  /** The filters as the parameters of the address: those that are at their default are left out. */
+  toUrl(): Record<string, string | null> {
+    return {
+      env: this.env.join(',') || null,
+      q: this.q.trim() || null,
+      sort: this.sort === 'sick' ? null : this.sort,
+      ...viewParams(this.view),
+      cluster: this.opened,
+    };
+  }
+
+  /** A filter changed: read again now. */
+  reload() {
+    this.poll.reload();
+  }
+
+  /**
+   * The blocks in view: their bodies are asked for, and only theirs. A block that comes into view (again: its body may have changed
+   * while it was away) is asked for on its own, without restarting the reading of the fleet (bodies make the blocks grow, which moves
+   * others in and out of view: a restart at each move would never end). The ones that come together are asked for in one request.
+   */
+  see(ids: string[]) {
+    for (const id of ids) if (!this.visible.has(id)) this.pending.add(id);
+    this.visible = new Set(ids);
+    for (const id of this.pending) if (!this.visible.has(id) && id !== this.opened) this.pending.delete(id);
+    if (this.pending.size && this.gather === undefined) this.gather = setTimeout(() => this.flush(), GATHER_MS);
+  }
+
+  private flush() {
+    this.gather = undefined;
+    const ids = [...this.pending];
+    this.pending.clear();
+    if (ids.length) void this.fetchBlocks(ids).catch((e) => this.failed(e)); // the next reading asks again
+  }
+
+  /** The bodies of these blocks, MAX_BLOCKS at a time (the server refuses more in one request). */
+  private async fetchBlocks(ids: string[], signal?: AbortSignal) {
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += MAX_BLOCKS) chunks.push(ids.slice(i, i + MAX_BLOCKS));
+    const got = (await Promise.all(chunks.map((c) => api.fleetBlocks(c, signal)))).flat();
+    const next = { ...this.blocks };
+    for (const b of got) next[b.id] = b;
+    this.blocks = next;
+  }
+
+  private async loadBlocks(signal: AbortSignal) {
+    const ids = new Set(this.visible);
+    if (this.opened) ids.add(this.opened);
+    if (ids.size) await this.fetchBlocks([...ids], signal);
+  }
+}
+
+export const fleetView = new FleetView();

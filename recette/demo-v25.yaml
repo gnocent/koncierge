@@ -1,0 +1,25 @@
+# Démo de la v25, « densité et comparaison » : le même cluster simulé que la démo de l'historique, `large`, qui rouvre la base de
+# 39 jours gardée hors du dépôt (../Koncierge-donnees/2026-11-17-pessimistic10-39j), décalée pour finir « maintenant ».
+# Rien n'est écrit dans cette base : recette/demo-v25.sh en lance une COPIE, dans le dossier de travail, et réécrit ce fichier
+# dans son dossier (port, dossier de travail). Depuis le dépôt : recette/demo-v25.sh, qui imprime l'adresse, le compte et les
+# liens à regarder (http://localhost:8125).
+# Aucune section `metrics` : le jeu n'a pas d'agents, les débits des brokers de la vue « Volume » sont donc estimés (« ≈ ») et la
+# grille du débit par broker dit qu'il n'y a pas d'agent.
+server:
+  listen: 0.0.0.0:8125
+  data_dir: /tmp/koncierge-demo-v25/data
+# Le compte local `ops` est créé par le script avant le démarrage.
+auth:
+  mode: local
+assistant:
+  language: fr
+clusters:
+  # L'identifiant et le preset sont ceux de la passe qui a écrit la base : `large` et `pessimistic10` (36 brokers, 2 500
+  # topics, 10 005 partitions, 400 groupes). Avec un autre des deux, le serveur ne retrouverait pas son cluster (problème
+  # cluster_changed) et ne lirait pas son historique.
+  - id: large
+    name: Large (39 jours simulés)
+    sim: pessimistic10
+    # Une année garde tout : à 360 h le serveur purgerait, dès qu'il tourne, ce qui a plus de 15 jours, et la référence habituelle
+    # (7 jours) et la semaine d'avant de la courbe ont besoin de cette histoire. Les paliers fin et coarse restent aux défauts.
+    retention: {aggregates: 8760h, topology: 8760h}

@@ -1,0 +1,88 @@
+# Démo de la v17, sans Kafka, sans Docker : cinq clusters simulés pour juger à l'œil les ajouts de cette
+# version. Ce qui a changé : les groupes de Kafka 4.x (classic, consumer, share, streams) se filtrent par type
+# et un share group a sa page (retard par partition, sans membre, retard illisible) ; un topic dit son ELR ;
+# la page du cluster montre ses features ; un broker coupé du contrôleur est « isolé » et non « perdu » ; un
+# contrôleur dédié tombé est un problème à son nom ; l'accueil prévient avant qu'un certificat n'expire ; une
+# règle d'alerte peut se comparer à une heure ou à un jour plus tôt, une autre suit le journal des événements
+# (topics, ACL), et l'écran Alertes dit combien de fois chaque règle aurait sonné sur 15 jours.
+# À regarder : la liste qu'imprime recette/demo-v17.sh à la fin, avec ce que chaque lien doit montrer.
+# Depuis le dépôt, après make build : recette/demo-v17.sh, qui crée le compte, lance un petit puits de
+# webhooks, lance Koncierge et imprime l'adresse et le mot de passe (http://localhost:8100).
+# Le démarrage prend environ 2 à 3 minutes : le cluster « Règles » rejoue 15 jours.
+# Les ports 8100 (Koncierge) et 8199 (le puits) peuvent être changés par KONCIERGE_PORT et KONCIERGE_HOOK_PORT
+# (le script réécrit alors ce fichier dans son dossier de travail).
+server:
+  listen: 0.0.0.0:8100
+  data_dir: /tmp/koncierge-demo-v17
+# Le compte local est créé par le script avant le démarrage.
+auth:
+  mode: local
+# Les diagnostics des alertes (« Où regarder », la tendance, les phrases des problèmes) sont écrits dans la langue de
+# l'assistant, qui est l'anglais sans cette ligne : la démo est en français, l'interface aussi.
+assistant:
+  language: fr
+alerts:
+  # Les règles et les événements suivis ne portent que sur le cluster « Règles » (le rejeu de 15 jours).
+  rules:
+    # Relative : la production d'un topic prod.* tombe de plus de 50 % par rapport à la même heure la veille
+    # (floor : une référence sous 10 msg/s n'est pas jugée, prod.audit y échappe). Une chute de prod.paiements
+    # commence 5 h avant la fin du rejeu : elle est en cours, c'est la carte « règle franchie » de l'accueil.
+    - {name: chute-production, metric: topic.produced, vs: 1d, op: "<", value: -50, floor: 10, for: 1m, severity: severe, match: '^prod\.', clusters: [regles]}
+    # Relative aussi, contre l'heure d'avant : un pic de web.* de plus de 100 %.
+    - {name: pic-trafic, metric: topic.produced, vs: 1h, op: ">", value: 100, for: 5m, match: '^web\.', clusters: [regles]}
+    # Absolue et calme : un retard d'un milliard de secondes ne vient jamais, « aurait sonné 0 fois ».
+    - {name: retard-inatteignable, metric: group.lag_seconds, op: ">", value: 1000000000, for: 5m, clusters: [regles]}
+    # Une durée de 3 min, sous le pas de 5 min du rejeu : la mention « rejouée au pas de 5 min ».
+    - {name: creux-web, metric: topic.produced, op: "<", value: 41, for: 3m, severity: info, match: '^web\.pages$', clusters: [regles]}
+    # Une métrique sans série gardée : « non rejouable ».
+    - {name: reseau-entrant-kafka, metric: host.net_receive_bytes, op: ">", value: 1000000000, for: 15m, severity: info, clusters: [regles]}
+  # Deux règles sur le journal : une notification, une fois, sans début ni fin. Le script de la démo supprime
+  # prod.referentiel à 44 h du rejeu et le recrée une demi-heure après ; il ajoute des ACL à 300 h et 310 h et en
+  # retire une à 330 h, DIRECTEMENT dans le simulateur, sans passer par Koncierge : le journal les dit « hors de
+  # Koncierge ».
+  events:
+    - {name: topics-prod-recrees, types: [topic_deleted, topic_created], match: '^prod\.', severity: severe, clusters: [regles]}
+    - {name: changements-de-droits, types: [acl_added, acl_removed], severity: warn, clusters: [regles]}
+  # Le puits de webhooks que lance le script : il accepte tout et répond 200. Les équipes ont le leur.
+  webhook: {url: http://127.0.0.1:8199/global}
+# Deux équipes propriétaires de topics prod.* : leur canal reçoit en plus ce qui touche leurs topics.
+teams:
+  - name: paiements
+    topics: ['^prod\.paiements']
+    groups: ['^paiements-']
+    webhook: {url: http://127.0.0.1:8199/equipe-paiements}
+  - name: donnees
+    topics: ['^prod\.(referentiel|stocks|audit)']
+    webhook: {url: http://127.0.0.1:8199/equipe-donnees}
+clusters:
+  # Le cluster de Kafka 4.x, tel quel : groupes de quatre types dont des share groups (sain, sans membre et
+  # arrêté, retard illisible), le topic prod.paiements.ordres-v2 aux cinq partitions dans les cinq états de
+  # l'ELR, les features finalisées et des certificats à échéance (celui de Koncierge dans 6 jours, huit brokers
+  # qui finissent ensemble, un registre expiré). Aucune action ouverte.
+  - id: kafka4
+    name: Kafka 4.x
+    sim: kafka4
+  # Le même cluster rejoué sur 15 jours (360 h) à 12 000 fois la vitesse, pour les règles : la production suit
+  # le rythme du jour, avec ses chutes, son pic, un trou, et les changements d'ACL faits hors de Koncierge.
+  - id: regles
+    name: Règles
+    sim: kafka4
+    sim_replay: 360h
+    sim_speed: 12000
+  # Un broker isolé (4 : il répond encore, mais le contrôleur l'a mis à l'écart) à côté d'un broker perdu (9 :
+  # arrêté). Les deux sont mis à l'écart 5 min après le démarrage du cluster : le rejeu de 15 min les y mène.
+  - id: isole
+    name: Isolé
+    sim: fenced
+    sim_replay: 15m
+    sim_speed: 30
+  # Trois contrôleurs dédiés dont un ne répond pas : les deux autres restent la majorité, c'est une alerte.
+  - id: controleur
+    name: Contrôleur
+    sim: controllers-down
+  # Deux sur trois ne répondent pas : le quorum n'a plus la majorité et sa lecture n'aboutit plus. Le simulateur le dit
+  # grave dès le premier relevé (un vrai cluster attend 90 s de lectures ratées) et date la perte de ce premier relevé,
+  # si bien que « depuis … » grandit.
+  - id: controleur2
+    name: Contrôleur 2
+    sim: controllers-down2

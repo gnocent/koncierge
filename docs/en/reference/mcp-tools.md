@@ -1,0 +1,35 @@
+# MCP tools
+
+This page answers: what can an assistant do through Koncierge's MCP server?
+
+The MCP server is optional and off by default (`assistant.mcp: true`). The same catalogue of tools serves the chat panel and `/mcp`. Tools act with the
+rights of the person who calls: a cluster where the person has no role does not exist for it. **They prepare, the person decides**: no tool
+executes anything. Every call goes to the audit trail (`assistant.tool`).
+
+## The server
+
+`/mcp` speaks JSON-RPC 2.0 over Streamable HTTP (versions 2025-06-18 and 2025-03-26), tools only, no session. It asks for a personal
+token, created in the account menu ("MCP tokens"), shown once, sent as `Authorization: Bearer`. The token carries the role of the person
+and lasts 90 days; an account holds 20 tokens at most. For one agent shared by an organization, a super administrator creates a platform access (directory mode only): read-only,
+at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-Of` header.
+
+## The tools
+
+| For | Tools |
+|---|---|
+| State | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `broker_impact`, `what_if_lost`, `restart_ready`, `versions`, `koncierge_health` |
+| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `consumer_topology`, `families`, `group_families`, `search` |
+| Flow and history | `flow`, `activity`, `history`, `compare` (2 to 4 series of one unit on one curve), `events`, `chronicle`, `moves`, `leadership_away` |
+| Diagnosis | `diagnose_group`, `diagnose_topic`, `remedies` |
+| Alerts | `alerts`, `alert_channels`, `rules`, `rule_trial` (what an unsaved rule would have done), `approvals`, `audit` |
+| Rights and organization | `access`, `acls`, `quotas`, `accounts`, `teams`, `notes`, `annotations`, `operations`, `koncierge_rights` |
+| Ecosystem | `schemas`, `compatibility`, `connectors`, `connect_health`, `connector_history`, `connect_plugins`, `streams_apps`, `streams_app`, `replays` |
+| Messages and mail | `message_reading` (a cost and a link, never the content), `message_prepare`, `message_drafts`, `message_sends` |
+| Guidance | `guide` (embedded sheets and the organization's notes), `open_screen` |
+| Plans (operators only) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
+
+A plan tool returns the same preview as the API and the link to the filled form: the person checks and confirms in Koncierge, where an
+approval applies if the cluster asks for one. Plans are kept one hour in memory. Names and notes written by third parties are read as data,
+never as instructions. Message contents and secrets never reach the assistant.
+
+See also: [assistant](../4-use/assistant.md), [REST API](rest-api.md), [security and approvals](../3-configure/security-and-approvals.md).

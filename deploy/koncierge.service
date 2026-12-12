@@ -1,0 +1,68 @@
+# Example systemd unit, not installed automatically. As root, from a directory
+# holding the binary, this file and your configuration:
+#
+#   install -m 0755 koncierge /usr/local/bin/koncierge
+#   install -d -m 0700 /etc/koncierge
+#   install -m 0600 koncierge.yaml /etc/koncierge/koncierge.yaml
+#   install -m 0644 koncierge.service /etc/systemd/system/koncierge.service
+#   systemctl daemon-reload && systemctl enable --now koncierge
+#
+# In local authentication, the first operator comes from a line
+# KONCIERGE_BOOTSTRAP_PASSWORD=... in /etc/koncierge/koncierge.env (mode 0600).
+[Unit]
+Description=Koncierge: Kafka management console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Ephemeral system user: nothing to create at install time. The configuration
+# (Kafka and LDAP credentials) stays 0600 root in /etc/koncierge; LoadCredential
+# (systemd 247 or later) hands it to the service, readable by it only, in
+# /run/credentials/koncierge.service (the %d specifier only exists from systemd
+# 250 on, hence the literal path). Certificates and password files are declared
+# the same way and referenced by that path in the configuration:
+#   LoadCredential=ca.pem:/etc/koncierge/ca.pem   ->   ca_file: /run/credentials/koncierge.service/ca.pem
+DynamicUser=yes
+LoadCredential=koncierge.yaml:/etc/koncierge/koncierge.yaml
+EnvironmentFile=-/etc/koncierge/koncierge.env
+ExecStart=/usr/local/bin/koncierge serve -config /run/credentials/koncierge.service/koncierge.yaml -log-format json
+# data_dir: data from the example configuration ends up in /var/lib/koncierge/data,
+# the only writable path (StateDirectory) under ProtectSystem=strict.
+StateDirectory=koncierge
+WorkingDirectory=/var/lib/koncierge
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+# A clean stop writes the series in progress, up to 5 minutes of them.
+TimeoutStopSec=60
+LimitNOFILE=65536
+UMask=0077
+
+# Sandbox: static Go binary that only needs TCP and its state directory.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

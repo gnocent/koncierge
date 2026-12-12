@@ -1,0 +1,135 @@
+paths:
+  /api/v1/clusters/{id}/remedies:
+    get:
+      summary: What to do about a problem
+      description: |
+        The entries of the catalog of the remedies for the kind of a problem (`issue` is its identifier, as the problems give it), as the last pass of the diagnosis that read the cluster built them: the figures of the text and, for the entries that Koncierge knows how to prepare, one gesture for each of the first five objects of the problem (`more` counts the others). The remedies of that pass are kept, dated, when the cluster stops answering: `stale` says that a later pass did not read it. A problem or an object that the pass has not seen yet has the text of the catalog, without a figure and without a gesture.
+
+        With `code` and `item` (the object; empty for an entry that has one gesture for the whole problem), the one gesture: the body of the action that the pages open in their preview, and the page that opens it. Nothing is written on the cluster. `404 gone`: the problem, the entry or the object is not in the last pass. `409 not_prepared`: it is, and the gesture cannot be prepared now (`reason`: `not_seen_yet`, `sizes_unknown`, `no_room`).
+      tags: [remedies]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: issue, in: query, required: true, schema: {type: string}, description: "The identifier of the problem (its kind, then perhaps `:` and its subject)."}
+        - {name: code, in: query, schema: {type: string}, description: "The code of an entry, for its gesture."}
+        - {name: item, in: query, schema: {type: string}, description: "The object of the gesture, with `code`."}
+      responses:
+        "200":
+          description: The remedies of the problem, or one gesture when `code` is given.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Remedies"
+                  - $ref: "#/components/schemas/RemedyGesture"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: The gesture cannot be prepared now.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code, reason]
+                properties:
+                  error: {type: string}
+                  code: {type: string, enum: [not_prepared]}
+                  reason: {type: string, enum: [not_seen_yet, sizes_unknown, no_room]}
+  /api/v1/remedies/catalog:
+    get:
+      summary: The catalog of the remedies
+      description: "The entries of each kind of problem, without figures and without gestures: the text for a view at a past date, and what the texts of the interface are checked against. `kind` narrows it to one kind (404 when it is not one)."
+      tags: [remedies]
+      security:
+        - session: []
+      parameters:
+        - {name: kind, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: The kinds and their entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, entries]
+                      properties:
+                        kind: {type: string}
+                        entries:
+                          type: array
+                          items:
+                            $ref: "#/components/schemas/RemedyEntryBase"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    RemedyEntryBase:
+      type: object
+      required: [code, layer]
+      properties:
+        code: {type: string, description: "`<kind>.<what>`, the key of its text."}
+        layer: {type: string, enum: [check, workaround, fix]}
+        gesture: {type: string, description: "The kind of action that Koncierge prepares; left out when there is none."}
+        link: {type: string, description: "The screen the entry points at (topic, group, crossing, broker, cluster, flow, events, moves, replays, connect, rules, health, rights), or an address."}
+        outside: {type: boolean, description: "Done outside Koncierge: written, no button."}
+    RemedyPrepared:
+      type: object
+      description: The gesture of one object, or why there is none yet.
+      properties:
+        item: {type: string, description: "The object (a group, a topic, a broker); empty for a gesture of the whole problem."}
+        kind: {type: string, description: "The kind of the action."}
+        body: {type: object, additionalProperties: true, description: "The body of the action, as `POST /actions/plan` takes it."}
+        page: {type: string, description: "The page that opens it, under the cluster."}
+        params: {type: object, additionalProperties: true, description: "The figures its text says."}
+        reason: {type: string, enum: [not_seen_yet, sizes_unknown, no_room]}
+    Remedies:
+      type: object
+      required: [issue, kind, class, entries, procedures, can_act]
+      properties:
+        issue: {type: string}
+        kind: {type: string}
+        class: {type: string, enum: [problem, risk, operation], description: "How the problem is counted: it orders the entries."}
+        pass_at: {type: integer, format: int64, description: "The date of the pass the remedies come from (ms); left out when none read the cluster."}
+        stale: {type: boolean, description: "A later pass did not read the cluster: the remedies are those of `pass_at`."}
+        entries:
+          type: array
+          description: In the order a reader takes them.
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RemedyEntryBase"
+              - type: object
+                properties:
+                  params: {type: object, additionalProperties: true}
+                  gestures:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RemedyPrepared"
+                  more: {type: integer, description: "Objects past the fifth, which have no gesture."}
+        more: {type: integer, description: "Objects of the problem past the five that have a gesture."}
+        procedures:
+          type: array
+          description: "The links of the team (`alerts.procedures`) for this kind, then those for all the problems."
+          items:
+            type: object
+            required: [label, url]
+            properties:
+              kind: {type: string}
+              label: {type: string}
+              url: {type: string}
+        can_act: {type: boolean, description: "The caller operates the cluster and its actions are open."}
+        act_reason: {type: string, enum: [role, actions_closed], description: "Why `can_act` is false."}
+    RemedyGesture:
+      type: object
+      required: [kind, body, page]
+      properties:
+        kind: {type: string}
+        body: {type: object, additionalProperties: true}
+        page: {type: string}

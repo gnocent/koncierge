@@ -1,0 +1,46 @@
+# Démo de la v13, sans Kafka, sans Docker : deux clusters simulés pour juger à
+# l'œil les deux garde-fous de cette version. Ce qui a changé : une action
+# destructive ou de sécurité d'un cluster ne s'exécute plus, elle devient une
+# demande que décide un second opérateur (onglet Approvals) ; des champs des
+# messages sont masqués à la lecture pour tous les comptes, opérateurs compris,
+# sauf l'exemption (dpo).
+# À regarder : le cluster `approvals` (compte approbateur : la demande de
+# suppression de archives.ventes-2024 attend, ses deux aperçus, approuver ou
+# refuser ; compte auteur : la même demande, à retirer) et le topic
+# masked.paiements du cluster `atelier` (onglet Messages puis onglet Masking :
+# auteur masqué, dpo en clair).
+# Ce que la démo ne montre pas : l'expiration à 24 h (une horloge simulée,
+# couverte par les tests Go), l'approbation d'un SCRAM (couverte par la recette
+# du banc), Avro et Protobuf (il faut un Schema Registry).
+# Depuis le dépôt, après make build : recette/demo-v13.sh, qui crée les comptes,
+# lance Koncierge, écrit les données puis imprime l'adresse et les mots de
+# passe (http://localhost:8099).
+server:
+  listen: 0.0.0.0:8099
+  data_dir: /tmp/koncierge-demo-v13
+# Les comptes locaux sont créés par le script avant le démarrage.
+auth:
+  mode: local
+masking:
+  # Toutes les règles visent les topics masked.* : les autres topics sont lus
+  # en clair. Une méthode par champ pour voir chaque rendu.
+  rules:
+    - {name: pci-card, topics: ['masked.*'], fields: [value.card.pan], method: last-4, category: PCI}
+    - {name: pii-email, topics: ['masked.*'], fields: [value.customer.email], method: email, category: PII}
+    - {name: pii-name, topics: ['masked.*'], fields: [value.customer.name], method: initials, category: PII}
+    - {name: pii-income, topics: ['masked.*'], fields: [value.customer.income], method: number-to-zero, category: PII}
+    - {name: pii-key, topics: ['masked.*'], fields: [key], method: first-1, category: PII}
+    - {name: secret-token, topics: ['masked.*'], fields: [headers.x-api-token], method: all, category: SECRET}
+  exempt:
+    users: [dpo]
+clusters:
+  # Le petit cluster ouvert aux actions, sans approbation : le topic masqué y est écrit.
+  - id: atelier
+    name: Atelier (masquage)
+    sim: small
+    actions: {enabled: true, produce: true}
+  # Le petit cluster où les actions destructives et de sécurité attendent un second opérateur.
+  - id: approvals
+    name: Approbations
+    sim: small
+    actions: {enabled: true, security: true, approval: [destructive, security]}

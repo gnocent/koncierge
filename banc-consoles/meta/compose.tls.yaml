@@ -1,0 +1,28 @@
+# Variant of the bench of the metadata log with TLS on the listener CONTROLLER (T15.2 of the v21,
+# recette/meta_tls_test.go). Use: KC_META_COMPOSE_OVERRIDE=compose.tls.yaml bash up.sh, which makes the
+# certificates first (certs.sh). The listener CONTROLLER is SSL instead of SASL_PLAINTEXT: the nodes
+# talk to each other over TLS with the certificate server.pem (CN=broker, SAN the four containers and
+# 127.0.0.1), signed by ca.pem. The principal of a certificate is its CN (a mapping rule), so the nodes
+# are "broker", a super user, and Koncierge with its certificate is "koncierge", which has no right of
+# its own (the test gives it ClusterAction and Describe).
+#
+# KC_META_CLIENT_AUTH is the ssl.client.auth of the listener: none (the default, a TLS that asks nothing
+# of the client; a connection without certificate is the principal ANONYMOUS, a super user) or required
+# (mTLS: a client without a certificate of the CA is refused at the handshake).
+# The image maps KAFKA_* variables to properties: "_" is ".", "__" is "_", "___" is "-".
+x-tls: &tls
+  volumes: ["./certs:/secrets:ro"]
+  environment:
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:SSL,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+    KAFKA_SSL_KEYSTORE_TYPE: PEM
+    KAFKA_SSL_KEYSTORE_LOCATION: /secrets/server.pem
+    KAFKA_SSL_TRUSTSTORE_TYPE: PEM
+    KAFKA_SSL_TRUSTSTORE_LOCATION: /secrets/ca.pem
+    KAFKA_LISTENER_NAME_CONTROLLER_SSL_CLIENT_AUTH: ${KC_META_CLIENT_AUTH:-none}
+    KAFKA_SSL_PRINCIPAL_MAPPING_RULES: RULE:^.*CN=([^,]+).*$$/$$1/,DEFAULT
+
+services:
+  n1: *tls
+  n2: *tls
+  n3: *tls
+  n4: *tls

@@ -1,0 +1,72 @@
+# The bench of the v21 for a real connector with a secret (recette/eco_v21_test.go, played by
+# recette/pass-eco.sh debezium): Kafka, a Postgres whose log is logical, and a Kafka Connect worker
+# of Debezium (the connector of Postgres). It is a bench of its own (project, containers and ports
+# differ from those of compose.yaml and its additions), started and removed by the test:
+#   docker compose -f compose-v21.yaml up -d --wait --pull never
+# No image is pulled. Host ports, on 127.0.0.1 only:
+#   Kafka           localhost:29495  (the image of Kafka: KC_KAFKA_IMAGE, apache/kafka:4.4.0 by default)
+#   Postgres        127.0.0.1:29496  (user postgres, database shop; the password is KC_V21_DB_PASSWORD, which the test sets)
+#   Kafka Connect   http://127.0.0.1:28587  (Debezium, KC_DEBEZIUM_IMAGE)
+name: koncierge-eco-v21
+
+services:
+  kafka-eco-v21:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kafka-eco-v21
+    pull_policy: never
+    ports:
+      - "127.0.0.1:29495:29495"
+    volumes:
+      - ./server-v21.properties:/mnt/shared/config/server.properties:ro
+    environment:
+      CLUSTER_ID: koncierge-eco-0000021
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092' || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  postgres-eco-v21:
+    image: ${KC_POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg18-trixie}
+    container_name: postgres-eco-v21
+    pull_policy: never
+    ports:
+      - "127.0.0.1:29496:5432"
+    environment:
+      POSTGRES_PASSWORD: ${KC_V21_DB_PASSWORD:-bench-v21}
+      POSTGRES_DB: shop
+    # The logical log that Debezium reads (the standard decoder pgoutput is in the server).
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_wal_senders=4", "-c", "max_replication_slots=4"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shop"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  connect-eco-v21:
+    image: ${KC_DEBEZIUM_IMAGE:-quay.io/debezium/connect:3.3}
+    container_name: connect-eco-v21
+    pull_policy: never
+    depends_on:
+      kafka-eco-v21:
+        condition: service_healthy
+      postgres-eco-v21:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:28587:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka-eco-v21:9092
+      GROUP_ID: connect-eco-v21
+      CONFIG_STORAGE_TOPIC: connect-eco-v21-configs
+      OFFSET_STORAGE_TOPIC: connect-eco-v21-offsets
+      STATUS_STORAGE_TOPIC: connect-eco-v21-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      HEAP_OPTS: -Xms256m -Xmx512m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8083' || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 90

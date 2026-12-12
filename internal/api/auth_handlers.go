@@ -1,0 +1,405 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"koncierge/internal/auth"
+	"koncierge/internal/buildinfo"
+	"koncierge/internal/store"
+)
+
+// SessionInfo answers GET /api/v1/session (the UI starts there) and a
+// successful login.
+type SessionInfo struct {
+	Mode          string    `json:"mode"` // none, local, ldap: none shows a warning banner
+	Authenticated bool      `json:"authenticated"`
+	User          string    `json:"user,omitempty"`
+	Role          auth.Role `json:"role,omitempty"`
+	// Unmasked: the caller reads the masked fields of messages in the clear.
+	Unmasked bool `json:"unmasked"`
+	// Super: the caller is a super administrator (the entry of the settings in the menu). Never in
+	// mode none, never without a session.
+	Super bool `json:"super"`
+	// Rescue: the rescue account is open on this server (directory mode, started with
+	// KONCIERGE_BOOTSTRAP_PASSWORD): the screen shows the banner "rescue account open: restart without
+	// the variable once the directory is repaired". Told to a super administrator and to the session of
+	// the rescue account only, never to a caller without a session.
+	Rescue  bool   `json:"rescue"`
+	CSRF    string `json:"csrf,omitempty"`  // X-CSRF-Token of state-changing requests
+	Prefs   *Prefs `json:"prefs,omitempty"` // language and theme of the account
+	Version string `json:"version"`
+	// Assistant is absent when the assistant is off, and for a caller
+	// without a session.
+	Assistant *AssistantInfo `json:"assistant,omitempty"`
+}
+
+// assistant is the part of SessionInfo about the assistant.
+func (s *Server) assistant() *AssistantInfo {
+	if !s.assist.Panel && !s.assist.MCP {
+		return nil
+	}
+	a := s.assist
+	return &a
+}
+
+// Prefs are the UI preferences stored with the account, so that they
+// follow it from one browser to another.
+type Prefs struct {
+	Lang  string `json:"lang,omitempty"`  // fr, en
+	Theme string `json:"theme,omitempty"` // light, dark, auto
+}
+
+func (s *Server) mode() string {
+	if s.auth == nil {
+		return auth.ModeNone
+	}
+	return s.auth.Mode()
+}
+
+// prefs returns the stored preferences of an account (nil when none).
+func (s *Server) prefs(r *http.Request, name string) *Prefs {
+	if s.store == nil {
+		return nil
+	}
+	rec, err := s.store.User(r.Context(), name)
+	if err != nil || rec.Prefs == "" {
+		return nil
+	}
+	var p Prefs
+	if json.Unmarshal([]byte(rec.Prefs), &p) != nil {
+		return nil
+	}
+	return &p
+}
+
+// rescueShown says whether the banner of the open rescue account is told to a caller.
+func (s *Server) rescueShown(u auth.User) bool {
+	return s.auth != nil && s.auth.RescueOpen() && (u.Super || u.Rescue)
+}
+
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	info := SessionInfo{Mode: s.mode(), Version: buildinfo.Version}
+	if s.auth == nil {
+		info.Authenticated, info.User, info.Role = true, "anonymous", auth.RoleOperator
+	} else if u, err := s.auth.Resolve(r.Context(), r); err == nil {
+		info.Authenticated, info.User, info.Role, info.CSRF = true, u.Name, u.Role, u.CSRF
+		info.Unmasked, info.Super = u.Unmasked, u.Super
+		info.Rescue = s.rescueShown(u)
+		if !u.NoAuth {
+			info.Prefs = s.prefs(r, u.Name)
+		}
+	} else if !errors.Is(err, auth.ErrUnauthenticated) {
+		s.authUnavailable(w, r, err)
+		return
+	}
+	// The setup of the assistant (its models) is not for a caller without
+	// a session: the login page does without it.
+	if info.Authenticated {
+		info.Assistant = s.assistant()
+	}
+	WriteJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	// Not behind guard (no session yet), but under the same rules: a page of
+	// another site must not log a browser in.
+	if why := crossSite(r); why != "" {
+		WriteError(w, http.StatusForbidden, "cross_site", why)
+		return
+	}
+	if s.auth == nil || s.mode() == auth.ModeNone {
+		WriteError(w, http.StatusBadRequest, "no_auth", "authentication is disabled")
+		return
+	}
+	var body struct {
+		Name     string `json:"name"`
+		Password string `json:"password"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	u, err := s.auth.Login(r.Context(), w, r, strings.TrimSpace(body.Name), body.Password)
+	switch {
+	case errors.Is(err, auth.ErrThrottled):
+		WriteError(w, http.StatusTooManyRequests, "throttled", err.Error())
+	case errors.Is(err, auth.ErrUnavailable):
+		WriteError(w, http.StatusServiceUnavailable, "directory_unavailable", "the directory is unavailable")
+	case errors.Is(err, auth.ErrInvalid):
+		WriteError(w, http.StatusUnauthorized, "invalid_credentials", "invalid credentials")
+	case err != nil: // given up while waiting, or the store failed
+		s.authUnavailable(w, r, err)
+	default:
+		WriteJSON(w, http.StatusOK, SessionInfo{Mode: s.mode(), Version: buildinfo.Version, Authenticated: true,
+			User: u.Name, Role: u.Role, Unmasked: u.Unmasked, Super: u.Super, Rescue: s.rescueShown(u), CSRF: u.CSRF, Prefs: s.prefs(r, u.Name), Assistant: s.assistant()})
+	}
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil {
+		s.auth.Logout(r.Context(), w, r)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handlePrefsGet(w http.ResponseWriter, r *http.Request) {
+	p := &Prefs{}
+	if me := s.User(r); !me.NoAuth {
+		if stored := s.prefs(r, me.Name); stored != nil {
+			p = stored
+		}
+	}
+	WriteJSON(w, http.StatusOK, p)
+}
+
+// handlePrefsPut stores the language and theme of the caller's account. In
+// mode none there is no account: the browser keeps them.
+func (s *Server) handlePrefsPut(w http.ResponseWriter, r *http.Request) {
+	var p Prefs
+	if err := DecodeJSON(r, &p); err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	if (p.Lang != "" && p.Lang != "fr" && p.Lang != "en") || (p.Theme != "" && p.Theme != "light" && p.Theme != "dark" && p.Theme != "auto") {
+		s.Fail(w, r, BadRequest("lang must be fr or en, theme light, dark or auto"))
+		return
+	}
+	me := s.User(r)
+	if me.NoAuth {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	b, _ := json.Marshal(p)
+	if err := s.store.SetUserPrefs(r.Context(), me.Name, string(b)); err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handlePassword lets a local user change its password. The current one
+// is checked under the login throttling, and the other sessions of the
+// account end.
+func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	ctx, me := r.Context(), s.User(r)
+	if me.NoAuth || s.auth == nil {
+		WriteError(w, http.StatusBadRequest, "not_local", "authentication is disabled")
+		return
+	}
+	u, err := s.store.User(ctx, me.Name)
+	if err != nil || u.Source != auth.SourceLocal {
+		WriteError(w, http.StatusBadRequest, "not_local", "only local accounts have a password here")
+		return
+	}
+	if err := auth.ValidPassword(body.New); err != nil {
+		s.Fail(w, r, BadRequest(err.Error()))
+		return
+	}
+	switch err := s.auth.CheckPassword(ctx, r, u, body.Old); {
+	case errors.Is(err, auth.ErrThrottled):
+		WriteError(w, http.StatusTooManyRequests, "throttled", err.Error())
+		return
+	case errors.Is(err, auth.ErrInvalid):
+		WriteError(w, http.StatusForbidden, "invalid_credentials", "wrong current password")
+		return
+	case err != nil:
+		s.authUnavailable(w, r, err)
+		return
+	}
+	h, err := auth.HashPasswordContext(ctx, body.New)
+	if err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	if err := s.store.ChangePassword(ctx, me.Name, h, auth.SessionHash(r)); err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	s.Audit(r, "user.password", me.Name, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// auditScope is what the caller may read of the journal. An operator of the
+// clusters without a role of their own for them reads everything but the
+// entries of the clusters where it is less than that; anyone else reads the
+// entries of the clusters it operates, and nothing of what has no cluster
+// (logins, tokens, accounts).
+func auditScope(me auth.User) store.AuditScope {
+	var sc store.AuditScope
+	if me.Role != auth.RoleOperator {
+		sc.Only = []string{}
+	}
+	for id, role := range me.Clusters {
+		switch {
+		case role == auth.RoleOperator && sc.Only != nil:
+			sc.Only = append(sc.Only, id+"/")
+		case role != auth.RoleOperator && sc.Only == nil:
+			sc.Except = append(sc.Except, id+"/")
+		}
+	}
+	return sc
+}
+
+// parseCursorID reads before=, the id of the last entry of the previous page.
+func parseCursorID(v string) (int64, error) {
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0, BadRequest("invalid before=" + v + " (expected an entry id)")
+	}
+	return n, nil
+}
+
+// handleAudit returns the latest actions, newest first: limit (1 to 1000,
+// 100 by default) and before (the id of the last entry of the previous
+// page) paginate. The caller reads the entries of the clusters it operates; with platform=, a super administrator reads
+// moreover the lines of the door of that access.
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	limit, err := IntParam(r, "limit", 100, 1, store.MaxAuditPage)
+	if err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	var before int64
+	if v := r.URL.Query().Get("before"); v != "" {
+		if before, err = parseCursorID(v); err != nil {
+			s.Fail(w, r, err)
+			return
+		}
+	}
+	filters, err := parseAuditFilters(r)
+	if err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	me := s.User(r)
+	sc := auditScope(me)
+	for _, c := range filters.Clusters {
+		// The journal of a cluster is for its operators; whoever does not see
+		// it is told it is not there.
+		switch {
+		case s.hidden(me, c):
+			WriteError(w, http.StatusNotFound, "not_found", "unknown cluster")
+			return
+		case me.RoleOn(c) != auth.RoleOperator:
+			s.deniedBy(r, me, c, "operator")
+			WriteError(w, http.StatusForbidden, "forbidden", "operator role required")
+			return
+		}
+	}
+	if len(filters.Clusters) == 1 {
+		sc.Prefix = filters.Clusters[0] + "/"
+	}
+	// One platform access: a condition added to the scope of the caller, which sees nothing more by it, except the lines of
+	// the door of that access (platform.*, whose target is its name) for a super administrator of a session, operator or not:
+	// the link of the settings leads there. The entries done for a person stay in the scope of the operator.
+	if sc.Platform = r.URL.Query().Get("platform"); sc.Platform != "" && me.Super {
+		sc.Door = true
+	}
+	query := filters.Query
+	query.Scope, query.Clusters, query.Before, query.Limit = sc, filters.Clusters, before, limit
+	// The gestures (the entries of the journal), unless the page asks for the changes alone.
+	var gestures store.AuditPage
+	if !filters.Unknown && filters.Show != ShowChanges {
+		if gestures, err = s.store.AuditsFind(r.Context(), query); err != nil {
+			s.Fail(w, r, err)
+			return
+		}
+	}
+	// The changes that the collection saw, with changes=1: not for one platform access (a change has none), nor for a
+	// nature that is not one, nor for a chosen author (what he did is under his gestures).
+	var changes AuditChangePage
+	if BoolParam(r, "changes", false) && sc.Platform == "" && s.auditChanges != nil &&
+		(filters.Show == ShowAll || filters.Show == ShowChanges) && query.Actor == "" {
+		req := AuditChangeRequest{
+			Clusters: filters.Clusters, Families: filters.Query.Families, Object: query.Object, Text: query.Text,
+			From: query.From, To: query.To, Limit: limit, After: r.URL.Query().Get("cbefore"),
+			Operates: func(id string) bool { return me.RoleOn(id) == auth.RoleOperator },
+		}
+		if filters.Unknown {
+			changes, err = s.unexplainedChanges(r.Context(), req)
+		} else {
+			changes, err = s.auditChanges(r.Context(), req)
+		}
+		if err != nil {
+			s.Fail(w, r, err)
+			return
+		}
+	}
+	merged := MergeAudit(MergeInput{Gestures: gestures, Changes: changes, Before: before, CBefore: r.URL.Query().Get("cbefore"), Limit: limit})
+	entries := merged.Items[:0:0]
+	for _, e := range merged.Items {
+		if !messageEntryHidden(me, e.Actor, e.Action, e.Details) {
+			e.Details = visibleClusters(me, e.Details)
+			entries = append(entries, e)
+		}
+	}
+	WriteJSON(w, http.StatusOK, entries)
+}
+
+// messageEntryHidden says whether an entry of the composed messages (alert.message, alert.message_export) is kept from the caller: one that names clusters, in
+// `clusters` or in `cluster`, is read by the accounts that operate every one of them; a super administrator reads them all. Such an
+// entry has no target, so the scope of the caller does not hold it back, and it carries the addresses and the texts of a message.
+func messageEntryHidden(me auth.User, actor, action string, details json.RawMessage) bool {
+	if me.Super || (action != "alert.message" && action != "alert.message_export") {
+		return false
+	}
+	var d struct {
+		Clusters []string `json:"clusters"`
+		Cluster  string   `json:"cluster"`
+	}
+	if json.Unmarshal(details, &d) != nil {
+		return actor != me.Name
+	}
+	if d.Cluster != "" {
+		d.Clusters = append(d.Clusters, d.Cluster)
+	}
+	if len(d.Clusters) == 0 { // a free mail: its author and the super administrators
+		return actor != me.Name
+	}
+	for _, c := range d.Clusters {
+		if me.RoleOn(c) != auth.RoleOperator {
+			return true
+		}
+	}
+	return false
+}
+
+// visibleClusters takes out of the details of an entry the clusters that the
+// caller has no role on: the entries of the accounts (user.add, user.role) list
+// the roles on clusters and have no cluster of their own, so they are read by
+// the global operators, whom some clusters may be hidden from. The details are
+// stored whole.
+func visibleClusters(me auth.User, details json.RawMessage) json.RawMessage {
+	if !bytes.Contains(details, []byte(`"clusters"`)) {
+		return details
+	}
+	var d map[string]json.RawMessage
+	var clusters map[string]json.RawMessage
+	if json.Unmarshal(details, &d) != nil || json.Unmarshal(d["clusters"], &clusters) != nil {
+		return details
+	}
+	for id := range clusters {
+		if me.RoleOn(id) == auth.RoleNone {
+			delete(clusters, id)
+		}
+	}
+	d["clusters"], _ = json.Marshal(clusters)
+	out, err := json.Marshal(d)
+	if err != nil {
+		return nil
+	}
+	return out
+}

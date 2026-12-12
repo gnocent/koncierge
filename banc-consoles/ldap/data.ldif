@@ -1,0 +1,49 @@
+dn: dc=banc,dc=local
+objectClass: dcObject
+objectClass: organization
+dc: banc
+o: Banc Koncierge
+
+dn: ou=services,dc=banc,dc=local
+objectClass: organizationalUnit
+ou: services
+
+dn: ou=people,dc=banc,dc=local
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=banc,dc=local
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=koncierge,ou=services,dc=banc,dc=local
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: koncierge
+userPassword: @koncierge-banc@
+
+dn: uid=alice,ou=people,dc=banc,dc=local
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice
+sn: Operator
+mail: alice@banc.local
+userPassword: @alice-banc@
+
+dn: uid=bob,ou=people,dc=banc,dc=local
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob
+sn: Reader
+mail: bob@banc.local
+userPassword: @bob-banc@
+
+dn: cn=koncierge-operators,ou=groups,dc=banc,dc=local
+objectClass: groupOfNames
+cn: koncierge-operators
+member: uid=alice,ou=people,dc=banc,dc=local
+
+dn: cn=koncierge-readers,ou=groups,dc=banc,dc=local
+objectClass: groupOfNames
+cn: koncierge-readers
+member: uid=bob,ou=people,dc=banc,dc=local

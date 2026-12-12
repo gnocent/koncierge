@@ -1,0 +1,1255 @@
+paths:
+  /api/v1/clusters/{id}/topics/{name}/tail:
+    get:
+      summary: What is written on a topic, as it is written
+      description: Server-sent events, for 10 minutes at most. Each message is an event; a `stats` event says each second what was read (`read`), how many of those pass the filters (`passed`) and what was left out (`skipped`), 20 messages a second being shown at most; an `end` event closes the stream. Same rights as reading messages, one entry in the audit trail when it opens. A message is a `MessagePage` item without the headers, with `masked` and the masked text for a caller who is not exempted; the filters look at that text. Each message carries its RAW view (`raw`) unless a rule of the masking aims at the topic for the caller (the `stats` events then carry `raw_masked`).
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - name: partition
+          in: query
+          description: "One partition to follow: only it is fetched where the source can, so that the follow of one partition of a busy topic does not read the others. None: every partition. A number that is not a partition of the topic is a 404, anything else a 400. The entry of the audit trail names the partition."
+          schema: {type: integer, format: int32, minimum: 0}
+        - name: key
+          in: query
+          description: Part of the key, ignoring case; on the decoded text where the key is decoded (see `ShownValue`).
+          schema: {type: string}
+        - name: value
+          in: query
+          description: Part of the value, ignoring case; on the decoded text where the value is decoded (see `ShownValue`).
+          schema: {type: string}
+        - name: header
+          in: query
+          description: "A header, `name` or `name=text` (cut at the first `=`): a message passes when it has a header of that name, case ignored, one of them if it comes twice, and when its value holds the text, ignoring case. A header hidden by the masking is judged on its masked text for a caller who is not exempted. An empty name is a 400."
+          schema: {type: string}
+        - name: field
+          in: query
+          description: "A field of the value read as JSON (the text decoded by the registry, or the bytes that begin with `{` or `[`), `path` or `path=text` (cut at the first `=`). The path is names separated by dots from the root of the value, as the masking rules write them (`customer.country`), names compared ignoring the case; an array on the way is crossed, and one element that fits is enough. With a text, a message passes when the field is a scalar (string, number, boolean, `null`, as JSON writes it) that holds the text, ignoring case; with none, when the field is there (`null` included). It is judged on what the caller reads: the masked JSON for a caller who is not exempted, so the clear text of a masked field finds nothing. A value that is not JSON, or that the masking hid whole, does not pass. An empty path is a 400."
+          schema: {type: string}
+        - name: decoded
+          in: query
+          description: "A text that a value of a field of the decoded value must hold, ignoring case: the values of the fields only, never their names (`customer` finds no `customer.id`), the arrays and the objects crossed, the scalars as JSON writes them (a number, `true`, `null`). It is `field` without a path, and a message passes when one value anywhere in it holds the text; `value` looks at the text as shown, names and punctuation included. It is judged on what the caller reads, as the other filters are: the masked JSON for a caller who is not exempted, so the clear text of a masked field finds nothing. A value that is not JSON, or that the masking hid whole, does not pass, and is counted in `not_json`. The bytes are never searched. Empty: no filter."
+          schema: {type: string}
+        - name: key_as
+          in: query
+          description: "The format that the key is read in: `auto` (the default: text when it is text, hexadecimal otherwise), `text`, `long` (8 bytes, a signed number), `uuid` (16 bytes) or `hex`. The filters on the key (`key`, the blocks of `where`) look at the key as read in that format. A key that does not fit it is shown as it is, with `as_failed`. Ignored for a caller whose masking aims at the key. Asking for another format is another reading."
+          schema: {type: string, enum: [auto, text, long, uuid, hex]}
+        - name: value_as
+          in: query
+          description: "Forces the decoding of the value: `json`, `text`, `base64`, `hex` or `kafka` (the records of `__consumer_offsets` and `__transaction_state` in their own format, key and value; a 400 on any other topic; what a client wrote, such as the metadata of a commit or the subscription of a member, is never given, only its size). The 5 bytes of the header of the registry are ignored by `json` and `text`; `base64` and `hex` give all the bytes. The filters on the value (`value`, `field`, `decoded`, the blocks of `where`) look at the value so read; a value that is not JSON, read as `json`, is shown as it is with `as_failed`. A 403 `value_as_masked` when a rule of the masking aims at the value of the topic for the caller (for `kafka`, at the key or the value): bytes read without the registry would give back what it hides. Asking for another decoding is another reading."
+          schema: {type: string, enum: [json, text, base64, hex, kafka]}
+        - name: schema_context
+          in: query
+          description: "The context of the Schema Registry whose identifiers the reading follows, like `.paris`: the same identifier is another schema in each context. Absent or `.`: the default context. A 400 for what is not the name of a context. It filters nothing; asking for another context is another reading of the same messages."
+          schema: {type: string}
+        - name: where
+          in: query
+          description: "Typed blocks, a JSON object `{\"and\":[block…],\"or\":[block…]}` (no expression, no nesting): a message passes when every block of `and` holds and, when `or` is not empty, one of its blocks too. A block is `{on, name?, op, value?}`: on `key`: `eq`, `ne`, `contains`, `null`; on `value`: `contains` (the text as shown), `fields_contain` (a value of a field holds the text, as `decoded`); on `field` (`name` is the path with dots): `eq`, `ne`, `gt` (a number), `contains`, `absent`, `present`; on `header` (`name` is the header): `eq`, `ne`, `contains`, `absent`, `present`; on `message`: `size_ge` (key, value and headers, in bytes), `schema_id` (an identifier, or `none`), `undecodable`, `tombstone`. Texts are compared ignoring the case. `ne` is also true where the field or the header is absent; a value that is not JSON passes no block on a field and is counted in `not_json`. Judged, like the other filters, on what the caller reads (the masked text), after the reading: the budget of the reading stays the only guard. A side that the registry cannot decode for now is not judged: the message is kept. It goes with the other filters (all must hold). Bounds, each one a 400 that names the block: 8 blocks in `and`, 4 in `or`, 256 characters a value, 128 a name, 4 KiB in all; an unknown member, an operator that does not go with `on`, a missing name or value are refused."
+          schema: {type: string}
+      responses:
+        "200":
+          description: The stream.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: >-
+            `masking_unavailable`: the masking rules are not in force, so nothing that shows or writes messages
+            runs, for anybody. It is the repair mode, or `-settings-from-yaml` over a database, when the database
+            owns the section `masking` and the start did not load it (`masking_closed` of `GET /settings`). Also
+            `cluster_failed` and `not_started` where the route reads the cluster.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/clusters/{id}/topics/{name}/masking:
+    get:
+      summary: What hides the contents of a topic from the caller
+      description: "The rules that aim at the topic, one per field, in the order of the configuration (the method `none`, which only follows a field, is listed), and whether the caller is exempted from them, and why. Same rights as reading the messages: 403 `forbidden` for a caller who may not, and 403 `messages_disabled` (for every role) when reading is off on the cluster."
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      responses:
+        "200":
+          description: The rules and the exemption.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules, unmasked, exempt_by]
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      type: object
+                      required: [field, method, category, rule, pattern]
+                      properties:
+                        field: {type: string, description: "`key`, `value`, `value.<path>` or `headers.<name>`."}
+                        method: {type: string}
+                        category: {type: string}
+                        rule: {type: string, description: The name of the rule.}
+                        pattern: {type: string, description: The topic pattern of that rule that matched the topic.}
+                  unmasked:
+                    type: boolean
+                    description: The caller reads the masked fields in the clear (the rules are listed all the same).
+                  exempt_by:
+                    type: string
+                    nullable: true
+                    enum: [user, group]
+                    description: "`user` when the account is named in `masking.exempt.users`, `group` when a group of the directory exempts it; null when it is not exempted."
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/log:
+    get:
+      summary: Extent of each partition and position of the groups
+      description: What the strip of the log draws, live or at a date. It shows no content; `readable` says whether this caller may open the messages.
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopicLog"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages:
+    get:
+      summary: Read a page of one partition, or of every partition
+      description: |
+        Without `partition`, every partition is read, between two dates (see below). With one: from `offset` or from the date `from`, to the date `until` if there is one, filtered on a part of the key and of the value, on a header and on a field of the value read as JSON. Operators only unless the cluster opens the contents to the readers; every reading goes to the audit trail, with `masked` (whether the masking applied to the caller), the `header` and `field` filters when there are some (with `field`, also `not_json`) and `until` with the offset it resolved to (`until_offset`). The fields of the masking rules are hidden for a caller who is not exempted (`masked` on each message). It stops at the end of the page, of the log, of its 8 MiB, or of its budget of 200,000 messages or 5 s, says which in `stopped`, and `next` is where to go on.
+
+        Without `partition` (the screen's "all partitions"), the partitions of the topic are read, at most 8 at a time, from the date `from` (required, unless `cursor` is given) to the date `until` if there is one, with the same filters, and the messages come merged by date, then partition, then offset, each with its `partition`; the order between partitions is that of the dates, which Kafka does not guarantee. `limit` and the 8 MiB bound the page, and the budgets of 200,000 messages judged and 5 s are those of the whole reading, shared by all the partitions (a topic of a thousand partitions of which one is active reads that one up to the budget); the offsets of the window are listed once for all the partitions, partitions with nothing in the window are not opened, and what the reading holds is bounded (at most about five times `limit` messages and 16 MiB, and one message for each partition, whatever their number). A partition that has not had the time to give all it has holds the merge back where it could no longer tell the next message: the page gives what is sure, the messages dated before what that partition reached, and `stopped` says which budget (`scan`, `time`, `bytes`). `offset`, `until_offset`, `around`, `before` and `after` are a 400 without a partition, as is the absence of both `from` and `cursor`, and `cursor` with a partition. The answer is an `AllMessagesPage`: `partitions_read`, `partitions_failed` (a partition that cannot be read, without leader or in error, is listed with its error and does not fail the reading; when no partition can be read, it is a 502 `cluster_unreachable`) and `cursor`, to give back as `cursor` with the same filters, `until` and `limit` to go on from where the page stopped, with no message given twice or missed (the `from` of the cursor then stands, and `from` is not needed); it is absent once the reading is over (`stopped` is `end` or `until`) and no partition failed, and goes on while a partition fails, to read it again. Masking, rights, `raw` view and audit are those of one partition: the audit entry `messages.read` has the target `cluster/topic/all`, with `partitions_read`, `partitions_failed`, the `from` in milliseconds and the offsets read: `offsets`, the first and the last offset given of each partition that gave messages (50 partitions at most, in the order of the partitions) and `offsets_partitions`, how many there are. The `cursor` is signed with a key that this server draws at its start and tied to the cluster, the topic and the window (`from`, `until`) of the first page: one that is forged, was given for another topic or window, or before a restart of the server, is a 400 `cursor_invalid`, and the reading begins again with `from`.
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - name: partition
+          in: query
+          description: The partition to read. Absent, every partition is read (see above).
+          schema: {type: integer, format: int32}
+        - name: cursor
+          in: query
+          description: "Without `partition` only (a 400 with one): the `cursor` of the page before, to go on from where it stopped. It replaces `from`; `from` and `until`, when given with it, are those of the first page (another window is a 400 `cursor_invalid`, as is a cursor that this server did not give, for this cluster and this topic, since it last started)."
+          schema: {type: string}
+        - name: offset
+          in: query
+          description: Needs a partition (a 400 without one).
+          schema: {type: integer, format: int64}
+        - name: from
+          in: query
+          description: "Date, epoch milliseconds or RFC 3339, or a duration back from now, written `-PnDTnHnMnS` (`-PT15M`, `-P1DT2H`; days at the largest unit, a year at the most, resolved when the request is served): wins over offset. Required without a partition, unless there is a `cursor`. A duration with a `cursor`, or in another form, is a 400."
+          schema: {type: string}
+        - name: until
+          in: query
+          description: "End of the window, written as `from` (epoch milliseconds, RFC 3339 or a duration back from now) and excluded: the reading stops before the first message dated at it or after, `stopped` is `until` and `next` that message's offset. It can go with `offset` as with `from`; a start already at the bound or past it gives an empty page with `stopped: until`. A bound past the last message of the log changes nothing: the reading stops at `end`; a message that arrives during the reading and is dated before the bound is in the window, and the first one dated at the bound or after ends it. A date `until` at or before a date `from` is a 400."
+          schema: {type: string}
+        - name: until_offset
+          in: query
+          description: "End of the window in offsets, excluded, as `until` is in dates: the reading stops before that offset, `stopped` is `until` and `next` is that offset. It goes with `offset` or `from` as a start; a start already at the bound or past it gives an empty page with `stopped: until`; a bound past the end of the log changes nothing (`stopped: end`). With `until` or `around` it is a 400, as is a negative or non-numeric offset."
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: around
+          in: query
+          description: "Reads around an offset, as the screen does from the position of a group: `before` messages before `around`, `around` itself and `after` messages after it. The reading starts at `around - before` (the start of the log if that is lower, which then bounds the first message) and ends after the offset `around + after`, included: `stopped` is `until` and `next` the offset after the window. It is a start and an end of its own, so `offset`, `from` and `until` with it are a 400, as is a negative or non-numeric `around`. The filters, the `limit` and the 8 MiB apply to the offsets of the window only; a window larger than the page is a page (`stopped: limit`, go on from `next`). Offsets are those of the log: compaction can leave fewer messages."
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: before
+          in: query
+          description: "With `around` only (a 400 otherwise): the messages before the offset, 0 to 1,000, 10 by default."
+          schema: {type: integer, default: 10, minimum: 0, maximum: 1000}
+        - name: after
+          in: query
+          description: "With `around` only (a 400 otherwise): the messages after the offset, 0 to 1,000, 40 by default."
+          schema: {type: integer, default: 40, minimum: 0, maximum: 1000}
+        - name: bare
+          in: query
+          description: "With a partition: `true` reads without the contents. Each message carries its offset, its date, its key and the size of its value (`value.size`, with its `format`), and no text of the value, no other view of it (`raw`, `cells`), no header and no `masked` list. It is a reading all the same: the audit entry `messages.read` is written, with `bare: true`. It goes with `where`, `last`, `id` and the other filters (they judge the message, then the value is taken away; the masking applies as ever). Without `partition` it is a 400: the reading of every partition is not this one. The screen of the jump over a message reads this way around the blocking one."
+          schema: {type: boolean, default: false}
+        - name: last
+          in: query
+          description: "The last N offsets of the partition, 1 to 1,000: the reading starts N offsets before the end of the log, listed when the request is served (or at the start of the log when it holds fewer), and ends at that end, so that what is written meanwhile is not read. It is a start and an end of its own: `offset`, `from`, `until`, `until_offset`, `around`, `before` and `after` with it are a 400. Without `partition`, it is the last N offsets of the topic: the offsets of the whole topic are listed once, N is shared among the partitions by what each holds (at least one for each that holds something, never more than it holds), each partition is read from its share before its end to that end, and the messages are merged by date; there is no `cursor` (the window is bounded: a reading that its budget stopped says `stopped`, and `last.unread` the partitions it left). When more partitions hold something than N, each gives its last offset and the N most recent messages are kept (`last.one_per_partition`). More than 1,000 partitions is a 400 `too_many_partitions`: choose a partition. `from`, `until` and `cursor` with it are a 400. The page is N messages (`limit` does not apply); the filters apply on the N offsets, so that a filter leaves fewer. Compaction and the markers of transactions leave offsets that are no message: `last` of the page says how many offsets the window held (`offsets`) against the messages given."
+          schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: id
+          in: query
+          description: "A name that the caller gives to its reading (1 to 64 letters, digits, `-` or `_`), so that it can be watched (`GET …/messages/progress`) and stopped (`DELETE …/messages/running/{run}`) while it runs. Taken by a reading of the same person that goes on: a 409 `reading_exists`; not valid: a 400. The reading is forgotten when its request ends. A reading that its author stopped answers as usual, with what it found and `stopped: stopped`; for every partition a `cursor` is given to go on from where it stopped."
+          schema: {type: string}
+        - name: limit
+          in: query
+          description: "The messages a page holds at most: the screen offers 100, 500 and 1,000, any number from 1 to 1,000 is taken. Above 1,000 is a 400. Whatever the limit, a page weighs 8 MiB at most as Kafka gave it (keys, values and headers of the messages kept, before any decoding): the message that would cross is not read and `stopped` is `bytes`; a first message above 8 MiB is given alone."
+          schema: {type: integer, default: 100, minimum: 1, maximum: 1000}
+        - name: key
+          in: query
+          description: Part of the key, ignoring case; on the decoded text where the key is decoded (see `ShownValue`), on its bytes otherwise; a key that the registry cannot decode for now is kept, undecoded, with the reason. A caller who is not exempted from the masking filters on the masked key.
+          schema: {type: string}
+        - name: value
+          in: query
+          description: Part of the value, ignoring case; on the decoded text where the value is decoded (see `ShownValue`), on its bytes otherwise; a value that the registry cannot decode for now is kept, undecoded, with the reason. A caller who is not exempted from the masking filters on the masked value, so the clear text of a masked field finds nothing.
+          schema: {type: string}
+        - name: header
+          in: query
+          description: "A header, `name` or `name=text` (cut at the first `=`): a message passes when it has a header of that name, case ignored, one of them if it comes twice, and when its value holds the text, ignoring case. A header hidden by the masking is judged on its masked text for a caller who is not exempted. An empty name is a 400."
+          schema: {type: string}
+        - name: field
+          in: query
+          description: "A field of the value read as JSON (the text decoded by the registry, or the bytes that begin with `{` or `[`), `path` or `path=text` (cut at the first `=`). The path is names separated by dots from the root of the value, as the masking rules write them (`customer.country`), names compared ignoring the case; an array on the way is crossed, and one element that fits is enough. With a text, a message passes when the field is a scalar (string, number, boolean, `null`, as JSON writes it) that holds the text, ignoring case; with none, when the field is there (`null` included). It is judged on what the caller reads: the masked JSON for a caller who is not exempted, so the clear text of a masked field finds nothing. A value that is not JSON, or that the masking hid whole, does not pass. An empty path is a 400."
+          schema: {type: string}
+        - name: decoded
+          in: query
+          description: "A text that a value of a field of the decoded value must hold, ignoring case: the values of the fields only, never their names (`customer` finds no `customer.id`), the arrays and the objects crossed, the scalars as JSON writes them (a number, `true`, `null`). It is `field` without a path, and a message passes when one value anywhere in it holds the text; `value` looks at the text as shown, names and punctuation included. It is judged on what the caller reads, as the other filters are: the masked JSON for a caller who is not exempted, so the clear text of a masked field finds nothing. A value that is not JSON, or that the masking hid whole, does not pass, and is counted in `not_json`. The bytes are never searched. Empty: no filter."
+          schema: {type: string}
+        - name: key_as
+          in: query
+          description: "The format that the key is read in: `auto` (the default: text when it is text, hexadecimal otherwise), `text`, `long` (8 bytes, a signed number), `uuid` (16 bytes) or `hex`. The filters on the key (`key`, the blocks of `where`) look at the key as read in that format. A key that does not fit it is shown as it is, with `as_failed`. Ignored for a caller whose masking aims at the key. Asking for another format is another reading."
+          schema: {type: string, enum: [auto, text, long, uuid, hex]}
+        - name: value_as
+          in: query
+          description: "Forces the decoding of the value: `json`, `text`, `base64`, `hex` or `kafka` (the records of `__consumer_offsets` and `__transaction_state` in their own format, key and value; a 400 on any other topic; what a client wrote, such as the metadata of a commit or the subscription of a member, is never given, only its size). The 5 bytes of the header of the registry are ignored by `json` and `text`; `base64` and `hex` give all the bytes. The filters on the value (`value`, `field`, `decoded`, the blocks of `where`) look at the value so read; a value that is not JSON, read as `json`, is shown as it is with `as_failed`. A 403 `value_as_masked` when a rule of the masking aims at the value of the topic for the caller (for `kafka`, at the key or the value): bytes read without the registry would give back what it hides. Asking for another decoding is another reading."
+          schema: {type: string, enum: [json, text, base64, hex, kafka]}
+        - name: schema_context
+          in: query
+          description: "The context of the Schema Registry whose identifiers the reading follows, like `.paris`: the same identifier is another schema in each context. Absent or `.`: the default context. A 400 for what is not the name of a context. It filters nothing; asking for another context is another reading of the same messages."
+          schema: {type: string}
+        - name: where
+          in: query
+          description: "Typed blocks, a JSON object `{\"and\":[block…],\"or\":[block…]}` (no expression, no nesting): a message passes when every block of `and` holds and, when `or` is not empty, one of its blocks too. A block is `{on, name?, op, value?}`: on `key`: `eq`, `ne`, `contains`, `null`; on `value`: `contains` (the text as shown), `fields_contain` (a value of a field holds the text, as `decoded`); on `field` (`name` is the path with dots): `eq`, `ne`, `gt` (a number), `contains`, `absent`, `present`; on `header` (`name` is the header): `eq`, `ne`, `contains`, `absent`, `present`; on `message`: `size_ge` (key, value and headers, in bytes), `schema_id` (an identifier, or `none`), `undecodable`, `tombstone`. Texts are compared ignoring the case. `ne` is also true where the field or the header is absent; a value that is not JSON passes no block on a field and is counted in `not_json`. Judged, like the other filters, on what the caller reads (the masked text), after the reading: the budget of the reading stays the only guard. A side that the registry cannot decode for now is not judged: the message is kept. It goes with the other filters (all must hold). Bounds, each one a 400 that names the block: 8 blocks in `and`, 4 in `or`, 256 characters a value, 128 a name, 4 KiB in all; an unknown member, an operator that does not go with `on`, a missing name or value are refused."
+          schema: {type: string}
+      responses:
+        "200":
+          description: The page, a `MessagePage` for one partition, an `AllMessagesPage` without `partition`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MessagePage"
+                  - $ref: "#/components/schemas/AllMessagesPage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: >-
+            `masking_unavailable`: the masking rules are not in force, so nothing that shows or writes messages
+            runs, for anybody. It is the repair mode, or `-settings-from-yaml` over a database, when the database
+            owns the section `masking` and the start did not load it (`masking_closed` of `GET /settings`). Also
+            `cluster_failed` and `not_started` where the route reads the cluster.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/clusters/{id}/topics/{name}/batches:
+    get:
+      summary: The last count of the batches of a topic, kept in memory
+      description: "What the last `POST` of this route found, with its date (`at`). It asks nothing of the cluster. The result is kept in memory only, one per topic, 200 topics at most (the oldest is dropped), and is lost at the restart; none kept is a 200 with `examined: false` (not examined yet), not a 404. Numbers only: no message is decoded and no byte of one is kept. Open to the reader (the right to read the messages is for the `POST` only); it is not closed by the repair mode, as it shows no content."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopicBatches"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Count the batches of a topic from their headers
+      description: "Reads, with one Fetch of 1 MiB (or of one batch, when it is bigger: `max.message.bytes`) on each of the 8 partitions most written over the day at most, the 61-byte headers of the batches before the end of each, and counts them: batches, records, bytes, codecs, control batches. The position is the end minus 1 MiB over the mean size of a message (for a compacted topic, over the bytes per position of the partition), never under its start. A batch cut at the end counts as soon as its header is there. One reading per topic at a time: a second request meanwhile takes the result of the first. The entry `messages.batches` is written to the journal before the reading. No record is decoded, no byte of a message is kept in the result, the journal or the database; nothing is erased. Needs the right to read the messages, and is closed (503 `masking_unavailable`) while the masking rules are not in force, as the other readings are. A partition refused by Kafka is `denied`, one that did not answer is `failed`; a source that cannot count is a 501 `batches_unsupported`."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      responses:
+        "200":
+          description: The count, also kept for `GET`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopicBatches"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "501":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/analysis:
+    get:
+      summary: The structure of the last reading of the caller
+      description: "What the last reading of the account kept of the forms of its messages, from the memory: nothing is asked of the cluster. Without names of fields and without sizes for a caller under a rule of the topic. Same rights as the reading of the messages; closed (503 `masking_unavailable`) while the masking rules are not in force."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: plain, in: query, description: "`1`: the view without names of fields (but those a schema declares) and without sizes, which the assistant tools ask for; it only gives less.", schema: {type: string, enum: ["1"]}}
+      responses:
+        "200":
+          description: "The summary, or `examined: false`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageAnalysis"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/keys:
+    post:
+      summary: Count the keys of a window of time
+      description: "Counts the keys of the messages of a window (`window`: 1m, 10m by default, 1h, 24h), the same window on every partition, within 50,000 messages, 64 MiB, 5 s and 1,000 partitions. One analysis at a time on a cluster (409). The entry `messages.keys` is written to the audit trail before anything is read. No value is decoded. Stopped by its author through the stop of the readings in flight (`messages/running/{run}`), given up when the masking changes while it reads. Same rights as the reading of the messages; closed (503 `masking_unavailable`) while the masking rules are not in force."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: window, in: query, schema: {type: string, enum: [1m, 10m, 1h, 24h], default: 10m}}
+        - {name: partition, in: query, description: "Count this partition only (400 when the topic has none of that number); every partition when absent.", schema: {type: integer, minimum: 0}}
+        - {name: id, in: query, description: "The identifier the author gives to the analysis, to stop it (`messages/running/{run}`).", schema: {type: string}}
+      responses:
+        "200":
+          description: The sample.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageKeys"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/readings:
+    get:
+      summary: The saved readings of a topic
+      description: "The readings that the caller may open: its own, and the shared ones. Asks nothing of the cluster. Same rights as the reading of the messages; closed (503 `masking_unavailable`) while the masking rules are not in force."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      responses:
+        "200":
+          description: The readings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SavedReading"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Save a reading
+      description: "Keeps the address of a reading (never a message), 50 per account and topic. The entry `messages.saved.add` goes to the audit trail, with no filter text. Same rights as the reading of the messages; closed (503 `masking_unavailable`) while the masking rules are not in force."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedReadingBody"
+      responses:
+        "201":
+          description: The reading kept.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedReading"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/readings/{reading}:
+    put:
+      summary: Change a saved reading
+      description: "Its name and scope, and its address when `spec` is given. The author, or an operator for a shared one. The entry `messages.saved.update` goes to the audit trail, with no filter text. Same rights as the reading of the messages; closed (503 `masking_unavailable`) while the masking rules are not in force."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: reading, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedReadingBody"
+      responses:
+        "200":
+          description: The reading.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedReading"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Delete a saved reading
+      description: "The author, or an operator for a shared one. The entry `messages.saved.delete` goes to the audit trail. Same rights as the reading of the messages; closed (503 `masking_unavailable`) while the masking rules are not in force."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: reading, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/estimate:
+    get:
+      summary: What a reading of messages would cost, before it is asked
+      description: "The cost of a reading, told from the collection alone: no call to the cluster, no message read. The request carries the reading it prepares: `mode` (`last`, `date`, `around`, `from_offset`, `tail`), `partition` (a number; none or `all` for every partition), the bounds of the mode (`last`; `from` and `until`; `around`, `before`, `after`; `offset`), `limit` and the filters (`where` and the others, validated as for `messages`: a bad one is a 400). The answer says the offsets the reading goes through (all of its window when there is a filter: Kafka does not filter on the broker side), their size on disk, the rate and the time it is given. What is not known is left out and said in `notes`: the rate of a partition is the topic's over its partitions (`approx_rate`), the mean size comes from the size on disk and Kafka gives whole batches (`mean_from_disk`), a compacted topic has no mean size (`mean_unknown`) and may hold fewer messages than offsets (`holes`), a topic whose rate is not measured yet gives no estimate for a reading by dates (`rate_unknown`). `duration_ms` is the bound of the reading (5 s; 10 minutes for a tail), not a measure of latency. Same rights as `messages`."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: mode, in: query, required: true, schema: {type: string, enum: [last, date, around, from_offset, tail]}}
+        - {name: partition, in: query, description: "A partition, or `all` (the default). `around` and `from_offset` need one.", schema: {type: string}}
+        - {name: last, in: query, description: "With `mode=last`: N, 1 to 1,000, 100 by default.", schema: {type: integer, minimum: 1, maximum: 1000}}
+        - {name: from, in: query, description: "With `mode=date`: the start, epoch milliseconds, RFC 3339 or a duration back from now (`-PT15M`).", schema: {type: string}}
+        - {name: until, in: query, description: "With `mode=date`: the end; none is now.", schema: {type: string}}
+        - {name: around, in: query, schema: {type: integer, format: int64, minimum: 0}}
+        - {name: before, in: query, schema: {type: integer, default: 10, minimum: 0, maximum: 1000}}
+        - {name: after, in: query, schema: {type: integer, default: 40, minimum: 0, maximum: 1000}}
+        - {name: offset, in: query, description: "With `mode=from_offset`.", schema: {type: integer, format: int64, minimum: 0}}
+        - {name: limit, in: query, schema: {type: integer, default: 100, minimum: 1, maximum: 1000}}
+        - {name: where, in: query, description: "As for `messages`; so are `key`, `key_as`, `value`, `value_as`, `header`, `field` and `decoded`.", schema: {type: string}}
+      responses:
+        "200":
+          description: The estimate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadEstimate"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/progress:
+    get:
+      summary: How far a reading of the caller is, by partition
+      description: "The counters of a reading in progress that the caller named with `id`: the messages judged, kept, and their size (decompressed), and for each partition the offsets of its window when they are known (`todo`) and whether it is `done`. Counts and sizes only: never a message, a key or a value. A reading that is over, that never was, or that is another person's is a 404. Same rights as `messages`."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: id, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The counters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadProgress"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/running/{run}:
+    delete:
+      summary: Stop a reading of the caller
+      description: "Ends a reading in progress that the caller named with `id`. It answers at once; the request `GET …/messages` that runs the reading gives back its page with what was found and `stopped: stopped`. It reads nothing and writes nothing on the cluster. A reading that is over, that never was, or that is another person's is a 404."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: run, in: path, required: true, description: "The `id` of the reading.", schema: {type: string}}
+      responses:
+        "204":
+          description: The reading is stopped.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/export/selection:
+    post:
+      tags: [Messages]
+      summary: Writes to the audit trail the export that the screen makes of a selection of messages
+      description: "The screen makes the file of an export of a selection of its lines (or of the whole page it holds) itself, from the text the server gave it, already masked. Before it writes the file it asks this route, which writes one entry `messages.export` to the audit trail, as the export of the server does, with `selection: true`, `format`, `read` (how many messages), `masked`, and `offsets` (the first and the last offset of each partition, 50 partitions at most) with `offsets_partitions`. The body holds places, never content: no message is read from the cluster. Same rights as reading messages; a 503 `masking_unavailable` while the masking rules are not in force. Refused, nothing is exported and nothing is written to the audit trail."
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format, messages]
+              additionalProperties: false
+              properties:
+                format: {type: string, enum: [csv, json]}
+                messages:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  items:
+                    type: object
+                    required: [partition, offset]
+                    additionalProperties: false
+                    properties:
+                      partition: {type: integer, format: int32, minimum: 0}
+                      offset: {type: integer, format: int64, minimum: 0}
+      responses:
+        "204":
+          description: The entry is written; the file can be made.
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/raw:
+    get:
+      tags: [Messages]
+      summary: The bytes of the key, of the value or of a header of one message
+      description: "The bytes of the key, of the value or of a header of the message at an `offset` of a partition, whole and as Kafka gave them (before any decoding or masking; the RAW view of a page is cut at 64 KiB), as a file to save (`application/octet-stream`, `Content-Disposition: attachment`). The message is the one at the offset: a log that holds none there (compaction, an aborted transaction), or none after it, is a 404, and never the next message; so is a part that the message does not have (a null key or value, a header it lacks). Same rights as reading messages. It gives the bytes before any masking, so it is a 403 `raw_masked` for a caller whose masking aims at the topic (as the `raw` view is left out). Closed while the masking rules are not in force (503). One entry `messages.raw` goes to the audit trail, with the `offset`, the `part`, the `name` of the header and the `size`, never the bytes."
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: partition, in: query, required: true, schema: {type: integer, format: int32, minimum: 0}}
+        - {name: offset, in: query, required: true, schema: {type: integer, format: int64, minimum: 0}}
+        - {name: part, in: query, required: true, schema: {type: string, enum: [key, value, header]}}
+        - {name: name, in: query, description: "The name of the header; required with `part=header`. The first header of that name when it is given twice.", schema: {type: string}}
+      responses:
+        "200":
+          description: The bytes.
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/messages/export:
+    get:
+      summary: Read a window of one partition in one request, for a file
+      description: "The pages of `messages` chained by the server, from `offset` or `from` until the end of the log, the date `until`, 10,000 messages kept, 50 MiB of answer or 2 minutes, and given as one `MessagePage` (`stopped` is `end`, `until`, `cap` for the 10,000 messages or the 50 MiB, or `time` for the 2 minutes; `next` is where to go on). Same rights, same parameters and filters (but no `limit`), same masking as `messages`. The messages carry no `raw` view. The answer is whole or it is an error: a cluster that goes silent or is lost on the way is a 502, never a partial export given as complete. One entry `messages.export` goes to the audit trail, at the end and whatever ended the export (an error or a client that left too): the window, the filters, `read` (the messages given), `scanned`, `next`, `masked` and `stopped` (`end`, `until`, `cap`, `time`, `error` with the `error`, or `client_left`); the readings it chains write no `messages.read` entry."
+      tags: [messages]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - {name: partition, in: query, required: true, schema: {type: integer, format: int32}}
+        - {name: offset, in: query, schema: {type: integer, format: int64}}
+        - {name: from, in: query, description: "Date, epoch milliseconds or RFC 3339; wins over offset.", schema: {type: string}}
+        - {name: until, in: query, description: "End of the window, excluded; as for `messages`.", schema: {type: string}}
+        - {name: until_offset, in: query, description: "End of the window in offsets, excluded; as for `messages`.", schema: {type: integer, format: int64, minimum: 0}}
+        - {name: around, in: query, description: "A window around an offset, as for `messages`, with `before` and `after`; it is the window of the export (`stopped: until`).", schema: {type: integer, format: int64, minimum: 0}}
+        - {name: before, in: query, description: "With `around`, as for `messages`.", schema: {type: integer, default: 10, minimum: 0, maximum: 1000}}
+        - {name: after, in: query, description: "With `around`, as for `messages`.", schema: {type: integer, default: 40, minimum: 0, maximum: 1000}}
+        - {name: last, in: query, description: "The last N offsets of the partition, as for `messages`; it is the window of the export.", schema: {type: integer, minimum: 1, maximum: 1000}}
+        - {name: key, in: query, description: "As for `messages`.", schema: {type: string}}
+        - {name: value, in: query, description: "As for `messages`.", schema: {type: string}}
+        - {name: header, in: query, description: "As for `messages`.", schema: {type: string}}
+        - {name: field, in: query, description: "As for `messages`; `not_json` is then given.", schema: {type: string}}
+        - {name: decoded, in: query, description: "As for `messages`; `not_json` is then given.", schema: {type: string}}
+        - {name: where, in: query, description: "As for `messages`; so are `key_as` and `value_as`.", schema: {type: string}}
+      responses:
+        "200":
+          description: The messages of the window, whole up to the bound that `stopped` says.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: >-
+            `masking_unavailable`: the masking rules are not in force, so nothing that shows or writes messages
+            runs, for anybody. It is the repair mode, or `-settings-from-yaml` over a database, when the database
+            owns the section `masking` and the start did not load it (`masking_closed` of `GET /settings`). Also
+            `cluster_failed` and `not_started` where the route reads the cluster.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  schemas:
+    TopicLog:
+      allOf:
+        - $ref: "#/components/schemas/Dated"
+        - type: object
+          required: [partitions, groups_total, readable, enabled]
+          properties:
+            groups_total: {type: integer}
+            readable:
+              type: boolean
+              description: This caller may open the messages.
+            enabled:
+              type: boolean
+              description: Reading messages is enabled on this cluster.
+            partitions:
+              type: array
+              items:
+                type: object
+                properties:
+                  partition: {type: integer, format: int32}
+                  start: {type: integer, format: int64}
+                  end: {type: integer, format: int64}
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        group: {type: string}
+                        offset: {type: integer, format: int64}
+                        lag: {type: integer, format: int64}
+                        active: {type: boolean}
+    ShownValue:
+      type: object
+      description: >-
+        A key or a value made fit for a screen. On a cluster with a Schema Registry, bytes that begin with its wire format (the byte 0 and a four-byte identifier) are decoded: `schema` is then set, `format` is json and `text` is the JSON, indented (Avro: the fields in the order of the schema, unions as the value alone, bytes in base64; Protobuf: the names of the .proto file, 64-bit integers as strings; JSON Schema: the value as written). If the schema cannot be had or the bytes do not fit it, `undecoded` says why and `text` is the hexadecimal dump. Bytes without that header are shown as they always were.
+      properties:
+        text: {type: string}
+        format:
+          type: string
+          enum: [json, text, binary]
+        size: {type: integer}
+        truncated:
+          type: boolean
+          description: "True when `text` is cut for the display (at 64 KiB); the whole is `size`."
+        unindented:
+          type: boolean
+          description: "True when the value is JSON nested deeper than 32 levels: `text` is then the compact JSON, as written, and `format` is text. Nothing is cut for that (`truncated` says what is); it is only not indented, because the indent would outweigh the message."
+        schema:
+          type: object
+          description: The schema that the value was decoded with.
+          required: [id, type]
+          properties:
+            subject: {type: string, description: Where the registry says the schema is registered (the one of the topic when there are several); absent when it does not say.}
+            version: {type: integer}
+            id: {type: integer}
+            type:
+              type: string
+              enum: [AVRO, PROTOBUF, JSON]
+        as_failed: {type: boolean, description: "True, and only then present, when the caller asked for a format (`key_as`, `value_as`) that this key or value does not fit: it is shown as it is."}
+        undecoded:
+          type: string
+          description: Why a value that has the header of the registry is shown in hexadecimal (unknown identifier, registry silent or in error, invalid schema, bytes that do not fit it). Never set on a value that the masking hid.
+        undecoded_why:
+          type: string
+          enum: [registry, message]
+          description: Set with `undecoded`. `registry`, the Schema Registry could not be reached, did not answer or ran out of time (reading again may work); `message`, the message or its schema are to blame (an identifier the registry does not know, a schema that is not valid, bytes that do not fit it), reading again changes nothing. `undecoded` stays the English sentence.
+        reason:
+          type: string
+          enum: [undecodable]
+          description: Set when the masking hid the whole value because it cannot be decoded and a rule aims at a field inside it (`masked` then holds that rule, with the method `all`). `text` is the mask alone, `format` is text, and neither a hexadecimal dump nor `undecoded` is given.
+    Structure:
+      type: object
+      description: "The forms of the messages of a reading, worked out by the server during the reading asked, from the values as the caller reads them (a path covered by a masking rule is of the genre `masked`, whatever its content). No value and no text of one. Absent on a bare reading and on the export. `too_many` says that the forms are not given (they would weigh more than 1 MiB)."
+      required: [fields, shapes, changes, odd]
+      properties:
+        fields:
+          type: array
+          items:
+            type: object
+            required: [path, genre]
+            properties:
+              path: {type: [array, "null"], items: {type: string}, description: "The segments of the path (`[]` for the elements of a list), never a dotted path. Null for the root and for a field without a name."}
+              genre: {type: string, enum: [text, number, boolean, "null", object, list, masked]}
+        shapes:
+          type: array
+          description: "Each shape is the list of the indexes of its `fields`."
+          items: {type: array, items: {type: integer}}
+        cut_shapes: {type: array, items: {type: integer}, description: "The shapes that were cut (200 fields or 32 levels): never equal to another."}
+        changes:
+          type: array
+          description: "Where the shape changed in a partition, in the order of its offsets."
+          items:
+            type: object
+            required: [partition, offset, from, to]
+            properties:
+              partition: {type: integer, format: int32}
+              offset: {type: integer, format: int64}
+              from: {type: integer}
+              to: {type: integer}
+              added: {type: array, items: {type: integer}}
+              removed: {type: array, items: {type: integer}}
+              retyped:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    path: {type: [array, "null"], items: {type: string}}
+                    from: {type: array, items: {type: string}}
+                    to: {type: array, items: {type: string}}
+        changes_more: {type: integer, description: "Changes not listed (20 at most are)."}
+        odd:
+          type: object
+          description: "What is odd: the messages far bigger than the median (10 times, from 20 messages), and the values that are not JSON."
+          required: [messages, median]
+          properties:
+            messages: {type: integer}
+            median: {type: integer}
+            big: {type: array, items: {type: object, properties: {partition: {type: integer, format: int32}, offset: {type: integer, format: int64}, size: {type: integer}}}}
+            big_count: {type: integer}
+            invalid_json: {type: array, items: {type: object, properties: {partition: {type: integer, format: int32}, offset: {type: integer, format: int64}}}}
+            invalid_json_count: {type: integer}
+            key_null: {type: integer}
+            value_null: {type: integer}
+        too_many: {type: boolean}
+    MessageAnalysis:
+      type: object
+      description: "The summary of the structure of the last reading of the caller, from the memory. `examined: false` says that no reading of the account has kept one (said, not a 404)."
+      required: [examined]
+      properties:
+        examined: {type: boolean}
+        at: {type: string, format: date-time}
+        messages: {type: integer}
+        shapes: {type: integer}
+        structure:
+          $ref: "#/components/schemas/Structure"
+        keys:
+          type: object
+          description: "The numbers kept of the last count of the keys of the caller: never a key, a fingerprint or a size. Absent when none was kept."
+          required: [at, window, messages, without_key]
+          properties:
+            at: {type: string, format: date-time}
+            window: {type: string}
+            partition: {type: integer, format: int32, description: "The one partition counted, when asked."}
+            stopped: {type: boolean, description: "True, and only then present, when its author stopped the count."}
+            messages: {type: integer}
+            without_key: {type: integer}
+            distinct: {type: integer}
+            top_share: {type: number}
+            top_keys: {type: integer}
+            partitions_cut: {type: integer}
+            partitions_unread: {type: integer}
+    MessageKeys:
+      type: object
+      description: "The sample of the keys of a window of time, the same window on every partition. `key_hidden`: a rule hides the key from the caller, only the messages with and without a key are counted (no key, no number of keys, no size). `key_hashed`: the keys are the fingerprints of the method hash."
+      required: [window, from_ms, to_ms, key_hidden, messages, without_key, keys, partitions]
+      properties:
+        window: {type: string, enum: ["1m", "10m", "1h", "24h"]}
+        from_ms: {type: integer, format: int64, description: "Start of the window read (Unix ms, clock of the server)."}
+        to_ms: {type: integer, format: int64, description: "End of the window read (Unix ms): when the end of each partition was taken."}
+        partition: {type: integer, description: "The one partition counted, when `partition` was asked."}
+        key_hidden: {type: boolean}
+        key_hashed: {type: boolean}
+        stopped: {type: boolean, description: "Its author stopped it: what was counted is told."}
+        messages: {type: integer}
+        without_key: {type: integer}
+        distinct: {type: integer}
+        keys:
+          type: array
+          description: "The 10 most frequent keys, decoded and masked, 256 bytes at most each."
+          items:
+            type: object
+            required: [key, messages, share, partitions]
+            properties:
+              key: {type: string}
+              size: {type: integer, description: "Never given when a rule hides the key."}
+              messages: {type: integer}
+              share: {type: number}
+              partitions:
+                type: array
+                items:
+                  type: object
+                  properties: {partition: {type: integer, format: int32}, count: {type: integer}, share: {type: number}}
+              only_on: {type: integer, format: int32}
+        rest_share: {type: number}
+        rest_keys: {type: integer}
+        partitions:
+          type: array
+          items:
+            type: object
+            properties:
+              partition: {type: integer, format: int32}
+              offsets: {type: integer, format: int64}
+              read: {type: integer}
+              with_key: {type: integer}
+              without_key: {type: integer}
+              state: {type: string, enum: [counted, cut, unread, failed]}
+    SavedReading:
+      type: object
+      description: "A saved reading: the address of a reading (never a message, never a result). `filters_withheld`: a masking rule hides a side that its filters or formats look at for this reader, so they are held back whole."
+      required: [id, name, author, shared, mine, spec, created, updated]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string, maxLength: 80}
+        author: {type: string}
+        shared: {type: boolean, description: "Shared with those who may read the messages of the cluster."}
+        mine: {type: boolean}
+        spec:
+          type: object
+          additionalProperties: true
+          description: "The address, from a list of allowed keys (mode, partition, window, filters, formats, view), 8 KiB at most."
+        filters_withheld: {type: boolean}
+        created: {type: integer, format: int64}
+        updated: {type: integer, format: int64}
+    SavedReadingBody:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 80}
+        shared: {type: boolean}
+        spec:
+          type: object
+          additionalProperties: true
+          description: "Absent on a `PUT`: the address is kept. With a spec, refused (409) when a rule hides a side that the stored filters look at: a renaming erases nothing."
+    MessagePage:
+      type: object
+      required: [items, from, next, scanned, stopped]
+      properties:
+        columns:
+          type: array
+          description: "For the table view: the fields of the decoded values of the messages of the answer, the leaves of the objects in dotted notation as the masking rules write the paths (`customer.email`), the most frequent first and, among the equals, in the order they appear in (the order of the schema where every message has every field). An array is a leaf, summarised in its cell. At most 200: `columns_cut` says there were more. Absent when no value is an object. It is drawn from the value as the caller reads it, the masked one for a caller who is not exempted."
+          items:
+            type: object
+            required: [path, count]
+            properties:
+              path: {type: string}
+              count: {type: integer, description: "How many messages of the answer have the field."}
+        columns_cut: {type: boolean, description: "True, and only then present, when the values hold more than 200 fields: the 200 most frequent are the columns."}
+        structure:
+          $ref: "#/components/schemas/Structure"
+        last:
+          $ref: "#/components/schemas/LastInfo"
+        raw_masked:
+          type: boolean
+          description: "True, and only then present, when no message carries `raw` because a rule of the masking aims at the topic for this caller (see `RawView`): the screen greys the RAW view."
+        not_json:
+          type: integer
+          description: "Only with a `field` or `decoded` filter (0 is an answer): how many of the messages read, and not left out by another filter first, were left out because their value is not JSON (plain text, binary, cut JSON, a content the masking hid whole). It says why a topic with no JSON gives no message."
+        from: {type: integer, format: int64}
+        next:
+          type: integer
+          format: int64
+          description: Offset to go on from.
+        scanned: {type: integer}
+        scanned_bytes: {type: integer, description: "The size, decompressed, of the messages judged (key, value and headers, as Kafka gave them), kept or not: what the reading went through, not what the network carried."}
+        read_at: {type: integer, format: int64, description: "When the server read the page (ms): the ages that the screen shows are counted from it. Absent on a `bare` reading."}
+        scanned_first: {type: integer, format: int64, description: "The date (ms) of the oldest message that the reading judged, kept or not, by the dates the producers gave; absent when none had a date and on a `bare` reading."}
+        scanned_last: {type: integer, format: int64, description: "The date (ms) of the newest message that the reading judged, kept or not. With `scanned_first`, the stretch of time that the reading covers."}
+        stats:
+          $ref: "#/components/schemas/ReadStats"
+        broker: {type: integer, format: int32, description: "With `stopped: connecting`: the node whose connection was not established when the reading handed back."}
+        stopped:
+          type: string
+          enum: [limit, bytes, end, scan, time, idle, disconnected, connecting, until, cap, stopped]
+          description: "Why the reading stopped: `limit` (the page is full), `bytes` (the messages kept weigh 8 MiB as Kafka gave them, whatever the `limit`; the next one is not read, `next` is its offset; `messages` only, the export has its own cap; with `last`, the window is read whole and the NEWEST messages that fit are kept, the oldest of the window are left out, and `next` is the end of the window), `end` (the end of the log), `scan` (the budget of 200,000 messages), `time` (the budget of 5 s, or of 2 minutes for the export), `cap` (the export only: 10,000 messages or 50 MiB given), `idle` (the cluster went silent before the end of the log: a slow leader, or holes left by compaction; go on from `next`), `disconnected` (the connection to the cluster was lost after messages were read: they are given, go on from `next`, the next page says if the connection is back or why it is not), `connecting` (the connection to the broker named by `broker` was not established when the reading handed back, a dial that goes on as when a firewall drops the packets; go on from `next`, but each reading opens its own client: if this comes back, the broker cannot be reached from Koncierge (firewall, network); a refusal is a 502, not this), `until` (the bound `until`, or the end of the window `around`, is reached), `stopped` (its author stopped it: see `id`; what it found is given, go on from `next`)."
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              partition: {type: integer, format: int32}
+              offset: {type: integer, format: int64}
+              timestamp: {type: integer, format: int64}
+              key:
+                $ref: "#/components/schemas/ShownValue"
+              value:
+                $ref: "#/components/schemas/ShownValue"
+              headers:
+                type: object
+                additionalProperties: {type: string}
+              size: {type: integer, description: "The size of the whole message, decompressed: its key, its value and its headers, as Kafka gave them (the measure that the block `size_ge` judges). Left out when 0 and on a message of a `bare` reading, which gives only the size of the value."}
+              key_null: {type: boolean, description: "True, and only then present, when the message has no key (not an empty one)."}
+              value_null: {type: boolean, description: "True, and only then present, when the message has no value (a tombstone)."}
+              shape: {type: integer, description: "The index, in `structure.shapes`, of the shape of the value as the caller reads it. Absent when the value has no form (not JSON, null, hidden whole)."}
+              shape_masked: {type: array, items: {type: string}, description: "The sides that the masking hid whole for this caller, they are not compared: `key`, `value`, or `headers.<name>` for a header. Names the side, never its content."}
+              schema_id: {type: integer, description: "The identifier of the schema that the header of the value names. Absent when the value has none, and when the masking changed the value."}
+              meta:
+                type: object
+                description: "How the batch that holds the message was written. Absent when the source does not tell it, and on a `bare` reading. Given whatever the masking: it holds no content. The export and the tail give it too. The sequence of the producer is not given: the client does not read it."
+                required: [compression]
+                properties:
+                  producer_id: {type: integer, format: int64, description: "The producer of the batch. Absent, with `producer_epoch`, when it had none (not an idempotent producer)."}
+                  producer_epoch: {type: integer}
+                  leader_epoch: {type: integer, format: int32, description: "The epoch of the leader of the partition when the batch was written. Absent when the format of the log has none."}
+                  compression: {type: string, enum: [none, gzip, snappy, lz4, zstd]}
+                  timestamp_type: {type: string, enum: [create_time, log_append_time], description: "Where the `timestamp` comes from: the producer or the broker. Absent when the record has no date."}
+              invalid_json:
+                type: object
+                description: "Present when the value begins like JSON (`{` or `[`), is not decoded by the registry and is not JSON: where it stops being JSON."
+                required: [line, column]
+                properties:
+                  line: {type: integer, description: "From 1."}
+                  column: {type: integer, description: "In characters, from 1."}
+                  char: {type: string, description: "The character that does not fit. Absent when the masking changed the value, and when the value ends too soon."}
+              masked:
+                $ref: "#/components/schemas/MaskedFields"
+              cells:
+                type: object
+                description: "For the table view: the fields of the decoded value by path (the `columns`); a field that the message does not have is not there. Absent when the value is not an object (text, binary, an array, undecodable, hidden whole by the masking) or is cut for the display (`value.truncated`): no field is drawn from it. At most 200."
+                additionalProperties:
+                  type: object
+                  required: [kind]
+                  properties:
+                    kind: {type: string, enum: [string, number, bool, "null", array, object], description: "`array` is a summary (`count`), `object` an empty object."}
+                    text: {type: string, description: "The scalar as JSON writes it, a string as it is; cut at 512 bytes (`truncated`). `{}` for an empty object."}
+                    count: {type: integer, description: "The elements of an array."}
+                    truncated: {type: boolean}
+              raw:
+                $ref: "#/components/schemas/RawView"
+    ReadStats:
+      type: object
+      description: "What a reading counts on every message it judged, kept or not: their sizes, and the schemas their headers name. Absent when it judged nothing and on a `bare` reading."
+      required: [sizes]
+      properties:
+        sizes:
+          type: object
+          description: "The sizes of the messages (key, value and headers, as Kafka gave them, decompressed). `count`, `total`, `max`, `mean` and `buckets` are exact; `median` and `p99` are told to the bin of a sketch (within about 6 %): the screen writes them with a `≈`."
+          required: [count, total, max, mean, median, p99, buckets, edges]
+          properties:
+            count: {type: integer}
+            total: {type: integer, format: int64}
+            max: {type: integer}
+            mean: {type: integer}
+            median: {type: integer}
+            p99: {type: integer}
+            buckets: {type: array, items: {type: integer}, description: "The messages of each slice of sizes: below the first edge, between two edges, from the last edge; one more than `edges`."}
+            edges: {type: array, items: {type: integer}, description: "The bounds of the slices, in bytes (1 KiB, 2, 4, 16, 64, 256)."}
+        schemas:
+          type: object
+          description: "The identifiers of schema that the headers of the values name, read in the bytes as Kafka gave them. Absent when a rule of the masking aims at the value for this caller (`schemas_masked`)."
+          required: [ids, none]
+          properties:
+            ids:
+              type: array
+              description: The most frequent first. At most 200 identifiers are told apart.
+              items:
+                type: object
+                required: [id, count]
+                properties:
+                  id: {type: integer}
+                  count: {type: integer}
+            none: {type: integer, description: "The messages whose value has no header of the registry (null values included)."}
+            other: {type: integer, description: "The messages whose identifier came after the 200 told apart."}
+        schemas_masked: {type: boolean, description: "True, and only then present, when there is no count of the schemas because a rule of the masking aims at the value."}
+    TopicBatches:
+      type: object
+      description: "The count of the batches of the partitions most written of a topic, from the headers only (K-33)."
+      required: [topic, examined, at, of, partitions]
+      properties:
+        topic: {type: string}
+        examined: {type: boolean, description: "False when the batches of the topic were never read since the start: `at` and `of` are 0 and `partitions` is empty."}
+        at: {type: integer, format: int64, description: "When it was read, epoch milliseconds."}
+        of: {type: integer, description: "The partitions of the topic; at most 8 of them are read."}
+        compacted: {type: boolean, description: "True, and only then present, for a topic with compaction: the position comes from the bytes per position of each partition, and the reading may stop before the end."}
+        median: {type: number, description: "The median of the messages of a batch over the partitions read (the middle of the two when the count is even); absent when no batch was counted."}
+        spread:
+          type: object
+          description: "The batches counted, by their number of messages, over the partitions read."
+          required: [one, few, many, huge]
+          properties:
+            one: {type: integer, format: int64, description: "1 message."}
+            few: {type: integer, format: int64, description: "2 to 9 messages."}
+            many: {type: integer, format: int64, description: "10 to 99 messages."}
+            huge: {type: integer, format: int64, description: "100 messages and more."}
+        by: {type: string, description: "Who made the reading. Given only to a caller who has the right to read the messages (the one of the gesture); absent for the others."}
+        gain:
+          type: object
+          description: "What the uncompressed batches read would weigh once compressed, estimated by compressing their records (never stored, numbers only). Absent when no batch read was uncompressed and whole: compressed batches are not estimated."
+          required: [batches, sample, lz4, zstd]
+          properties:
+            batches: {type: integer, format: int64, description: "The uncompressed batches measured (8 MiB at most per partition)."}
+            sample: {type: integer, format: int64, description: "Their size, in bytes, as read."}
+            lz4: {type: integer, format: int64, description: "What the same batches would weigh with lz4."}
+            zstd: {type: integer, format: int64, description: "What the same batches would weigh with zstd."}
+        partitions:
+          type: array
+          items:
+            type: object
+            required: [partition, from, end, batches, records, bytes, codecs]
+            properties:
+              partition: {type: integer}
+              from: {type: integer, format: int64, description: "The offset the Fetch began at."}
+              end: {type: integer, format: int64, description: "The end offset of the partition at the last reading of the offsets."}
+              batches: {type: integer, format: int64}
+              records: {type: integer, format: int64, description: "The count of records the headers say."}
+              bytes: {type: integer, format: int64, description: "The size of the batches, from their headers."}
+              control: {type: integer, format: int64, description: "Transaction markers, counted apart (not in `batches`)."}
+              codecs:
+                type: object
+                properties:
+                  none: {type: integer, format: int64}
+                  gzip: {type: integer, format: int64}
+                  snappy: {type: integer, format: int64}
+                  lz4: {type: integer, format: int64}
+                  zstd: {type: integer, format: int64}
+                  other: {type: integer, format: int64}
+              cut: {type: boolean, description: "The last batch was cut by the end of the answer and counted on its header."}
+              unreadable: {type: boolean, description: "A header was not one of a batch (magic other than 2): the count stops there."}
+              denied: {type: boolean, description: "Kafka refused the right to read the topic."}
+              failed: {type: boolean, description: "The partition did not answer."}
+    ReadEstimate:
+      type: object
+      required: [mode, partitions, brokers, held, duration_ms, filtered]
+      properties:
+        mode: {type: string}
+        partitions: {type: integer, description: "The partitions that the reading goes over."}
+        brokers: {type: integer, description: "The brokers that lead those partitions, as the last collection knows them (0 when it knows none)."}
+        held: {type: integer, format: int64, description: "The offsets that those partitions hold now."}
+        messages: {type: integer, format: int64, description: "The offsets that the reading goes through; absent when it cannot be told."}
+        kept: {type: integer, format: int64, description: "The most messages that the reading gives."}
+        bytes: {type: integer, format: int64, description: "The size on disk of what it goes through; absent when not known."}
+        mean_size: {type: integer, format: int64}
+        rate: {type: number, description: "Messages a second of what the reading goes over."}
+        duration_ms: {type: integer, format: int64, description: "The bound of the reading, not a measure."}
+        filtered: {type: boolean}
+        key_partition: {type: integer, format: int32, description: "Present only for a single block `key` `eq` in `where`, with no other filter and the key read as text (`key_as` absent, `auto` or `text`), and for a caller whose masking does not aim at the key: the partition that the default partitioner of Kafka clients (murmur2 of the key) writes that exact key to, with the partitions the topic has now. The block ignores the case; the partition is that of the key as typed. A producer with a partitioner of its own, or partitions added since the key was written, put it elsewhere."}
+        key_partition_crc32: {type: integer, format: int32, description: "Present with `key_partition`, and only when librdkafka (its default partitioner, consistent_random: the CRC32 of the key modulo the number of partitions) writes the key to another partition than the Java partitioner of `key_partition`; absent when they agree. To be verified: computed from the algorithm of librdkafka, not checked against a broker."}
+        stops_on:
+          type: array
+          description: "What bounds the reading before its window is over: `scan` (200,000 messages judged) or `bytes` (8 MiB)."
+          items: {type: string, enum: [scan, bytes]}
+        refusal: {type: string, description: "A code when the request cannot be served as asked: `too_many_partitions`, `partition_needed`."}
+        notes:
+          type: array
+          items: {type: string, enum: [approx_rate, mean_from_disk, holes, one_per_partition, no_broker_filter, rate_unknown, mean_unknown]}
+    ReadProgress:
+      type: object
+      required: [id, elapsed_ms, scanned, kept, bytes, partitions]
+      properties:
+        id: {type: string}
+        elapsed_ms: {type: integer, format: int64}
+        scanned: {type: integer, format: int64, description: "The messages judged, all partitions."}
+        kept: {type: integer, format: int64, description: "The messages kept."}
+        bytes: {type: integer, format: int64, description: "The size of the messages judged, decompressed."}
+        partitions:
+          type: array
+          items:
+            type: object
+            required: [partition, scanned, kept, bytes, done]
+            properties:
+              partition: {type: integer, format: int32}
+              scanned: {type: integer, format: int64}
+              kept: {type: integer, format: int64}
+              bytes: {type: integer, format: int64}
+              todo: {type: integer, format: int64, description: "The offsets that the window of the partition holds; absent when not known."}
+              done: {type: boolean}
+    LastInfo:
+      type: object
+      description: "What a reading of `last` went over, present on the answer of such a reading only."
+      required: [asked, offsets, partitions]
+      properties:
+        asked: {type: integer, description: "N of `last=N`."}
+        offsets: {type: integer, format: int64, description: "The offsets that the window held, from where each partition starts to the end that was listed: at most `asked`, fewer when the log holds fewer. Offsets are not all messages (compaction, markers of transactions): `items` can be fewer."}
+        partitions: {type: integer, description: "The partitions that the window reaches (the ones that hold something)."}
+        unread: {type: integer, description: "Every partition: the partitions that the budget of time left unread (their messages are not in `items`)."}
+        one_per_partition: {type: boolean, description: "Every partition: true, and only then present, when more partitions hold something than N: each gave its last offset and the N most recent messages are kept."}
+    AllMessagesPage:
+      type: object
+      description: "The answer of a reading of every partition (`messages` without `partition`): the items, columns, `scanned`, `stopped`, `not_json` and `raw_masked` of a `MessagePage`, with no `from`, `next` or `broker` (offsets mean something on one partition only) and the partitions in their place. `stopped` is `limit`, `bytes`, `end`, `until`, `scan` or `time`: the last two say that the budget of the reading ran out (the messages judged, the time), the reading is stopped where the merge could still be told and goes on from `cursor`, which is not the end of the window."
+      required: [items, scanned, stopped, partitions_read, partitions_failed]
+      properties:
+        items:
+          type: array
+          description: "The messages merged by date, then partition, then offset; each is an item of `MessagePage`, with its `partition`."
+          items:
+            $ref: "#/components/schemas/MessagePage/properties/items/items"
+        columns:
+          $ref: "#/components/schemas/MessagePage/properties/columns"
+        columns_cut:
+          $ref: "#/components/schemas/MessagePage/properties/columns_cut"
+        structure:
+          $ref: "#/components/schemas/Structure"
+        raw_masked:
+          $ref: "#/components/schemas/MessagePage/properties/raw_masked"
+        not_json:
+          $ref: "#/components/schemas/MessagePage/properties/not_json"
+        scanned: {type: integer, description: "The messages judged on all the partitions, at most 200,000."}
+        scanned_bytes: {type: integer, description: "As for `MessagePage`, on all the partitions."}
+        read_at:
+          $ref: "#/components/schemas/MessagePage/properties/read_at"
+        scanned_first: {type: integer, format: int64, description: "As for `MessagePage`, over all the partitions."}
+        scanned_last: {type: integer, format: int64, description: "As for `MessagePage`, over all the partitions."}
+        stats:
+          $ref: "#/components/schemas/ReadStats"
+        stopped:
+          type: string
+          enum: [limit, bytes, end, until, scan, time, stopped]
+        last:
+          $ref: "#/components/schemas/LastInfo"
+        partitions_read: {type: integer, description: "The partitions that were read: all but those of `partitions_failed`."}
+        partitions_failed:
+          type: array
+          description: "The partitions that could not be read (no leader, a connection lost, a silence before the end of the log), with why. What is given is then incomplete: nothing of such a partition is there, or only what it gave before the failure."
+          items:
+            type: object
+            required: [partition, error]
+            properties:
+              partition: {type: integer, format: int32}
+              error: {type: string}
+        cursor:
+          type: string
+          description: "Opaque and signed (a cursor from before a restart of the server is a 400 `cursor_invalid`). Where each partition goes on; give it back as `cursor` to read the next page. Absent when the reading is over (`stopped` `end` or `until`) and no partition failed."
+    RawView:
+      type: object
+      description: "The RAW view of a message, in the same answer as the decoded one (switching views reads nothing again): its bytes as Kafka gave them, before any decoding. It is left out of every message of the answer, with `raw_masked` set on the page (on the `stats` events of the tail), while a rule of the masking aims at the topic for a caller who is not exempted from the rules: the bytes of an Avro, Protobuf or JSON Schema message cannot be masked field by field and would show what the rules hide. A topic with no rule, or a caller who is exempted, has it. The filters never look at the bytes, and the export carries none. Each part is cut at 64 KiB, as the display of a value is (`truncated`, with the whole `size`). `key` is absent on a message that has no key, `value` on one that has no value (a tombstone)."
+      properties:
+        key: {$ref: "#/components/schemas/RawBytes"}
+        value: {$ref: "#/components/schemas/RawBytes"}
+        headers:
+          type: object
+          description: The headers by name, as `headers` of the message (a name that comes twice keeps the last).
+          additionalProperties: {$ref: "#/components/schemas/RawBytes"}
+    RawBytes:
+      type: object
+      required: [base64, size]
+      properties:
+        base64: {type: string, description: "The bytes, in base64, cut at 64 KiB."}
+        size: {type: integer, description: "The size of the original, in bytes."}
+        truncated: {type: boolean}
+    MaskedFields:
+      type: array
+      description: The fields that the masking hid in a message, for a caller who is not exempted (absent when none; the method `none` follows a field and is not listed). The text, the filters and the headers of the message are those of the masked message.
+      items:
+        type: object
+        required: [path, rule, method, category]
+        properties:
+          path: {type: string, description: "`key`, `value.<path>` or `headers.<name>`; `value` when the whole value was hidden."}
+          rule: {type: string}
+          method: {type: string}
+          category: {type: string}
+          targets:
+            type: array
+            description: "Present when the whole value was hidden for want of a way to reach the fields that rules aim at (`reason` undecodable): the fields, to tell the reader what the rule is after."
+            items:
+              type: object
+              required: [path, rule]
+              properties:
+                path: {type: string, description: "`value`, or `value.<path>`."}
+                rule: {type: string}

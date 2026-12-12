@@ -1,0 +1,125 @@
+*(English version: [README.md](README.md))*
+
+<h1 align="center">Koncierge</h1>
+<h3 align="center">L'assistant SRE pour Kafka</h3>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.34-blue" alt="Version 0.34">
+  <img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="Licence AGPL v3">
+  <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27">
+  <img src="https://img.shields.io/badge/Kafka-3.9%20%7C%204.x-231F20?logo=apachekafka&logoColor=white" alt="Kafka 3.9 et 4.x">
+</p>
+
+<p align="center"><b>Koncierge surveille vos clusters Kafka, vous dit sur quoi vous concentrer, explique pourquoi et vous laisse agir.<br>
+Un seul binaire, rien d'autre à installer.</b></p>
+
+<p align="center"><img src="docs/assets/home-fr.png" alt="Le parc des clusters : quatre clusters d'un coup d'œil et les prochaines actions à mener"></p>
+
+Un cluster Kafka est vivant. Les messages arrivent, traversent les brokers, s'accumulent ou s'écoulent ; des consumer groups
+prennent du retard puis le rattrapent, des partitions changent de leader, des disques se remplissent. Koncierge le montre
+ainsi, et il sait ce qui mérite votre attention.
+
+## Pourquoi Koncierge
+
+- **Vivant et incarné.** Des flux animés au débit réel, l'infrastructure dessinée là où elle vit, des treemaps, des heatmaps
+  dans le temps et des mini-courbes à côté de chaque chiffre. Chaque vue rejoue les 15 derniers jours.
+- **Le savoir-faire Kafka intégré.** Il repère ce qui compte sans centaines de règles à écrire : des partitions en danger, un
+  groupe sur le point de perdre des messages, un disque plein dans la semaine, un rack dont la perte ferait mal. Chaque problème
+  vient avec ses preuves, une explication et l'action à mener, que vous lancez depuis le même écran avec un aperçu, une
+  confirmation et une trace.
+- **Un assistant IA intégré.** Donnez-lui accès à un LLM et posez vos questions en langage courant : il répond avec les
+  chiffres du cluster et ouvre le bon écran.
+- **Ouvert.** API REST, accès MCP pour vos propres assistants, export des métriques et des événements vers OTLP et
+  Elasticsearch, alertes par webhook (Teams, Mattermost) ou par courriel.
+- **Un seul binaire.** Collecte, stockage local, interface web et API : rien d'autre à installer.
+
+Pensé pour ceux qui exploitent Kafka : administrateurs, SRE et utilisateurs avancés.
+
+## Un aperçu
+
+**Un cluster, tel qu'il est.** Racks, machines, brokers, disques et partitions, avec les risques d'abord.
+
+<p align="center"><img src="docs/assets/physical-fr.png" alt="La vue physique d'un cluster : racks, brokers, disques et leurs risques"></p>
+
+**Cinq menus, cinq questions.**
+
+| Menu | Il répond à |
+|---|---|
+| Vue physique | Où sont les machines, les brokers et les réplicas, et qu'est-ce qui est en danger ? |
+| Données | Qu'est-ce qui est stocké : familles de topics, topics, messages, schémas ? |
+| Consommation | Qui lit quoi, avec quel retard, par quels flux ? |
+| Exploitation | Qu'est-ce qui va mal, ce qui s'est passé, ce qui est en cours ? |
+| Organisation | Qui possède quoi, qui peut faire quoi ? |
+
+**Le streaming, au cœur.** Le chemin des messages des producteurs aux topics puis aux consumer groups : des rubans dont la
+largeur dit le débit et la couleur ce qui ne va pas, d'une famille de topics jusqu'à la partition.
+
+<p align="center"><img src="docs/assets/flux-fr.gif" alt="Le flux des messages, des producteurs aux topics puis aux consumer groups, animé au débit réel"></p>
+
+**Demandez à l'assistant.** Une question en langage courant, une réponse avec les chiffres du cluster et un graphique.
+
+<p align="center"><img src="docs/assets/assistant-fr.gif" width="360" alt="L'assistant répond à une question avec les chiffres du cluster et un graphique"></p>
+
+Site : <https://koncierge.dev>
+
+## Essayer en une minute
+
+Pas besoin de Kafka : un cluster simulé est livré avec le binaire. Go 1.27 suffit (l'interface est déjà construite).
+
+```bash
+make build
+cat > koncierge.yaml <<'YAML'
+auth:
+  mode: none
+clusters:
+  - id: demo
+    name: Démo
+    sim: demo
+    sim_replay: 15m
+    sim_speed: 30
+YAML
+bin/koncierge serve -config koncierge.yaml
+```
+
+Ouvrir <http://127.0.0.1:8090>. Pour le tour complet, quatre clusters simulés et quinze jours d'incidents, lancer
+`recette/demo-video.sh` (Node.js est nécessaire pour construire l'interface).
+
+## Documentation
+
+| | |
+|---|---|
+| [Comprendre](docs/fr/1-understand/README.md) | comment ça marche, ce que ça fait, échelle, limites |
+| [Installer](docs/fr/2-install/README.md) | prérequis, premier lancement, ajouter un cluster, se connecter, déployer |
+| [Paramétrer](docs/fr/3-configure/README.md) | réglages, alertes, sécurité, masquage, schémas, Connect, métriques |
+| [Utiliser](docs/fr/4-use/README.md) | les cinq menus, une fiche par écran, l'assistant, le voyage dans le temps |
+| [Parcours](docs/fr/5-journeys/README.md) | par profil et par situation : où regarder, que faire |
+| [Référence](docs/fr/reference/README.md) | API REST, outils MCP, configuration complète |
+
+## État
+
+Version 0.34, première publication. Vérifié sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions. Koncierge n'a pas
+encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
+
+## Avertissement
+
+Koncierge est une bêta. Malgré le soin apporté (un aperçu, une confirmation et une trace pour chaque action, des approbations,
+des garde-fous qui refusent d'agir sur une lecture qu'ils ne peuvent pas confirmer), il n'a jamais tourné sur un cluster de
+production.
+
+- **Utilisation à vos risques.** Il est fourni sans aucune garantie (articles 15 et 16 de la [licence](LICENSE)) : l'auteur
+  n'est pas responsable des dommages causés à vos clusters ou à vos données.
+- **Actions désactivées par défaut.** Rien ne modifie un cluster tant que `actions.enabled` n'est pas activé. Essayez-les
+  d'abord sur un cluster que vous pouvez vous permettre de casser.
+- **Aucun engagement.** Ni correctif de sécurité, ni correction de défaut, ni nouvelle fonction ne sont promis, ni aucun délai.
+- **Développé avec l'IA.** L'auteur a écrit la spécification et le cadrage, dirigé le travail et vérifié le résultat ; le code
+  lui-même a été écrit par une IA, et toutes ses lignes n'ont pas été relues par un humain.
+
+## Soutenir le projet
+
+Koncierge est gratuit. Le faire vivre et évoluer a un coût, l'IA comprise. S'il vous est utile, vous pouvez
+[le soutenir](https://github.com/sponsors/gnocent).
+
+## Licence
+
+Copyright © 2026 GNocent. Distribué sous [AGPL-3.0](LICENSE). Contribuer : [développer](docs/fr/develop.md).

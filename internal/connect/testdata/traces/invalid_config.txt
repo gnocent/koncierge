@@ -1,0 +1,1 @@
+org.apache.kafka.common.config.ConfigException: Missing required configuration "connection.url" which has no default value.

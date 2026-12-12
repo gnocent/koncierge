@@ -1,0 +1,1248 @@
+paths:
+  /api/v1/clusters/{id}/curve:
+    get:
+      summary: One curve of a broker, a topic, a partition or a group
+      description: "A series kept at 5 min over the whole retention; `end`, the end offsets of one partition, is read at every sample when the window starts within the fine retention, at 1 min beyond. Reduced to at most 300 points. A counter comes as its speed per second, with no point where it went back; a value keeps the peak of each slice. `group_commits`, the commits a group makes in a slice of 30 s as the stream of `__consumer_offsets` read them, has a point per slice of 30 s when the window starts within `retention.coarse` (72 h by default, so the bands of 1, 6 and 24 hours are at 30 s), and beyond that the mean per slice of 30 s of each 5 minutes: a slice that was not read (the stream not live, Koncierge stopped) has no point, which is not a zero, and a group whose commits are those of the captures has no series. With `at` (the date of a past view, which is also `to`), only the slices finished at that date are read, so that two reads of it give the same curve: the slice that holds the date is not, the one of the latest reading (without `at`) is. The series of the v28 are kept like the others over `retention.aggregates`: `part_bytes`, the bytes of a partition with all its replicas, is a point an hour, taken at the first capture of the hour; `part_readers`, the groups that read a partition (a member has it assigned, or the position of a group that assigns its partitions itself moved forward in the slice or in the one before), is written when the count changes and once an hour in any case, and keeps the lowest count of each slice of 5 min: a rebalance that lasts less than a slice is a trough, and the lowest value of a slice (of a column in `grid`) is the one read for this kind, the peak for the others. Both are read at every slice of 5 min, each measure standing for what follows it until the next one, for an hour and a slice at most (the sum of the `part_bytes` of a topic is the `topic_bytes` of the capture that wrote the hour, a little under the latest). A count that the collection could not tell (the list of the groups was partial, or a group that was not described has positions on the topic) is written as unknown: it is not held, and its slices are empty (null) until the next measure. At a past date in the hour in progress, the size of the hour before stands up to the last slice of 5 min that is finished. `group_parts` is the number of partitions where a group has a position. `broker_est` is a counter, drawn as its speed: what a broker takes in and gives out since Koncierge started, estimated from the ends of the partitions it leads and from the positions of the groups, whatever its leaders were at the time; with the key `broker|name` and the names `bytes_in`, `bytes_out`, `messages_in`, `messages_out`. No estimate of what is given out is kept for a broker whose `replica.selector.class` is RackAwareReplicaSelector: its consumers read the copy of their rack, not the leader. A broker with an agent has the exact values in `broker_metric`; the estimate is for the others."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [topic_end, topic_bytes, end, group_commit, group_commits, group_lag, group_total, group_behind, broker_replicas, broker_leaders, broker_disk, broker_disk_ratio, broker_metric, host_metric, part_bytes, part_readers, group_parts, broker_est]
+        - name: key
+          in: query
+          required: true
+          description: The topic, `topic/partition`, the group (`group_commits` included), `group|topic` or the broker id (`broker_disk` is the bytes used on all its log directories added up, `broker_disk_ratio` the share used of the fullest one, from 0 to 1 and kept in thousandths); `broker|metric` for broker_metric (the normalized name of the metric, such as `3|bytes_in`) and `host|metric|item` for host_metric (such as `kafka-a|fs_used_ratio|/data`), kept in thousandths and shown in the unit of the metric, a minute apart within `retention.coarse` and five minutes beyond; `topic/partition` for `part_bytes` and `part_readers`, the group for `group_parts`, `broker|name` for `broker_est` (`3|messages_in`).
+          schema: {type: string}
+        - $ref: "#/components/parameters/At"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - name: spread
+          in: query
+          description: "With `1`, the answer also has `spread`: the window cut into 96 equal columns, and for each one that holds at least 3 measures the lowest (`lo`), the median (`mid`) and the highest (`hi`) of its measures, at the start `t` of the column (the speeds for a counter). A column with fewer has none; with no column at all `spread` is absent. Only for `broker_metric` and `host_metric`, otherwise 400. Without it the answer is unchanged."
+          schema: {type: string, enum: ["1"]}
+      responses:
+        "200":
+          description: The curve.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [speed, points]
+                properties:
+                  speed: {type: boolean}
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        t: {type: integer, format: int64}
+                        v: {type: number}
+                  spread:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        t: {type: integer, format: int64}
+                        lo: {type: number}
+                        mid: {type: number}
+                        hi: {type: number}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/grid:
+    get:
+      summary: One kind of series for many keys, cut into the same columns
+      description: "The cells of a heatmap or of a row of micro-curves: each series is read like `curve` (same kinds, same steps, same rule for a counter, a speed per second, and for a past date with `at`) and spread over `cols` equal columns of the window, the mean of its speeds for a counter and the peak of its values otherwise (`end` is kept at every sample, so a column holds several). A column with no measure is null, which is not a zero; so is every column of a key that has no series. The point of the slice that begins at `to` belongs to no column. For a counter kept at 5 min, the last column is null as long as the slice in progress has lasted less than 60 s past the last capture of the slice before it (as in `curve`): its speed would rest on a cycle or two. The keys are those of the partitions of a topic (`topic`, for the kinds kept per partition: `end`) or are named (`key`, repeated, 200 at most); one of the two, not both. The rows come in the order of the keys, those of a topic by partition. Column `i` begins at `from + i × step`."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: kind
+          in: query
+          required: true
+          description: A kind of series that `curve` reads.
+          schema:
+            type: string
+            enum: [topic_end, topic_bytes, end, group_commit, group_commits, group_lag, group_total, group_behind, broker_replicas, broker_leaders, broker_disk, broker_disk_ratio, broker_metric, host_metric, part_bytes, part_readers, group_parts, broker_est]
+        - name: cols
+          in: query
+          required: true
+          description: The number of columns, from 1 to 1,000.
+          schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: by
+          in: query
+          description: "`growth`, for `kind=broker_disk` only (400 otherwise): each cell is the last value of the column minus the last known before it, so the columns of a broker added up are its growth over the period (bytes, signed); a column with no measure is null."
+          schema: {type: string, enum: [growth]}
+        - name: topic
+          in: query
+          description: A topic whose partitions are the rows (`topic/partition` keys); for the kinds kept per partition only, `end`, `part_bytes` and `part_readers`. At a past date, the partitions it had then. The measures that `part_bytes` and `part_readers` hold (a point an hour, a point when the count changes) are held for the slices that follow them, as in `curve`.
+          schema: {type: string}
+        - name: key
+          in: query
+          description: A key of the kind, as `curve` takes it; repeated, 200 at most.
+          schema: {type: array, items: {type: string}, maxItems: 200}
+          style: form
+          explode: true
+        - $ref: "#/components/parameters/At"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The grid.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, from, step, cols, speed, rows]
+                properties:
+                  kind: {type: string}
+                  by: {type: string, description: "`growth` when asked."}
+                  from: {type: integer, format: int64, description: The start of column 0, in seconds since the Unix epoch.}
+                  step: {type: number, description: "The width of a column, in seconds."}
+                  cols: {type: integer}
+                  speed: {type: boolean, description: The cells are speeds per second (a counter), not values.}
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, cells]
+                      properties:
+                        key: {type: string}
+                        cells:
+                          type: array
+                          description: One per column, null where there is no measure.
+                          items: {type: number, nullable: true}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/org-heat:
+    get:
+      summary: The families, the topics or the groups over a period, for the view « Temporel » of their lists
+      description: "One measure of the families or of the topics cut into the same columns, for a heatmap: `size` (the bytes of the replicas, the peak of each column), `produced` (messages a second written into the topics, the mean of the speeds), `read` (messages a second the groups read of them, summed over the groups) and `lag` (messages the groups are behind, summed over the pairs, the peak of each column). A family adds up its topics column by column; a column with no measure is null, which is not a zero. The rows are the topics that the filters let through (`q` is on the name of a topic, or of a family for `of=families`; `family`, `team` and `tag` are on the topics, so a family counts only those; internal topics are left out). The 48 rows of the greatest mean come first, the greatest first; the others are folded in `rest`, the maximum of each column. A row with no measure at all is in none of them. `unit=bytes` gives bytes a second for `produced` and `read` (`estimated`: the messages a second times the mean size of a message of the topic at the last reading), which is known of the present only (400 at a past date); a topic whose mean size is not known adds nothing. For `lag`, each row gives `rate_ref`, the messages a second that the groups read of its topics on average over the period, which turns its lag into a delay. `usual` is the usual of the topic for `produced` in messages, live only. `of=groups` has a row a group (`q` on its name, `family` and `team` on the group; a tag is a tag of topics and keeps every group): `read` is its pairs added up, `lag` its total lag, with `rate_ref` its own read rate; `size` is the partitions the group has a position on (the series `group_parts`, the peak of each column, `unit` `partitions`); `produced` is not a measure of a group (400). A row of a group carries `state` (`ok`, `warn` or `bad`), its health as the list of the groups says it. `by=growth` (topics and families, in bytes) tells in each column the last size of the column minus the last size known before it (the first of the column when there is none), so that the columns of a row added up are its growth over the period; a column with no measure is null; `mean` is then that growth. The rows are the 36 greatest growths and the 12 greatest falls (a side that has fewer leaves its places to the other), the greatest growth first; `rest` is the **signed** sum of the others, column by column, to be drawn after its `after` first rows; `share` is the part of the growth of all the rows that grew that a row holds (absent when it fell or when nothing grew), and that of `rest` the part held by those of its rows that grew. Over 7 days and more of the present (a window of at least 7 days, no `at`) the answer is kept by key (cluster, `of`, `by`, `unit`, the filters, the length of the window and its columns) and made again in the background once it is 5 minutes old and the key is asked for; a key nobody asks for during 15 minutes is forgotten, at most 64 are kept, and a key not made yet is made once, those who ask meanwhile waiting for the same computation. The answer says when it was made (`computed_at`) and what window it covers (`from`, `step`): it may end some minutes before the request. A day and a past date are made at each request. Each series is read at 5 min whatever the length of the window; live, the slice in progress of a counter is read as the speed of the time it has lasted (nothing under 60 s), as in `grid`, and at a past date only the slices finished at it are read."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: of
+          in: query
+          required: true
+          schema: {type: string, enum: [families, topics, groups]}
+        - name: by
+          in: query
+          required: true
+          description: "`growth` is what the topics or the families gained in each column (bytes, signed), for `of=topics` and `of=families` (400 for `groups`)."
+          schema: {type: string, enum: [size, produced, read, lag, growth]}
+        - name: unit
+          in: query
+          description: msg (the default) or bytes, the latter for `produced` and `read`.
+          schema: {type: string, enum: [msg, bytes]}
+        - name: cols
+          in: query
+          required: true
+          description: The number of columns, from 1 to 1,000.
+          schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: family
+          in: query
+          description: Keep the topics of this family.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: Keep the rows whose name contains this text, case ignored.
+          schema: {type: string}
+        - $ref: "#/components/parameters/Team"
+        - $ref: "#/components/parameters/Tag"
+        - $ref: "#/components/parameters/At"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The grid.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [of, by, unit, from, step, cols, total, rows]
+                    properties:
+                      of: {type: string}
+                      by: {type: string}
+                      unit: {type: string, description: "What a cell counts: bytes, msg, or (a rate) msg or bytes a second."}
+                      from: {type: integer, format: int64, description: The start of column 0, in seconds since the Unix epoch.}
+                      step: {type: number, description: The width of a column, in seconds.}
+                      cols: {type: integer}
+                      computed_at: {type: integer, format: int64, description: "When the answer was made, epoch milliseconds: over 7 days and more it may be some minutes old."}
+                      estimated: {type: boolean, description: The cells are bytes a second worked out from the messages and the mean size of a message.}
+                      total: {type: integer, description: How many rows the filters let through, those with no measure included.}
+                      rows:
+                        type: array
+                        items:
+                          type: object
+                          required: [name, cells, mean]
+                          properties:
+                            name: {type: string}
+                            cells:
+                              type: array
+                              description: One per column, null where there is no measure.
+                              items: {type: number, nullable: true}
+                            mean: {type: number, description: The mean of the columns that have a measure.}
+                            topics: {type: integer, description: For a family, how many topics it counts.}
+                            rate_ref: {type: number, description: "Lag only: the messages a second read on average over the period."}
+                            share: {type: number, description: "Growth only: the part of the growth of the rows that grew."}
+                            usual: {$ref: "#/components/schemas/TopicUsual"}
+                      rest:
+                        type: object
+                        description: The rows not drawn, folded.
+                        required: [count, cells]
+                        properties:
+                          count: {type: integer}
+                          cells:
+                            type: array
+                            description: The maximum of each column, null where no folded row has a measure.
+                            items: {type: number, nullable: true}
+                          rate_ref: {type: number, description: "Lag only: the mean of the `rate_ref` of the folded rows."}
+                          after: {type: integer, description: "Growth only: how many rows stand before the folded one."}
+                          share: {type: number, description: "Growth only: the part of the growth of the rows that grew that the folded rows hold."}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/usual-band:
+    get:
+      summary: The usual value of each hour of a window for one series
+      description: "For each hour of the window (the hours of the zone of the server), the median, over the 7 days before it, of the mean of the same hour of the day: the band drawn behind a curve. A counter (`topic_end`, `group_commit`) gives a speed per second, a gauge (`group_lag`, `group_total`) its value; `broker_metric` gives the gauge of `bytes_in`, `bytes_out`, `messages_in` or `process_cpu` of a broker (key `broker|metric`, a p99 or another metric is refused), per second, in its own unit (not in thousandths). An hour with no known usual value has no point: the series is under 7 days old, or fewer than 5 of the 7 days have measures at that hour (half the slots of the hour or more). The window is at most 31 days, 24 hours by default."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [topic_end, group_commit, group_lag, group_total, broker_metric]
+        - name: key
+          in: query
+          required: true
+          description: The topic, the group (`group_total`), `group|topic`, or `broker|metric` for `broker_metric`.
+          schema: {type: string}
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The band.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [speed, points]
+                properties:
+                  speed: {type: boolean}
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        t: {type: integer, format: int64, description: Start of the hour, Unix seconds.}
+                        v: {type: number}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/flow:
+    get:
+      summary: Flow from the producers to the groups
+      description: The cluster by families by default, or by topics and groups with `level=topics`; `family`, `topic`, `group` or `group_family` zoom in. The columns are the producers (counted, never named) → `scope` (the family zoomed, alone) → topics → `brokers`, the middle stage (the brokers of the `physical` view, by rack at the level of the cluster; the partitions of the topic zoomed in the logical view; empty otherwise) → `members`, with `members=1` → groups (their families at the level of the cluster). A stage that is not drawn is empty and the links join the stages next to it. What is produced into a topic goes to the leaders of its partitions; what a group reads comes from the copy deduced for each partition (KIP-392, `replica.selector.class` and the rack of the member), never observed; both are shared evenly between the partitions that have a leader. Thickness is the rate. The topic, family and group nodes also carry `bytes_rate`, their `rate` in bytes/s, an estimate (the rate of each topic times its mean size, so what a group reads is that of the topics it reads), absent where no mean size is read (a date in the past) or no rate is measured yet, and with `bytes_partial` set when a topic with a rate that is not measured, or with a rate and no mean size, is not counted; the thickness stays in msg/s. The state of a read rests on the delay (lag divided by the speed of consumption, `delay`); when the nodes and the links catch up is `catchup` (schema CatchUp), another figure. The producers are counted live only, for the topic nodes shown and within 1,000 partitions, by DescribeProducers asked at most once a minute per topic; only idempotent and transactional producers are known to Kafka. The internal topics are left out, the smallest nodes fold into one, those in trouble stay visible.
+      tags: [flow]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: family
+          in: query
+          schema: {type: string}
+        - name: topic
+          in: query
+          schema: {type: string}
+        - name: group
+          in: query
+          schema: {type: string}
+        - name: group_family
+          in: query
+          schema: {type: string}
+        - name: level
+          in: query
+          description: Without a zoom, the topics and the groups by family (families, by default) or one by one (topics), the 30 in trouble or busiest, the others folded; a zoom ignores it.
+          schema:
+            type: string
+            enum: [families, topics]
+        - name: view
+          in: query
+          description: "The middle stage of the flow: the partitions of the topic zoomed and nothing elsewhere (logical, by default), or the brokers (physical)."
+          schema:
+            type: string
+            enum: [logical, physical]
+        - name: replication
+          in: query
+          description: "With `true` or `1`, in the physical view, the links `replica`: what the followers copy from the leaders, by rack at the level of the cluster, else by broker. Deduced from the placement collected and the rate of the topics, never measured."
+          schema: {type: boolean}
+        - name: broker
+          in: query
+          description: "With `replication`: the id of a broker; only the links that touch it, from broker to broker whatever the level."
+          schema: {type: string}
+        - name: series
+          in: query
+          description: "With `1`, the nodes get their curves (`produced_series`, `read_series`, `lag_series`) over the period `from`..`to` cut into `cols` columns. The period ends at the last finished slot of 5 minutes, and the answer is kept until the next one."
+          schema: {type: string, enum: ["0", "1"]}
+        - name: cols
+          in: query
+          description: "With `series`: the columns of the curves, 1 to 1,000 (required)."
+          schema: {type: integer, minimum: 1, maximum: 1000}
+        - name: from
+          in: query
+          description: "With `series`: start of the period (ms Unix or RFC 3339); 24 hours before `to` by default."
+          schema: {type: string}
+        - name: to
+          in: query
+          description: "With `series`: end of the period; the date shown (`at`, or the latest reading) by default."
+          schema: {type: string}
+        - name: members
+          in: query
+          description: With `1` (or `true`), the members of the groups are a stage of their own, between the middle stage and the groups; a node of `members` with `count` 0 stands for what no member of a group holds. Off by default.
+          schema: {type: string, enum: ["0", "1", "true", "false"]}
+        - name: q
+          in: query
+          description: Keeps the pairs whose topic or group contains this text, in its name or its family, and the topics that contain it; case does not matter.
+          schema: {type: string}
+        - name: vs
+          in: query
+          description: "A date (ms Unix or RFC 3339) to compare with: the flow served is the one of `at`, or live the one of the last finished slice of 5 minutes (the answer is then not live: `live` false, `at` the start of that slice), and `compare` says what differs from the flow of `vs`. Both sides are read from the history alone, with the rates of their slice of 5 minutes; nothing that is live only is served (`usual`, `upstream`, `last_write`, the producers counted). 400 when `vs` is not before the date compared with it."
+          schema: {type: string}
+        - name: trouble
+          in: query
+          description: "With `1` (or `true`), keeps the pairs of group and topic that are judged `warn` or `bad` (an abandoned group is not judged, so it stays out), the topics they read and their producers: a topic read only by pairs that are fine, and a topic nobody reads, are not drawn. The totals (`topics_total`, `groups_total`) and the folding are those of what is kept, and it combines with `q` and with each zoom."
+          schema: {type: string, enum: ["0", "1", "true", "false"]}
+      responses:
+        "200":
+          description: The flow.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Flow"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/families:
+    get:
+      summary: Families of topics
+      tags: [flow]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: q
+          in: query
+          description: Substring of the name.
+          schema: {type: string}
+        - name: health
+          in: query
+          description: Keep the families in this state; a family with no state is never kept.
+          schema:
+            type: string
+            enum: [ok, warn, bad]
+        - $ref: "#/components/parameters/MinLag"
+        - $ref: "#/components/parameters/MinBytes"
+        - name: team
+          in: query
+          description: The families of the topics this team owns, each counting only those topics; `-` for the topics no team owns.
+          schema: {type: string}
+        - name: sort
+          in: query
+          description: Without it, the busiest first.
+          schema:
+            type: string
+            enum: [name, topics, partitions, bytes, bytes_rate, rate, read, groups, lag]
+        - name: desc
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: One page of families, the busiest first. Each carries `delay` (the lag over what its groups read, in seconds, what its state rests on) and `catchup` (when its groups catch up, the longest of their topics, schema CatchUp). `rate` is what is produced into the topics of a family, `read` what its `groups` read of them, added up, both in msg/s. `bytes_rate` is `rate` in bytes/s, an estimate (the rate of each topic times its mean size), absent at a date in the past, when no topic of the family has a mean size and a measured rate (a rate is not measured in the first minute after the start of the server), and `bytes_partial` set says that a topic with a rate that is not measured, or with a rate and no mean size (a compacted one), is not counted, so the sum is a floor. `sort=bytes_rate` puts the families without one last.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - $ref: "#/components/schemas/Page"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/series:
+    get:
+      summary: Points of one stored series
+      description: kind is end, start or commit (per partition, key topic/partition or group|topic/partition), or topic_end, group_lag, group_commit (aggregates, key topic or group|topic); step is 15 (fine, 3 h), 60 (coarse, 72 h) or 300 (aggregates, 15 days).
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: key
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: step
+          in: query
+          schema:
+            type: integer
+            default: 60
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The points.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Series"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/teams:
+    get:
+      summary: What each team owns on a cluster
+      description: |
+        The teams of the configuration, in its order, with the number of topics (not the
+        internal ones), groups and principals that each one owns on the cluster and the
+        first 20 names of each kind, then what no team owns (`none`, with an empty
+        name). Topics and groups are those of the date asked; the principals (the ACLs'
+        and the SCRAM accounts', written User:alice) are as they are now, and
+        `principals` says how the ACLs were read. `channels` are the team's own, among
+        webhook and mail. Without teams, `items` is empty.
+      tags: [teams]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The teams.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [items, none, principals]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/TeamOwnership"
+                      none:
+                        $ref: "#/components/schemas/TeamOwnership"
+                      principals:
+                        type: string
+                        enum: [ok, no_authorizer, denied, unsupported, error]
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/teams/objects:
+    get:
+      summary: What the teams own, one object per line
+      description: |
+        The topics (not the internal ones), the groups and the principals of a cluster as one
+        flat list, each with its team (absent when no team owns it) and, for a topic and a
+        group, its rate in msg/s (written for a topic, read for a group; absent when unknown).
+        `total` counts the objects after every filter. The facets count with every filter but
+        their own: `counts` (by type) after `team` and `q`; `teams` and `none` (what each team
+        and no team owns) after `type` and `q`. `principals` says how the ACLs were read.
+      tags: [teams]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: type
+          in: query
+          description: Keep one type; all of them when absent.
+          schema: {type: string, enum: [topic, group, principal]}
+        - name: team
+          in: query
+          description: A team; `-` keeps what no team owns.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: Text found in the name, any case.
+          schema: {type: string}
+        - name: sort
+          in: query
+          description: The order; the greatest rate first by default, an unknown rate last, then the name.
+          schema: {type: string, enum: [name, team, rate], default: rate}
+        - name: desc
+          in: query
+          description: Reverse the order; true by default for `rate`, false for the others.
+          schema: {type: boolean}
+        - name: limit
+          in: query
+          schema: {type: integer, default: 100, minimum: 1, maximum: 10000}
+        - name: offset
+          in: query
+          schema: {type: integer, default: 0}
+      responses:
+        "200":
+          description: One page of objects, with the facets.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [total, offset, counts, teams, none, principals, items]
+                    properties:
+                      total: {type: integer}
+                      offset: {type: integer}
+                      counts:
+                        type: object
+                        required: [topic, group, principal]
+                        properties:
+                          topic: {type: integer}
+                          group: {type: integer}
+                          principal: {type: integer}
+                      teams:
+                        type: array
+                        description: The teams of the configuration, in its order.
+                        items:
+                          type: object
+                          required: [name, n]
+                          properties:
+                            name: {type: string}
+                            n: {type: integer}
+                      none:
+                        type: integer
+                        description: What no team owns.
+                      principals:
+                        type: string
+                        enum: [ok, no_authorizer, denied, unsupported, error]
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [type, name]
+                          properties:
+                            type: {type: string, enum: [topic, group, principal]}
+                            name: {type: string}
+                            team: {type: string}
+                            rate: {type: number}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/catalog:
+    get:
+      summary: The catalogue of a cluster
+      description: The entries of the topics, by topic name, with `orphan` set on those whose topic is gone. The catalogue is as it is now.
+      tags: [catalog]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: orphan
+          in: query
+          description: Keep the entries whose topic is gone.
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: One page of entries.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CatalogEntry"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/notes:
+    get:
+      summary: The notes of the organisation that the caller may read
+      description: |
+        Notes written in Koncierge, the latest saved first, without their text (read one for
+        it). A note about a cluster is listed to whoever has a role on that cluster; a general
+        note or one about a team, to everybody. `q` keeps the notes where every one of its
+        words (separated by blanks, in any case) is in the title, the keywords or the text.
+      tags: [notes]
+      security:
+        - session: []
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: cluster
+          in: query
+          description: Keep the notes about this cluster; 404 when the caller has no role on it.
+          schema: {type: string}
+        - name: team
+          in: query
+          description: Keep the notes about this team.
+          schema: {type: string}
+        - name: general
+          in: query
+          description: Keep the notes about neither a cluster nor a team.
+          schema: {type: boolean, default: false}
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: One page of notes.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/NoteItem"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Write a note
+      description: |
+        The caller must operate at least one cluster (403); for a note about a cluster, that
+        cluster (403; with no role on it, 404). The text is kept as written, in Markdown, and
+        is never turned into HTML by the server: whoever shows it must not interpret HTML in it,
+        and whoever feeds it to a model takes it for data. Bounds: a title of 1 to 200
+        characters on one line, at most 20 keywords of 32 characters (lower-cased, kept once,
+        without a comma), a text of 16384 bytes (UTF-8, 413 `too_large` beyond). A note is about
+        a cluster or a team of the configuration (400 otherwise), or neither. It is audited as
+        `note.create`, under the cluster when there is one (`<cluster>/note/<id>`, else
+        `note/<id>`), with the title and what it is about, not the text.
+      tags: [notes]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteWrite"
+      responses:
+        "201":
+          description: The note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+  /api/v1/notes/{note}:
+    parameters:
+      - name: note
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    get:
+      summary: Read a note
+      description: A note about a cluster where the caller has no role, or that is not in the configuration, is not found (404).
+      tags: [notes]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The note, with its text.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      summary: Replace a note
+      description: |
+        Same body and bounds as the creation. The caller must operate at least one cluster
+        (403) and, when the note is about a cluster, operate it (403) and, when the body
+        names a cluster, operate that one too: a note cannot be moved out of a cluster whose
+        operator one is not, nor into one. A cluster where the caller has no role answers
+        404. The creation date stays; the author becomes the caller. Audited as
+        `note.update`, with the title and what the note is about now (`was`: before); a note
+        that changes cluster has two entries, each under its own cluster: what it was under
+        the old one (`moved: true`), what it is under the new one, with no `was`. The note of
+        a cluster that is not in the configuration (removed, renamed) answers 404 to everybody.
+      tags: [notes]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteWrite"
+      responses:
+        "200":
+          description: The note as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Delete a note
+      description: The same rights as to replace it. Audited as `note.delete`.
+      tags: [notes]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: The note is gone.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    TeamOwnership:
+      type: object
+      required: [name, topics, groups, principals, topic_names, group_names, principal_names]
+      properties:
+        name:
+          type: string
+          description: The team; empty for what no team owns.
+        topics: {type: integer}
+        groups: {type: integer}
+        principals: {type: integer}
+        topic_names:
+          type: array
+          items: {type: string}
+        group_names:
+          type: array
+          items: {type: string}
+        principal_names:
+          type: array
+          items: {type: string}
+        channels:
+          type: array
+          description: Its own channels, on top of the global ones.
+          items:
+            type: string
+            enum: [webhook, mail]
+        rate:
+          type: number
+          description: What is written to its topics, in msg/s. Absent when the rates are not known.
+        principals_without_acl:
+          type: integer
+          description: How many of its principals no ACL names (a SCRAM account without a right). Absent when the ACLs could not be read.
+    NoteItem:
+      type: object
+      required: [id, title, keywords, author, created, updated]
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        keywords:
+          type: array
+          items: {type: string}
+        cluster:
+          type: string
+          description: The cluster it is about. Absent for a note about a team or a general one.
+        team:
+          type: string
+          description: The team it is about. Absent for a note about a cluster or a general one.
+        author:
+          type: string
+          description: Who saved it last.
+        created:
+          type: integer
+          format: int64
+          description: Epoch milliseconds.
+        updated:
+          type: integer
+          format: int64
+          description: Epoch milliseconds.
+    Note:
+      allOf:
+        - $ref: "#/components/schemas/NoteItem"
+        - type: object
+          required: [body]
+          properties:
+            body:
+              type: string
+              description: Markdown, as written, 16384 bytes at most. Not HTML; show it without interpreting any.
+    NoteWrite:
+      type: object
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        keywords:
+          type: array
+          maxItems: 20
+          items: {type: string, maxLength: 32}
+        body: {type: string}
+        cluster:
+          type: string
+          description: Empty for a note about a team or a general one. Not with `team`.
+        team:
+          type: string
+          description: One of the teams of the configuration. Empty for a note about a cluster or a general one.
+    Series:
+      type: object
+      required: [kind, key, step, points]
+      properties:
+        kind: {type: string}
+        key: {type: string}
+        step: {type: integer}
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              t: {type: integer, format: int64, description: Unix seconds}
+              v: {type: integer, format: int64}
+    FlowCopies:
+      type: object
+      description: Reads of partitions by the copy deduced for each as Kafka's RackAwareReplicaSelector chooses, never observed. `leader` (also when it is in the reader's rack), the only follower of the reader's rack when the leader is elsewhere (`rack`), the most caught-up of several followers there, which Koncierge cannot tell (`rack_any`); `cross_rack` counts the reads of a reader of known rack from another rack.
+      properties:
+        leader: {type: integer}
+        rack: {type: integer}
+        rack_any: {type: integer}
+        cross_rack: {type: integer}
+    FlowNode:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Its kind and its name, p:, f:, t:, r:, b:, pa:topic/partition, gf:, g:, m:group/member (m:group/ for what no member of the group holds), others:.
+        kind:
+          type: string
+          enum: [producers, family, topic, rack, broker, partition, group_family, group, member, others]
+        name: {type: string}
+        count:
+          type: integer
+          description: Topics, brokers or groups behind the node; the producers counted for a producers node; 1 for a partition and for a member, 0 for what no member of a group holds (a member node of the group's name).
+        partitions:
+          type: integer
+          description: Partitions of the topics, those a broker leads, those a member reads (those that none of its members holds, for the node of count 0).
+        members: {type: integer}
+        rate:
+          type: number
+          description: What is produced into the topics or into the partitions a broker leads, or what the groups or members read, in msg/s; a node of several groups adds up what each reads.
+        read:
+          type: number
+          description: What is read from a broker node, in msg/s.
+        replication:
+          type: number
+          description: What a broker node copies as a follower from the leaders, in msg/s.
+        lag: {type: integer, format: int64}
+        delay:
+          type: number
+          description: The delay in seconds, the lag over the rate it is read at; absent when nothing is consumed. It is what the state of health rests on (60 s to watch, 300 s bad), not a time to catch up (see `catchup`).
+        catchup:
+          $ref: "#/components/schemas/CatchUp"
+        state:
+          type: string
+          enum: [ok, warn, bad]
+          description: The share of the pairs in trouble, bad from 25 % of them in the bad state, warn from 5 % in trouble; the exact state of a single pair.
+        pairs:
+          type: integer
+          description: Group and topic pairs behind the node.
+        trouble:
+          type: integer
+          description: Pairs in the warn or bad state, so that one stopped group in a healthy family is not lost.
+        readers:
+          type: integer
+          description: Groups reading a topic node; 0 shows it alone.
+        uncounted:
+          type: boolean
+          description: The producers of the node were not counted (a date in the past, a node folded or beyond 1,000 partitions, no answer).
+        group:
+          type: string
+          description: The group of a member.
+        rack:
+          type: string
+          description: The rack a member declares (client.rack), empty when none.
+        coordinates:
+          type: integer
+          description: "A broker node (a rack node at the level of the cluster): how many of the groups of the flow its brokers coordinate, left out when none."
+        coordinator:
+          type: boolean
+          description: "A broker node of the flow of one group: it is the coordinator of that group."
+        leader:
+          type: boolean
+          description: "A member node: it is the leader of its group (classic protocol), the member that computed the assignment of the last generation."
+        assigned:
+          type: array
+          description: The first partitions a member reads, as topic/partition.
+          items: {type: string}
+        copies:
+          $ref: "#/components/schemas/FlowCopies"
+        lag_bytes:
+          type: number
+          description: "A group node only: `lag` in bytes, an estimate (the lag of each pair times the mean size of its topic). Absent where no mean size is read (a date in the past) or the group has a lag on topics of unknown size only; `lag_bytes_partial` says that a pair that has a lag and no mean size is not counted, so the figure is a floor."
+        lag_bytes_partial: {type: boolean}
+        worst_topic:
+          type: string
+          description: "A group node only (not a family of groups): the topic it reads that is in the worst state, `bad` before `warn` before the rest, then the longest delay (a delay that cannot be told, the group having read nothing, counting as the longest), then the largest lag."
+        group_state:
+          type: string
+          description: "A group node only (not a family of groups): the state of the group in Kafka as it was read, in its own word (`Stable`, `PreparingRebalance`, `Reconciling`…). A name that Koncierge does not list is given as it is: the screen says it unknown and keeps the raw name in its bubble. Its slope is in `catchup` (`trend`)."
+        last_write:
+          type: integer
+          format: int64
+          description: "A topic node, live only: the date of the last write of the topic, in ms, as the list of the topics says it (precision 15 s over the fine series, 5 minutes beyond). With `last_write_open` it is the start of the data: the last write is at that date or before. Absent when it is not known."
+        last_write_open: {type: boolean}
+        never_written:
+          type: boolean
+          description: "A topic node, live only: every end offset of the topic is 0."
+        mean_size:
+          type: integer
+          format: int64
+          description: "A topic node, live only: the mean size of a message in bytes, as the list of the topics says it; absent when it is not known and for a compacted topic."
+        lag_unknown:
+          type: boolean
+          description: "A group node whose lag was not read for any of its pairs (a share group): its `lag` of 0 is not a lag."
+        share:
+          type: boolean
+          description: "A group node that is a share group: several members may read one partition, each a share of what it carries (the member links of the flow fan out)."
+        behind:
+          type: object
+          description: "A group node only: how old the oldest message not read can be, in ms; the worst of its pairs (the greatest bound, an open one counting for its lower bound). Absent at a date in the past or where no pair says it."
+          properties:
+            lo: {type: integer, format: int64}
+            hi: {type: integer, format: int64, description: "The age is at most this. Left out when `open`."}
+            open: {type: boolean}
+    FlowChange:
+      type: object
+      description: "One thing that differs between two flows. `before` and `after` are the rates of the older and the newer side in msg/s (what is produced into a topic or a family, what a group or a couple reads). `new`: absent from the older flow; `gone`: absent from the newer one (a couple whose group has no position on the topic any more); `rate`: the rate moved by 25 % or more, one of the sides being at 1 msg/s at least, a couple that stopped being -100 and not gone; `from_zero`: nothing before, something now, with no `pct`."
+      required: [id, kind, name, change, before, after]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [topic, family, group, group_family, pair]}
+        name: {type: string}
+        change: {type: string, enum: [new, gone, rate, from_zero]}
+        before: {type: number}
+        after: {type: number}
+        pct: {type: number, description: "The change in percent, one decimal; absent for `from_zero`."}
+        source: {type: string}
+        target: {type: string}
+    FlowCurve:
+      type: object
+      description: "The curve of a node of the flow over the period asked, in `cols` columns from `series_from`, `series_step` seconds each. A node over the bounds of a request has no cells and says why (`na`), or the curve of its busiest series (`partial`): at most 200 series a curve and 1,000 a request over a day or less, 250 over longer periods, the curves with the fewest series first."
+      properties:
+        cells:
+          type: array
+          items: {type: number, nullable: true}
+        na:
+          type: string
+          enum: [capped, old]
+          description: "No curve: `capped`, the request is at its bound; `old`, the series of a partition are kept 72 hours and the period is longer."
+        partial:
+          type: object
+          required: [n, of]
+          properties:
+            n: {type: integer}
+            of: {type: integer}
+          description: "The curve adds up the n busiest of the `of` series of the node."
+    Flow:
+      allOf:
+        - $ref: "#/components/schemas/Dated"
+        - type: object
+          required: [level, view, producers, scope, topics, brokers, members, groups, links, topics_total, brokers_total, groups_total, replication, rack_aware, copies, producer_window]
+          properties:
+            level:
+              type: string
+              enum: [families, topics, family, topic, group, group_family]
+            name: {type: string}
+            view:
+              type: string
+              enum: [logical, physical]
+            topics_total: {type: integer}
+            brokers_total: {type: integer}
+            groups_total: {type: integer}
+            consumers_total:
+              type: integer
+              description: The members counted (`members=1`); a group without members has none.
+            replication:
+              type: number
+              description: What the followers copy from the leaders of the scope, in msg/s.
+            rack_aware:
+              type: boolean
+              description: A broker lets consumers read a copy of their rack (replica.selector.class is RackAwareReplicaSelector).
+            copies:
+              $ref: "#/components/schemas/FlowCopies"
+            producer_window:
+              type: integer
+              description: How recent the last write of a producer must be for it to count, in seconds.
+            usual:
+              type: object
+              description: "Live only: what the nodes that stand for one topic or one group usually do at this hour of the day, by node id (`t:` and the topic, `g:` and the group): a TopicUsual for a topic node, a GroupUsual for a group node. A node that stands for several topics or groups, and a node whose series is not known, has no entry; the whole field is left out until the first reading of the series is there."
+              additionalProperties:
+                oneOf:
+                  - $ref: "#/components/schemas/TopicUsual"
+                  - $ref: "#/components/schemas/GroupUsual"
+            series_from: {type: integer, format: int64, description: "With `series=1`: Unix seconds of the start of the first column of the curves."}
+            series_step: {type: number, description: "With `series=1`: seconds of a column."}
+            produced_series:
+              type: object
+              description: "With `series=1`: what each node produces, in msg/s, by node id: a topic or a family (the sum of its topics), a partition (its own series, kept 72 hours), a broker or a rack taking in (its share of each topic it leads). The mean of the slots of 5 minutes of a column; a slot has a value when every series that existed has a measure in it. A folded node has no entry."
+              additionalProperties:
+                $ref: "#/components/schemas/FlowCurve"
+            read_series:
+              type: object
+              description: "With `series=1`: what each reader gives, in msg/s, by node id: a group, a family of groups, a member (its share of the partitions of each pair), a broker or a rack (the share read from it). A share group has none (no commit)."
+              additionalProperties:
+                $ref: "#/components/schemas/FlowCurve"
+            lag_series:
+              type: object
+              description: "With `series=1`: the lag of each reader, in messages, by node id (group, family of groups, member): the highest slot of a column, the sum of the series of the pairs it adds up."
+              additionalProperties:
+                $ref: "#/components/schemas/FlowCurve"
+            intake_series:
+              type: object
+              description: "With `series=1`, a group or a family of groups: what the topics of its pairs produce, in msg/s, a topic read by several of the pairs counting once for each, to set against `read_series` (the area between the two is the change of the lag). The pairs are those of its `read_series` curve (when that one is cut to the busiest pairs, so is this one: see its `partial`). Read after every other curve, in the room they leave: a node with no room for it has `na: capped`, never the curve of some of its pairs only. A node without a `read_series` curve has none."
+              additionalProperties:
+                $ref: "#/components/schemas/FlowCurve"
+            compare:
+              type: object
+              description: "With `vs`: what the flow differs from the flow of that date. The nodes compared are the topics, the families, the groups and the families of groups, and the couples of group and topic (`links`); never the members (a member.id is given again at each join, and is stable only with a group.instance.id), the partitions, the brokers or the racks. A node that one of the two flows folds into the others is neither new nor gone."
+              required: [vs, at]
+              properties:
+                vs: {type: integer, format: int64}
+                at: {type: integer, format: int64, description: "The date of the newer side: the date asked, or, live, the last slice of 5 minutes that is finished, or the last reading collected when the collection stopped before that slice ended (`last_read` is then the same date)."}
+                none:
+                  type: string
+                  enum: [no_history, collect_silent]
+                  description: "No comparison, and no `nodes` nor `links`. `no_history`: the history holds nothing at `vs`. `collect_silent`: live, the collection has been silent for more than an hour, so nothing recent can be compared (`last_read` says since when); the flow served is then the live one."
+                history_from: {type: integer, format: int64, description: "With `no_history`: the date of the first reading that is kept, in ms."}
+                last_read: {type: integer, format: int64, description: "The date, in ms, of the last reading that was collected: set when the newer side is that reading and not a finished slice, and with `collect_silent`."}
+                nodes:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/FlowChange"
+                links:
+                  type: array
+                  description: The couples of group and topic (`kind` pair, `source` the topic node and `target` the group node).
+                  items:
+                    $ref: "#/components/schemas/FlowChange"
+                new: {type: integer, description: "The totals count every change, nodes and couples together, even when a list is cut."}
+                gone: {type: integer}
+                rate: {type: integer}
+                from_zero: {type: integer}
+                truncated: {type: boolean, description: "A list was cut to its 200 greatest gaps, all kinds mixed, with at least a few of each kind; the totals above stay those of every change."}
+            upstream:
+              type: object
+              description: "Live only, by group node id (`g:` nodes; a family of groups has none): what, upstream of the group, differs from its usual of this hour, as the usual values say it (the mean of the last hour against the median of the same hour of the 7 days before; the one rule of `diag.LagContext`, shared with the lag of a group). `slow` is the share of its usual that the group reads when that is under 70 %; `topics` are the topics the group reads (all of them, drawn or not, not only those of the flow shown) that produce at least 1.5 times their usual, the greatest `burst` first. It coincides with the lag of the group; nothing says that it causes it. A group with nothing unusual has no entry, and a usual that is lacking (a series younger than 7 days, fewer than 5 days measured) is not guessed: no entry. Absent when empty, at a date in the past and while the usual values are not read."
+              additionalProperties:
+                type: object
+                properties:
+                  slow: {type: number, description: "What the group reads over what it usually reads, under 0.7: 0 for a reader that has stopped, so read it with `is_slow`. Absent when the reading is not slow or when it has stopped."}
+                  is_slow: {type: boolean, description: "True when the group reads under 70 % of its usual, a stopped reader included (then `slow` is 0 and absent). Absent when the reading is not slow."}
+                  read: {type: number, description: "With `is_slow`: what it reads, the mean of the last hour, in msg/s."}
+                  usual: {type: number, description: "With `is_slow`: what it usually reads at this hour, in msg/s."}
+                  topics:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, burst, now, usual, drawn]
+                      properties:
+                        name: {type: string}
+                        burst: {type: number, description: "What the topic produces over what it usually produces, 1.5 at least."}
+                        now: {type: number, description: "The mean of the last hour, in msg/s."}
+                        usual: {type: number, description: "The usual of this hour, in msg/s."}
+                        drawn: {type: boolean, description: "The topic is a node of the flow shown: false for one that is folded, or that the filter or the search leaves out."}
+                        why:
+                          type: string
+                          enum: [folded, filter, search, zoom]
+                          description: "With `drawn` false, what left the topic out: `folded` (into the others of its column), `filter` (the filter in trouble), `search`, or `zoom` (outside the scope zoomed)."
+                  below:
+                    type: array
+                    description: "The topics read that produce more than their usual and under 1.5 times it, the nearest to the threshold first, three at most: they were looked at and are under it."
+                    items:
+                      type: object
+                      required: [name, ratio]
+                      properties:
+                        name: {type: string}
+                        ratio: {type: number, description: "What the topic produces over what it usually produces."}
+                  looked: {type: integer, description: "How many topics that the group reads were looked at, drawn or not."}
+            series_unavailable:
+              type: boolean
+              description: "The series could not be read (the store does not answer): the flow is served without its curves, and the nodes say that they are unavailable."
+            producers:
+              type: array
+              description: One node per topic node, the same order; a single one, to `scope`, when a family is zoomed (its producers are asked for as a whole).
+              items:
+                $ref: "#/components/schemas/FlowNode"
+            scope:
+              type: array
+              description: The family zoomed, alone, between the producers and its topics (links `contains`); empty at the other levels.
+              items:
+                $ref: "#/components/schemas/FlowNode"
+            topics:
+              type: array
+              items:
+                $ref: "#/components/schemas/FlowNode"
+            brokers:
+              type: array
+              description: The middle stage. Physical view, the brokers, racks at the level of the cluster; logical view, the partitions of the topic zoomed (`pa:topic/n`, the 30 busiest, the others folded into `others:partitions` with their sum); empty otherwise.
+              items:
+                $ref: "#/components/schemas/FlowNode"
+            members:
+              type: array
+              description: The members of the groups, with `members=1`, the 30 in trouble or busiest, the others folded; empty without it.
+              items:
+                $ref: "#/components/schemas/FlowNode"
+            groups:
+              type: array
+              description: The groups, or their families at the level of the cluster.
+              items:
+                $ref: "#/components/schemas/FlowNode"
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  source: {type: string}
+                  target: {type: string}
+                  kind:
+                    type: string
+                    enum: [produced, contains, partition, leader, read, member, replica]
+                    description: A link `replica` goes from the broker (the rack) leading partitions to the one copying them, with `replica`; from the producers to a topic node (or to the family zoomed), from the family zoomed to its topics, from the topic zoomed to its partitions (logical view), from a topic node to the brokers leading its partitions (physical view), from the middle stage (the partitions or the brokers, or the topic node when none is drawn) to the members or the groups reading from it, from a member to its group.
+                  rate:
+                    type: number
+                    description: What is produced or read through it, added up, in msg/s.
+                  approx:
+                    type: boolean
+                    description: "`rate` is an estimate: a share group has no commit, so what it reads is taken as what its partitions produce, shared between its members. The nodes keep the rate measured."
+                  lag: {type: integer, format: int64}
+                  delay: {type: number}
+                  catchup:
+                    $ref: "#/components/schemas/CatchUp"
+                  state:
+                    type: string
+                    enum: [ok, warn, bad]
+                  pairs: {type: integer}
+                  trouble: {type: integer}
+                  topics:
+                    type: array
+                    description: The topic nodes whose reads a read link carries.
+                    items: {type: string}
+                  copies:
+                    $ref: "#/components/schemas/FlowCopies"
+                  replica:
+                    type: object
+                    description: What a link `replica` carries; its `rate` is deduced, not measured (it has `approx`).
+                    required: [partitions]
+                    properties:
+                      partitions: {type: integer, description: The copies it carries.}
+                      out_of_sync: {type: integer, description: Those whose follower is out of the ISR.}
+                      unmeasured: {type: integer, description: Those of a topic whose rate is not known (counted as 0).}
+    UsualFigure:
+      type: object
+      description: "The usual value of a figure for the last hour, which is what is compared: `value` is the median, over the 7 days before, of the mean of the same hour (the same window of 12 slots of 5 minutes, one, two... seven days earlier on the wall clock of the zone of the server, so across a change of the clocks), and `now` the mean of the last hour. Both are taken by the reading that the server makes every half hour, so they cover the same hour whatever the minute the figure is asked at. `value` is left out when the usual is not known, and `reason` says why: `short_history` (the series does not begin by the start of the 7th local day before: `age_days` is its age in days) or `few_days` (fewer than 5 of the 7 days have measures in that hour, half the 5-minute slots or more; `days` is how many do). `days` counts the days that have, known or not. `now` is left out when half the slots of the last hour have no measure. A reading older than 2 hours is no longer served (no `usual` at all), and the lists of topics and of groups leave `usual` out while the last reading took more than 10 seconds (the headers and the flow keep it)."
+      required: [days]
+      properties:
+        value: {type: number}
+        now: {type: number}
+        days: {type: integer}
+        reason: {type: string, enum: [short_history, few_days], description: "Why `value` is absent."}
+        age_days: {type: integer, description: "With `short_history`, the age of the series in days (rounded down)."}
+    TopicUsual:
+      type: object
+      description: What a topic usually does at this hour, live only.
+      properties:
+        rate:
+          allOf:
+            - $ref: "#/components/schemas/UsualFigure"
+          description: What is produced into the topic, in msg/s.

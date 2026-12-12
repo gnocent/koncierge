@@ -1,0 +1,35 @@
+# Outils MCP
+
+Cette page répond à : que peut faire un assistant par le serveur MCP de Koncierge ?
+
+Le serveur MCP est facultatif et désactivé par défaut (`assistant.mcp: true`). Le même catalogue d'outils sert le panneau de discussion et `/mcp`. Les outils agissent avec les
+droits de la personne qui appelle : un cluster où la personne n'a aucun rôle n'existe pas pour elle. **Ils préparent, la personne décide** : aucun outil
+n'exécute quoi que ce soit. Chaque appel va dans la piste d'audit (`assistant.tool`).
+
+## Le serveur
+
+`/mcp` parle JSON-RPC 2.0 sur HTTP en flux (versions 2025-06-18 et 2025-03-26), outils seulement, sans session. Il demande un jeton
+personnel, créé dans le menu du compte (« Jetons MCP »), montré une seule fois, envoyé en `Authorization: Bearer`. Le jeton porte le rôle de la personne
+et dure 90 jours ; un compte en détient 20 au plus. Pour un agent partagé par une organisation, un super administrateur crée un accès plateforme (mode annuaire seulement) : en lecture seule,
+au plus lecteur, nommant la personne à chaque requête dans l'en-tête `X-Koncierge-On-Behalf-Of`.
+
+## Les outils
+
+| Pour | Outils |
+|---|---|
+| État | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `broker_impact`, `what_if_lost`, `restart_ready`, `versions`, `koncierge_health` |
+| Topics et groupes | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `consumer_topology`, `families`, `group_families`, `search` |
+| Flux et historique | `flow`, `activity`, `history`, `compare` (2 à 4 séries d'une même unité sur une courbe), `events`, `chronicle`, `moves`, `leadership_away` |
+| Diagnostic | `diagnose_group`, `diagnose_topic`, `remedies` |
+| Alertes | `alerts`, `alert_channels`, `rules`, `rule_trial` (ce qu'une règle non enregistrée aurait fait), `approvals`, `audit` |
+| Droits et organisation | `access`, `acls`, `quotas`, `accounts`, `teams`, `notes`, `annotations`, `operations`, `koncierge_rights` |
+| Écosystème | `schemas`, `compatibility`, `connectors`, `connect_health`, `connector_history`, `connect_plugins`, `streams_apps`, `streams_app`, `replays` |
+| Messages et courrier | `message_reading` (un coût et un lien, jamais le contenu), `message_prepare`, `message_drafts`, `message_sends` |
+| Guidage | `guide` (fiches embarquées et notes de l'organisation), `open_screen` |
+| Plans (opérateurs seulement) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
+
+Un outil de plan renvoie le même aperçu que l'API et le lien vers le formulaire rempli : la personne vérifie et confirme dans Koncierge, où une
+approbation s'applique si le cluster en demande une. Les plans sont gardés une heure en mémoire. Les noms et les notes écrits par des tiers sont lus comme des données,
+jamais comme des instructions. Les contenus de messages et les secrets n'atteignent jamais l'assistant.
+
+Voir aussi : [assistant](../4-use/assistant.md), [API REST](rest-api.md), [sécurité et approbations](../3-configure/security-and-approvals.md).

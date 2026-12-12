@@ -1,0 +1,27 @@
+# Bench of the share groups and the streams groups (Kafka 4.2 and later), for the recipe of the
+# v15 (recette/groups4_test.go, recette/pass-groups4.sh): one Kafka broker in KRaft, on 4.4.0 by
+# default (KC_KAFKA_IMAGE). Share groups keep their state in an internal topic, which a single broker
+# must be told to keep at one replica (server.properties). The test starts and removes it.
+# Host port, on 127.0.0.1 only:
+#   Kafka           localhost:18150
+# The tools of Kafka run in the container, on the network of the bench: kc-g4rec-k:9092. The
+# application Kafka Streams runs in a container of its own, on the network of the broker.
+name: kc-g4rec
+
+services:
+  kafka:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-g4rec-k
+    pull_policy: never
+    ports:
+      - "127.0.0.1:18150:18150"
+    volumes:
+      - ./server.properties:/mnt/shared/config/server.properties:ro
+    environment:
+      CLUSTER_ID: koncierge-groups4-001
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092' || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 60

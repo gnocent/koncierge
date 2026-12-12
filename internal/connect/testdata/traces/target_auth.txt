@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: java.sql.SQLException: FATAL: password authentication failed for user "connect" (password=Sup3r-S3cret-Pw)
+Caused by: org.postgresql.util.PSQLException: FATAL: password authentication failed for user "connect"

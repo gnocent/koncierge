@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Couldn't start JdbcSinkConnector due to configuration error
+Caused by: java.net.ConnectException: Connection refused (Connection refused)

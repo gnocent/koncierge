@@ -1,0 +1,536 @@
+# Reference of every section of the configuration. It is not meant to be started
+# as it is: koncierge.example.yaml is the bootstrap (listening, storage, super
+# administrators, directory, first clusters), and in service most of what is below
+# is set in the database, by a super administrator on the Settings screen (see
+# "Settings in the database" in the README), or imported from a file with the same
+# sections. Copy the block you need, remove the "# " in front of its lines, and put
+# it in koncierge.yaml (bootstrap) or in the settings. No secret is written in a
+# configuration: each one comes from a file (*_file), readable by Koncierge only.
+# Nothing here is active but the simulated cluster at the end, so that the file
+# itself passes `koncierge check`.
+
+# Each problem of the home screen that lasts is notified, then its end. Without
+# a channel the Alerts screen still shows them.
+# alerts:
+#   min_duration: 2m
+#   exclude: [no_reader, disk_imbalance, collection_partial, leaders_not_preferred, members_unbalanced, leadership_away, eager_rebalances]
+#   # A disk that the trend of the last 7 days fills within this many days is a problem
+#   # (disk_saturation, host_disk_saturation); 0 turns the whole projection off.
+#   saturation_days: 7
+#   # The share of its fullest log directory above which the disk of a broker is a problem
+#   # (disk_full), and that the preview of a plan warns of: 60 to 90 by steps of 5. Per cluster
+#   # in `clusters`; in force without a restart.
+#   disk_target:
+#     default: 85
+#     clusters:
+#       kafka-prod-par1: 80
+#   # A group that nobody reads and whose position has not moved for this many days no longer
+#   # weighs on the color of its family (it stays listed); 0 never sets a group aside. Keep it
+#   # under offsets.retention.minutes of the brokers (7 days by default).
+#   abandoned_days: 3
+#   # A topic that is usually written to and goes quiet is a problem (producer_silent).
+#   # Usually written to: more than min_rate messages a minute on average over the last 7 days.
+#   # Quiet: no write for `silence`. silence: 0 judges only the topics of the exceptions (none
+#   # with a silence above 0: the detector is off). An exception (the first `match`, a regular
+#   # expression found in the name, that fits wins) has its own silence, 0 for never. A topic fed
+#   # by a batch is quiet between two runs: without an exception it is a problem every day. The
+#   # silence must be longer than the gap between two runs.
+#   producer_silent:
+#     min_rate: 1
+#     silence: 1h
+#     topics:
+#       - {match: "^facturation\\.exports-", silence: 26h}   # nightly batch
+#       - {match: "^tmp\\.", silence: 0}                      # never raised
+#   # How the channels notify. Kept in the settings and in force without a restart. public_url is
+#   # the address of Koncierge as the readers of a message reach it, with no path: the messages
+#   # carry a link to the alert, to the rule of an event or to the approval (never deduced from a
+#   # request; empty: no link). A channel with no entry here hears every severity and sends no
+#   # reminder. min_severity (info, warn, severe) is the least severity it hears. reminder (0, or 5m
+#   # to 24h) is how often it repeats, in one message per channel and cluster, the alerts that
+#   # nobody has taken; taking an alert, closing it or silencing it stops it. A message that carries
+#   # a reminder has the phase "reminder" and an "alerts" list; a request of approval, then its
+#   # decision (executed, failed, refused), has the phase "approval" and an "approval" object (the
+#   # action, its target, who asked and decided, the reasons typed; never the request); a test of a
+#   # channel has the phase "trial"; every message of an alert has its "episode" and a "link". The
+#   # channels are named webhook, mail, team:<team>:webhook and team:<team>:mail. type (webhook
+#   # channels only) is generic (the default), teams, mattermost or template; template is then
+#   # a JSON body with {{.Titre}}-style variables (16 KiB at most, never exported). max_per_hour
+#   # (0 to 1000, 0 for none) caps the messages of the channel per hour of the clock: severe alerts
+#   # and requests of approval always go through, the rest is held and sent as one digest.
+#   notify:
+#     public_url: https://koncierge.exemple.local
+#     channels:
+#       - {channel: webhook, min_severity: severe, reminder: 15m}
+#       - {channel: "team:payments:mail", min_severity: warn, reminder: 1h}
+#       - {channel: "team:payments:webhook", type: mattermost, max_per_hour: 20}
+#   # The links of your team to what it does about a problem, shown at the foot of "what to do" of the
+#   # problems of their kind (kind: a kind of problem that Koncierge recognises, such as retention_risk;
+#   # empty: every problem). label: 1 to 80 characters; url: http:// or https://; 50 entries at most.
+#   # Kept in the settings and in force without a restart.
+#   procedures:
+#     - {label: "Wiki: Kafka", url: https://wiki.exemple.local/kafka}
+#     - {kind: retention_risk, label: "Wiki: retention and lag", url: https://wiki.exemple.local/kafka/retention}
+#   # A certificate that Koncierge reads (the brokers, the controllers, the Schema Registry, Connect,
+#   # the agents, and the TLS files of the clusters) is a problem (cert_expiring) when it ends in
+#   # less than `warn`, and a severe one in less than `severe` or once it has ended. The one of the
+#   # chain that ends first counts: the intermediate authority too. Days (30d) or hours (36h).
+#   certificates:
+#     warn: 30d
+#     severe: 7d
+#   # Thresholds of your own: a problem rule_crossed for each rule that holds for `for`, and
+#   # that ends once it has not held for as long (min_duration does not apply to them).
+#   # metric is <scope>.<metric>, the value is in its unit (ratios 0 to 1, bytes/s, seconds...):
+#   #   broker.<any metric of the brokers: network_idle, request_handler_idle, process_cpu,
+#   #     bytes_in, under_replicated_partitions, produce_p99_ms...>
+#   #   host.cpu_busy, host.memory_used_ratio, host.fs_used_ratio (by mount point),
+#   #     host.net_receive_bytes, host.net_transmit_bytes, host.disk_read_bytes, host.disk_written_bytes
+#   #   group.lag_seconds (behind in time), group.lag_messages
+#   #   topic.produced (messages/s), topic.bytes (size on disk)
+#   # op is <, <=, > or >= (quote it); severity is info, warn (default) or severe; clusters,
+#   # brokers (or the hosts that run them) and match (a regular expression on the name of a
+#   # host, group or topic) are optional. A value that is not measured is never a crossing.
+#   # Each rule is also drawn as a line on the curves it is about (broker, host, group, topic).
+#   rules:
+#     - name: network-threads-busy
+#       metric: broker.network_idle
+#       op: "<"
+#       value: 0.3
+#       for: 5m
+#       severity: warn
+#       brokers: [1, 2]
+#     - name: payments-late
+#       metric: group.lag_seconds
+#       op: ">"
+#       value: 120
+#       for: 10m
+#       severity: severe
+#       clusters: [prod]
+#       match: "^payments-"
+#       # except sets aside the objects whose name this regular expression finds (like match, not
+#       # for a broker metric). off_in lists the environments where the rule is not followed
+#       # (production, backup, preproduction, qualification, integration, development, and
+#       # undeclared for the clusters that declare none).
+#       except: "^payments-batch-"
+#       off_in: [integration, development]
+#     # A relative rule compares with the same quantity earlier: vs is 1h (an hour before) or 1d
+#     # (the day before, same hour), value is then a variation in % from that reference, and
+#     # floor (in the unit of the metric) ignores the rule while the reference is under it. With
+#     # no reference (a gap in the series, a reference of 0) the rule says nothing. Not for the
+#     # metrics without a stored series (host.net_receive_bytes, host.net_transmit_bytes).
+#     - name: chute-production
+#       metric: topic.produced
+#       vs: 1d
+#       op: "<"
+#       value: -50
+#       floor: 10
+#       for: 10m
+#       match: "^prod\\."
+#     # and adds conditions (two at most) to the main one: the rule holds for an object when all of them hold for it,
+#     # for the whole duration. Each one is a metric, an op and a value alone (no vs, no floor), about the same objects
+#     # as the main metric (brokers with brokers, a host with host metrics, a mount point with host.fs_used_ratio, a
+#     # disk with host.disk_read_bytes and host.disk_written_bytes). An object with no value for one of them does not cross.
+#     - name: saturated-host
+#       metric: host.cpu_busy
+#       op: ">"
+#       value: 0.9
+#       for: 10m
+#       and:
+#         - {metric: host.memory_used_ratio, op: ">=", value: 0.85}
+#   # The problems that Koncierge recognises by itself (the kinds of the home screen: retention_risk,
+#   # group_stuck, disk_full...) are followed everywhere, except group_emptied, which is off by
+#   # default. shipped lists only what differs: the environments where a problem is not followed
+#   # (same names as off_in of a rule). A problem that says Koncierge no longer sees the cluster,
+#   # no longer records or speaks to another one (collection_failed, storage_failed, cluster_changed)
+#   # cannot be cut. An empty off_in follows the problem everywhere; no entry gives its default back.
+#   shipped:
+#     - {name: retention_risk, off_in: [integration, development]}
+#     - {name: group_emptied, off_in: [qualification, integration, development, undeclared]}
+#   # Three thresholds are shipped as rules (U-54), followed in every environment: produce_failures and
+#   # fetch_failures (the share of the requests that fail, above 0.1 for 5 minutes, warn; nothing under one
+#   # request a second) and file_descriptors (the share of the file descriptors open, above 0.9 for 5
+#   # minutes, severe). Only these three take a value (a share from 0 to 1) and a duration (for) here; the agents
+#   # must export the totals of the requests and the descriptors (the rules file of Koncierge, banc-consoles/collect).
+#   #   - {name: produce_failures, value: 0.2, for: 10m, off_in: [integration, development]}
+#   # A notification on an event of the journal (the same types as the timeline): once, when the
+#   # event is seen, with no beginning and no end. types: at least one of broker_joined, broker_left,
+#   # broker_config_changed, topic_created, topic_deleted, topic_config_changed, partitions_added,
+#   # group_created, group_deleted, acl_added, acl_removed, leader_changed, isr_shrunk, partition_offline...
+#   # (a wrong type is refused, with the full list); match (a regular expression on the name of the object: topic,
+#   # group, broker), except (a regular expression that sets an object aside), clusters, off_in (the environments where the rule
+#   # is not followed, as for the thresholds) and severity (info, warn by default, severe) are optional. The names are
+#   # shared with alerts.rules. A burst (400 topics created) is one notification: the first three
+#   # names and the count. The teams that own the topics or groups of the events hear it too, and a
+#   # silence of the cluster or of the object holds it back for good.
+#   events:
+#     - name: topics-prod-supprimes
+#       types: [topic_deleted]
+#       match: "^prod\\."
+#       except: "^prod\\.tmp-"
+#       off_in: [integration, development]
+#       severity: severe
+#     - name: changements-de-droits
+#       types: [acl_added, acl_removed, topic_config_changed, broker_config_changed]
+#       severity: warn
+#   # header_files: header name -> file with its value (a token); never in the YAML, never exported.
+#   webhook: {url: https://chat.example/hook, header_files: {Authorization: /run/secrets/chat-token}}
+#   mail:
+#     addr: smtp.example:25
+#     from: koncierge@example
+#     to: [kafka-oncall@example]
+#     username: koncierge
+#     password_file: smtp.pw
+
+# Teams own topics, groups and principals by their names, on every cluster. Each
+# pattern is a regular expression found anywhere in the name (anchor it with ^
+# and $), like the families; a principal is matched as Kafka writes it, User:alice.
+# The first team that matches, in this order, owns the object; what none claims
+# is "without team". The team is shown on the topics, the groups and the
+# principals of the security screen, filtered in the lists, and gathered in the
+# Teams tab of the organization. An alert that touches a topic or a group of a team
+# also goes to the webhook and the mail of that team, on top of the global ones;
+# the mail goes through the relay of alerts.mail, only the recipients change.
+# Without teams nothing is owned, and nothing changes.
+# teams:
+#   - name: payments
+#     topics: ["^payments\\.", "^billing$"]
+#     groups: ["^payments-"]
+#     principals: ["^User:payments-"]
+#     webhook: {url: https://chat.example/hooks/payments}
+#     mail: {to: [payments-oncall@example]}
+#   - name: data
+#     topics: ["^etl\\."]
+#     groups: ["^etl-"]
+
+# The figures of every cluster, down to the partition, and its journal, pushed
+# to the observability stack of the organization. Off by default: without this
+# block nothing is started and nothing connects. otlp, elastic or both. Names,
+# configurations and figures go out, never the contents of the messages. Every
+# interval (1m by default, 15s at least) a cluster sends at most max_series
+# series (500000 by default): the cluster, then its brokers, topics, groups,
+# groups on a topic, partitions (one series per replica) and groups on a
+# partition; the first level that does not fit is cut, the biggest first, the
+# next ones are dropped, and the cut is counted. max_series counts series, not
+# OTLP data points: a series is one Elastic document and a few OTLP points, so
+# 500000 series are about a million points. A target that is still busy
+# with the last period skips the next one; it is counted too, never queued.
+# The state of each target is on /metrics (koncierge_export_*), and
+# `koncierge check` tries each target without sending any figure. A 404, 405 or
+# 415 from the OTLP endpoint is a wrong url: it is shown as rejected and tried
+# again, nothing is given up. With setup on, the least an Elasticsearch key
+# needs is, as cluster privileges, monitor (only for `koncierge check`),
+# manage_ilm and manage_index_templates and, on koncierge-*, auto_configure,
+# create_index, create_doc, view_index_metadata and manage (the policies of the
+# lifecycle run with the rights of that key: without manage they never roll
+# over; the README gives the role).
+# export:
+#   interval: 1m
+#   max_series: 500000
+#   # OTLP/HTTP in protobuf: /v1/metrics and /v1/logs are added to the url. The
+#   # value of a header comes from a file: the settings kept in the database hold no
+#   # header inline, not even a tenant, so each one is a file of header_files.
+#   otlp:
+#     url: https://otel-collector.example:4318
+#     header_files: {Authorization: otlp-authorization.txt}
+#     ca_file: ca.pem
+#   # _bulk into the data streams koncierge-metrics, koncierge-lag and
+#   # koncierge-events (prefix). The first send puts their templates, mappings
+#   # and lifecycle policies in place (setup; an existing policy is never changed).
+#   # Either username and password, or api_key.
+#   elastic:
+#     urls: [https://es1.example:9200, https://es2.example:9200]
+#     api_key_file: elastic-api-key.txt
+#     # username: koncierge
+#     # password_file: elastic.pw
+#     ca_file: ca.pem
+#     prefix: koncierge
+#     setup: true
+#     bulk_max_docs: 2000
+
+# The assistant, off by default. It reads with the rights of the person, and
+# prepares plans that the person confirms in Koncierge: it never executes.
+# mcp serves its tools on /mcp to the assistants of the users, each with a
+# personal token (Account menu, MCP tokens). url and model open the chat panel
+# on an OpenAI-compatible endpoint; the topology, the names and the figures of
+# the clusters go there, never the contents of the messages. models adds other
+# models the person may choose in the panel, to compare their answers; model
+# stays the default. A model without its own url shares the endpoint and the
+# key above; with its own url, it takes only its own key. timeout bounds a
+# whole answer, 2m by default, up to 9m: a model that reasons before it
+# answers, or a slow endpoint, needs more.
+# With url, each alert that is confirmed also gets a short comment of the
+# assistant (default model, read tools only, nothing is ever started), after
+# its diagnosis: alert_comments is the most per hour, 20 by default, 0 for
+# none; language is that of the comments and of the diagnosis, en (default) or fr.
+# assistant:
+#   mcp: true
+#   url: https://llm.internal.example/v1
+#   model: gemma-4-31b-it
+#   label: Gemma 4 31B
+#   api_key_file: llm.key
+#   alert_comments: 20
+#   language: en
+#   models:
+#     - name: qwen3.8-27b
+#       label: Qwen 3.8 27B
+#       timeout: 5m
+#     - name: muse-glimmer-30b
+#       label: Muse Glimmer 30B
+#       url: https://llm2.internal.example/v1
+#       api_key_file: llm2.key
+#       timeout: 5m
+
+# Masking of message fields, for every account, operators included, except the
+# exempted ones. The fields are masked when the messages are read in Koncierge
+# (the messages, the live tail, the preview of a replay, the API), after the
+# decoding of JSON, Avro, Protobuf and JSON Schema; the messages in Kafka are not
+# changed. topics are names where * stands for any run of characters; fields are
+# key, value, value.<path> (segments separated by dots, * for a whole segment) or
+# headers.<name>; the longest path wins, and an exact topic name wins over a
+# pattern. method is one of: all, email, first-1 to first-4, last-1 to last-4,
+# initials, number-to-zero, number-to-negative-one, number-to-null, hash, none.
+# hash replaces the value by a fingerprint (h: and 16 characters, HMAC-SHA256 with the
+# key of masking.hash_key_file): the same value gives the same fingerprint in every
+# topic and after a restart, a new key changes them all; a rule hash without the key
+# refuses to start. A number or a boolean is hashed on its text and becomes a string,
+# null stays null, an object or an array is hidden whole. hash_key_file is a file of 32
+# bytes at least, readable by Koncierge only (the key is never written here). category is a free label. A field aimed at in
+# a value that cannot be decoded masks the whole value. exempt.groups (auth.mode ldap only) are directory groups, users
+# are account names; with auth.mode none nobody is exempted.
+# masking:
+#   rules:
+#     - name: pci-cards
+#       topics: ["payments.*", "billing"]
+#       fields: [value.card.number, value.customer.email]
+#       method: last-4
+#       category: pci
+#     # - name: pii-email-hash          # needs hash_key_file below
+#     #   topics: ["payments.*"]
+#     #   fields: [value.customer.email]
+#     #   method: hash
+#     #   category: pii
+#     - name: customer-keys
+#       topics: ["*"]
+#       fields: [key, headers.customer-id]
+#       method: all
+#   # hash_key_file: /etc/koncierge/hash.key
+#   exempt:
+#     groups: ["cn=pci-auditors,ou=groups,dc=example,dc=org"]
+#     users: [alice]
+
+clusters:
+  # A simulated cluster, so that the example starts and passes `koncierge check`
+  # without Kafka. Replace it by your own cluster, just below.
+  - id: sim
+    name: Simulated
+    # What the cluster is for, one of production, backup, preproduction,
+    # qualification, integration, development (in that order of priority), or
+    # nothing: a cluster that declares none comes last, and the interface says so.
+    # Where the screens put the clusters that need attention first, the environment
+    # decides. A cluster has only one.
+    # environment: development
+    sim: small
+
+  # Your cluster: remove the "# " in front of the lines you need (the sentences
+  # stay comments), then the simulated cluster above.
+  # - id: prod
+    # name: Production
+    # bootstrap: [kafka-1.example:9093, kafka-2.example:9093, kafka-3.example:9093]
+    # The password of the account comes from a file, never from this one.
+    # sasl: {mechanism: SCRAM-SHA-512, username: koncierge, password_file: kafka.pw}
+    # tls: {enabled: true, ca_file: ca.pem}
+    # mTLS: cert_file and key_file, or keystore_file and keystore_password
+    # (PKCS12), with truststore_file and truststore_password for the CA; the
+    # store passwords may come from truststore_password_file and
+    # keystore_password_file. Every certificate file needs enabled: true.
+    # With a client certificate and no SASL, Kafka names Koncierge by the certificate:
+    # tell it which name, as the ACLs of the cluster write it (nothing is guessed). The
+    # whole DN, the most specific RDN first, or the short name that
+    # ssl.principal.mapping.rules of the listener make of it. Without this key,
+    # the protection that keeps Koncierge from removing its own rights cannot apply,
+    # and a change that takes a right on the cluster or on every resource of a type
+    # (the wildcard *) is refused; `koncierge check` shows the key beside the
+    # subject of the certificate, and warns when it is missing. It is required
+    # when actions.security is open: the configuration is refused without it.
+    # principal: "User:CN=koncierge,O=Banc,C=FR"
+    # Brokers are grouped by advertised host name by default. When every broker
+    # advertises the same name (all in Docker, behind a load balancer), the map
+    # names the machine of each node; a pattern on the advertised name is the
+    # other option (hosts: {pattern: "^(?P<host>kafka-[a-z0-9]+-[0-9]+)"}).
+    # The same section tells where the node_exporter of each host listens (port 9100 when
+    # port is left out): any of port, names, path, scheme, username, password_file, tls or
+    # sim: true starts the reading of the CPU, memory, file systems, disks and network of
+    # each host, linked to its brokers by the host name. The node_exporter of a host is at
+    # the host name its first broker announces and the port, unless names gives its address
+    # by the name of the host as the map shows it (names: {kafka-a: "10.0.0.1:9100"}).
+    # pattern and map alone read nothing.
+    # hosts:
+    #   map: {1: kafka-a, 2: kafka-a, 3: kafka-b, 4: kafka-b, 5: kafka-c, 6: kafka-c}
+    #   # port: 9100
+    #   # names: {kafka-a: "10.0.0.1:9100"}
+    # Roles of this cluster by directory group (auth.mode ldap only): these
+    # groups, not those of auth.ldap, give the roles of the people on this
+    # cluster. Someone in none of them does not see it: its screens, API, journal,
+    # alerts, assistant and MCP answer as if it did not exist (404). A cluster
+    # without access keeps the global groups; with local accounts, `koncierge
+    # user add NAME -role reader -cluster prod=operator` gives roles per cluster.
+    # access:
+    #   reader_groups: ["cn=banc-readers,ou=groups,dc=banc,dc=local"]
+    #   operator_groups: ["cn=banc-operators,ou=groups,dc=banc,dc=local"]
+    # Topic contents: for the operators, every reading audited. enabled: false
+    # closes them, readers: true opens them to the reader role. The messages that
+    # follow the format of the Schema Registry below are shown decoded to the same
+    # people, and a replay needs this right too.
+    # messages: {enabled: true, readers: false}
+    # The Schema Registry of the cluster (API of Confluent, default context): its
+    # subjects and schemas are shown, and the messages that follow its format are
+    # decoded (Avro, Protobuf, JSON Schema). Several urls are tried in turn, 10 s
+    # per call. At most one kind of authentication: username with password or
+    # password_file (basic), or token or token_file (Bearer). tls is for https://
+    # addresses: ca_file, and cert_file with key_file for a client certificate.
+    # Koncierge only reads it, tests the compatibility of a schema without
+    # registering it, and, where actions are open, changes compatibility levels.
+    # Without this block nothing changes. sim: true is a registry simulated in the
+    # process, for a simulated cluster (sim:) only; sim_history: true then has it keep
+    # its history in the topic _schemas of the simulated cluster (versions dated over
+    # twenty months, then every gesture), for the screens of the history of a schema.
+    # sim_contexts: true (simulator only, like sim_history; not a production option) gives it two
+    # contexts (.paris, .reprise-2025) besides the default one, for the demonstration and the tests.
+    # The dates of the versions: Koncierge reads the topic where the registry keeps its
+    # schemas (history_topic, _schemas when absent; empty: none is read, and the dates
+    # then come from what Koncierge sees between two readings), on this cluster or on
+    # the one that history_cluster names. It needs Describe and Read on that topic,
+    # and no right on a group.
+    # schema_registry:
+    #   urls: [https://registry.example:8081]
+    #   history_topic: _schemas
+    #   username: koncierge
+    #   password_file: registry.pw
+    #   tls: {ca_file: ca.pem}
+    # The Kafka Connect clusters that work on this cluster (their REST API), each
+    # with a name that stands in the addresses of the interface: letters, digits and
+    # hyphens. Any worker answers for its whole cluster, so the urls are the workers
+    # to try in turn. Same authentication and tls as the registry. The state is read
+    # every 30 s; a connector or a task that fails is a problem, an event of the
+    # journal and an alert. The secrets of the settings of a connector are masked
+    # (a name that holds password, pwd, passwd, secret, token, credential or jaas), and never go
+    # to the assistant. Where actions are open, connectors are paused, resumed,
+    # restarted, created, changed and deleted, each with its preview. Without this block
+    # nothing changes. sim: true instead of urls is a Connect simulated in the
+    # process, for a simulated cluster (sim:) only.
+    # connect:
+    #   - name: main
+    #     urls: [https://connect1.example:8083, https://connect2.example:8083]
+    #     token_file: connect.token
+    #     tls: {ca_file: ca.pem}
+    #     # Settings whose value is a secret besides those above (exact names, case ignored):
+    #     secret_settings: [source.cluster.foo]
+    # The internal metrics of the brokers, read every minute (10 s per call, 16 agents at a
+    # time) from the agent in the JVM of each broker: the jmx_exporter (source: prometheus,
+    # its page; the rules of banc-consoles/collect/jmx-exporter-kafka.yml, or the Kafka example
+    # of its project) or Jolokia (source: jolokia). Twenty-one metrics under the same names
+    # whatever the agent; curves on the page of a broker, problems (a silent agent, request
+    # threads idle under 20 % of the last 5 minutes), koncierge check, the export, the
+    # assistant. The address of an agent is the host the broker announces plus port (required, even
+    # when brokers names every broker: the one that joins later has no override), unless
+    # brokers gives another (id: host:port). path is /metrics, or /jolokia/ for Jolokia, when
+    # left out; scheme http or https; username with password_file is a basic authentication;
+    # tls like the sections above. A simulated cluster (sim:) takes sim: true instead. Without
+    # this block nothing is read and nothing changes.
+    # metrics:
+    #   source: prometheus
+    #   port: 7071
+    #   # scheme: https
+    #   # username: koncierge
+    #   # password_file: agent.pw
+    #   # tls: {ca_file: ca.pem}
+    #   # brokers: {3: "kafka-c.example:7072"}
+    # The controllers of a KRaft cluster, to read the log of the metadata (__cluster_metadata) by a
+    # Fetch, and date the events at the time of their record. addresses is the listener of the
+    # controllers (all of them, tried in turn; required); tls and sasl are its own, those of
+    # the cluster are not used for it (same fields, same *_file). It takes ClusterAction and
+    # Describe on the cluster, on that listener; without them a problem is raised,
+    # koncierge check names the right that is missing, and the captures date the events as
+    # before. Without this block nothing is read and nothing changes.
+    # controller:
+    #   addresses: [ctrl1:9093, ctrl2:9093, ctrl3:9093]
+    #   tls: {enabled: true, ca_file: ctrl-ca.pem}
+    #   sasl: {mechanism: SCRAM-SHA-512, username: koncierge, password_file: ctrl.pw}
+    # The cluster only reads until this opens the changes, to operators. The
+    # guardrails bound what the forms propose; beyond one a preview warns, or
+    # refuses when strict is true. Throttles are in MiB/s.
+    # actions:
+    #   enabled: false
+    #   # The security of Kafka (ACLs, SCRAM accounts, quotas) changes only when this
+    #   # is true as well as enabled: an ACL can lock an application out, and Koncierge
+    #   # itself, so a change that takes a right from the account of sasl.username is
+    #   # refused. The password of an account is shown once and kept nowhere.
+    #   security: false
+    #   # Producing messages (a batch of 1 to 100, 1 MiB at most, from the Messages screen) only
+    #   # opens when this is true as well as enabled. Koncierge writes with its own account, so
+    #   # the ACLs of Kafka do not hold an operator back: only the roles of Koncierge do. Every
+    #   # message written carries the header koncierge-produced, the number of its journal entry.
+    #   produce: false
+    #   # Families of actions that wait for the agreement of a second operator of the
+    #   # cluster instead of running: destructive (the actions that ask to type a name
+    #   # again), topics (topic.*, except the replay), messages (producing, and the
+    #   # replay), offsets (the positions of the groups, and deleting a group or removing one
+    #   # of its members), placement, security (ACLs, SCRAM, quotas), ecosystem (schemas,
+    #   # connectors, tasks), or all. The execution becomes a request that another
+    #   # operator approves or refuses in the Approvals tab, and runs under his name;
+    #   # a request expires after 24 hours. It needs enabled: true and an auth.mode that
+    #   # knows its people (with none a request could never be approved: koncierge check
+    #   # says so).
+    #   approval: [destructive, security]
+    #   # A replay produces again a range of a topic, with its filters, on a topic of the same
+    #   # cluster (its own included) or of another configured one (operator of both, both
+    #   # open to actions). max_replay_messages bounds it (the messages that
+    #   # pass the filters, 100000 by default): beyond it the replay is refused, strict
+    #   # or not (a negative value is an error). It needs the right to read the messages
+    #   # (messages above) as well as this one.
+    #   guardrails: {max_partitions: 1000, max_replication: 5, min_throttle_mib: 10, max_throttle_mib: 500, max_replay_messages: 100000, strict: false}
+    # Families on the flows: the first segments of the name (. - _) by default.
+    # families:
+    #   depth: 2
+    #   group_depth: 1
+    #   rules:
+    #     - {match: "^prod\\.([a-z]+)\\.", name: "$1"}
+    # config_interval and logdir_interval, left out, follow the size of the
+    # cluster: 30s up to 1,250 topics, 10m at 25,000; 30s up to 25,000
+    # partitions, 2m at 100,000.
+    # consumer_offsets reads the commits and the rebalances of the groups as Kafka writes them in
+    # __consumer_offsets, at their exact time: true by default on a real cluster, and it takes Read
+    # on that topic (without it the captures are used instead, and koncierge check says so). false
+    # turns it off. A simulated cluster plays one only with true.
+    # collect: {topology_interval: 30s, offsets_interval: 15s, consumer_offsets: true}
+    # What the retention costs on disk (measured, v18, pessimistic profile; see "Scale" in the README): the size
+    # follows a sawtooth of one week, since a week file is only deleted whole: 15 to 22 days are kept for 360h.
+    # At a tenth of the size (10,000 partitions, 400 groups): 0.6 to 0.8 GiB over the cycle, 1.3 GiB at the highest
+    # with the fine and coarse tiers full, and 20 MiB for each day of history more (topology: 720h, a profile at
+    # 30 days, comes to about 1.7 GiB). At 100,000 partitions, about ten times that, extrapolated: 13 to 15 GiB at
+    # the highest, 17 to 20 GiB at 30 days. The disk receives far more than it keeps: 5.5 GiB written an hour at a
+    # tenth of the size.
+    # By nature: fine and coarse are the offsets samples of each partition (97 % of what is written); aggregates and
+    # topology are the detail (the series per topic and per group, the topology at a date): 360h (15 days) at least,
+    # a save of the settings refuses less and asks for a confirmation to go above; a file already under it starts,
+    # with a warning in the log. events is the journal of the changes (brokers, topics, groups, ACL, log directories):
+    # 4320h (180 days) by default, and never under topology. The events told per partition (leader_changed,
+    # isr_shrunk, isr_expanded, partition_offline, partition_online, replicas_changed, reassignment_started,
+    # reassignment_finished) are not kept past topology. The change is read at the next start.
+    # retention: {fine: 3h, coarse: 72h, aggregates: 360h, topology: 360h, events: 4320h}
+
+  # A simulated cluster, without Kafka: presets small, large (100,000
+  # partitions), demo (a machine lost, a reassignment...) and showcase2,
+  # showcase3, showcase5 (2, 3 and 5 racks, twelve hours of incidents for a
+  # sim_replay of 12h), wide (one group reads 2,000 topics) and dense (96
+  # brokers: the dense map), agents (small, whose simulated agents of metrics are not all
+  # well: see metrics and hosts below), mute (small, whose broker 7 says nothing to the
+  # collection a few seconds after the start: the screens show it stale) and streams (small and
+  # three Kafka Streams applications, for the Streams tab). With sim_replay
+  # it starts that far in the past and plays at sim_speed until it catches
+  # up with the present; give it an empty data_dir.
+  # - id: demo
+  #   sim: demo
+  #   sim_replay: 15m
+  #   sim_speed: 60
+  # sim_fetch_delay (a duration, none by default) makes each fetch of 500 records of a simulated cluster take that long, as a distant
+  # broker would: for trying what the screen of a reading that goes on shows (its progress, « Arrêter et garder »).

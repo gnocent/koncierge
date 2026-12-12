@@ -1,0 +1,13 @@
+# Passage humain de la v3, sans Kafka : un cluster simulé ouvert aux actions.
+# Dans WSL, depuis le dépôt : bin/koncierge serve -config recette/passage-v3.yaml
+# Puis http://127.0.0.1:8090 ; le simulateur fait durer une copie au moins 30 s.
+server:
+  listen: 127.0.0.1:8090
+  data_dir: /tmp/koncierge-passage
+auth:
+  mode: none
+clusters:
+  - id: passage
+    name: Passage
+    sim: small
+    actions: {enabled: true}

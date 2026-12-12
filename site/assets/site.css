@@ -1,0 +1,196 @@
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:400;font-display:swap;src:url(polices/ibm-plex-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:600;font-display:swap;src:url(polices/ibm-plex-sans-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:700;font-display:swap;src:url(polices/ibm-plex-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:500;font-display:swap;src:url(polices/jetbrains-mono-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:700;font-display:swap;src:url(polices/jetbrains-mono-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Bai Jamjuree';font-style:normal;font-weight:400;font-display:swap;src:url(polices/bai-jamjuree-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Bai Jamjuree';font-style:normal;font-weight:500;font-display:swap;src:url(polices/bai-jamjuree-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Bai Jamjuree';font-style:normal;font-weight:600;font-display:swap;src:url(polices/bai-jamjuree-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Bai Jamjuree';font-style:normal;font-weight:700;font-display:swap;src:url(polices/bai-jamjuree-latin-700-normal.woff2) format('woff2')}
+:root{--bg:#f3f5fa;--surface:#fff;--ink:#131a2b;--muted:#5b6478;--line:#d9deea;--accent:#4655d4;--accent2:#0ea5c6;
+  --ok:#2e9468;--warn:#d98a12;--bad:#d43b3b;--idle:#8b95b5;
+  --font:'Bai Jamjuree',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+  /* the drawings keep the product's own face */
+  --font-dessin:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+html{background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
+body{margin:0}
+#maille{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+h1,h2,p,ul{margin:0}
+a{color:inherit}
+/* ---------- chrome flottant ---------- */
+.chrome{position:fixed;z-index:20;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:18px 28px;pointer-events:none}
+.chrome>*{pointer-events:auto}
+.mark{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.02em;text-decoration:none}
+.mark svg{width:26px;height:26px}
+.links{display:flex;align-items:center;gap:14px;font-size:14px}
+.lang{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:rgb(255 255 255 / 72%)}
+.lang a{padding:7px 12px;text-decoration:none;color:var(--muted);font-weight:600}
+.lang a[aria-current]{background:rgb(19 26 43 / 86%);color:#fff}
+.gh{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;background:rgb(70 85 212 / 84%);color:#fff;font-weight:700;text-decoration:none;box-shadow:0 6px 18px rgb(70 85 212 / 30%)}
+.bar{position:fixed;z-index:21;top:0;left:0;height:3px;width:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transform-origin:0 50%;transform:scaleX(0)}
+.dots{position:fixed;z-index:20;right:22px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:14px}
+.dots button{all:unset;cursor:pointer;width:12px;height:12px;border-radius:50%;border:2px solid var(--ink);opacity:.35;transition:all .3s}
+.dots button.on{opacity:1;background:var(--accent);border-color:var(--accent);transform:scale(1.35)}
+.count{position:fixed;z-index:20;left:28px;bottom:22px;font:500 13px var(--mono);color:var(--muted);letter-spacing:.04em}
+.count b{color:var(--ink);font-size:20px}
+html.statique .dots,html.statique .count,html.statique .bar{display:none}
+/* ---------- texte ---------- */
+.kicker{font:700 15px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.h0{font-size:132px;line-height:.94;font-weight:700;letter-spacing:-.045em}
+/* white outline on every letter (half of the stroke is hidden under the fill), marked on the first and last titles, thinner on the others */
+.h0,.h1b{-webkit-text-stroke:.065em #fff;paint-order:stroke fill;stroke-linejoin:round;filter:drop-shadow(0 6px 10px rgb(19 26 43 / 14%))}
+.txt h2{-webkit-text-stroke:.05em #fff;paint-order:stroke fill;stroke-linejoin:round}
+.h0 .l{display:block}
+.h0 em{font-style:normal;color:var(--accent)}
+.lead{font-size:34px;font-weight:500;letter-spacing:-.02em;color:var(--muted)}
+.hint{display:flex;flex-direction:column;align-items:center;gap:8px;font:700 13px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--ink)}
+.hint svg{width:30px;height:46px;animation:bob 1.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(9px)}}
+.txt h2{font-size:58px;line-height:1;font-weight:700;letter-spacing:-.035em;margin-bottom:22px}
+.txt p{font-size:19px;line-height:1.5;color:var(--muted);margin-bottom:14px}
+.txt p b{color:var(--ink)}
+.legend{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;color:var(--muted)}
+.legend i{display:inline-block;width:22px;height:8px;border-radius:4px;margin-right:6px;vertical-align:middle}
+.num{font-size:440px;line-height:.8;font-weight:700;letter-spacing:-.06em;color:transparent;-webkit-text-stroke:2px rgb(70 85 212 / 16%);user-select:none;pointer-events:none}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:0 20px 50px rgb(19 26 43 / 12%)}
+.card .k{font:700 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--bad);margin-bottom:8px}
+.card .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1.05}
+.card .sub{font-size:15px;color:var(--muted);margin-top:6px;line-height:1.4}
+.card.two{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+.card.two .k{grid-column:1/-1}
+/* ---------- discussion ---------- */
+.chat{font-family:var(--font-dessin);background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 24px 60px rgb(19 26 43 / 14%)}
+.chat header{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin-bottom:14px}
+.chat header i{width:10px;height:10px;border-radius:50%;background:var(--ok)}
+.bub{border-radius:16px;padding:12px 14px;font-size:15px;line-height:1.45;margin-bottom:10px;max-width:92%}
+.bub.q{background:var(--accent);color:#fff;margin-left:auto;border-bottom-right-radius:4px}
+.bub.a{background:#eef1f7;border-bottom-left-radius:4px}
+.bub.a b{font-family:var(--mono);font-size:14px}
+.note{font-size:12px;color:var(--warn);border-top:1px dashed var(--line);padding-top:10px;margin-top:6px}
+/* ---------- dernière scène ---------- */
+.h1b{font-size:104px;line-height:.95;font-weight:700;letter-spacing:-.045em}
+.code{background:#131a2b;color:#dfe5f5;border-radius:18px;padding:22px 24px;font:14.5px/1.6 var(--mono);white-space:pre;overflow:auto;box-shadow:0 30px 70px rgb(19 26 43 / 30%)}
+.code .c{color:#8b95b5}
+.code .g{color:#63cfa2}
+.cta{display:flex;gap:14px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:16px 26px;border-radius:999px;font-size:18px;font-weight:700;text-decoration:none;border:2px solid var(--ink);background:rgb(255 255 255 / 30%)}
+.btn.main{background:rgb(19 26 43 / 84%);color:#fff}
+.foot{font:500 13px var(--mono);color:var(--muted);letter-spacing:.04em}
+/* the configuration panel: a slab in perspective that floats without end, and the cursor of the text being written */
+html.theatre .relief{perspective:1500px}
+html.theatre .relief .code{transform-origin:50% 50%;animation:flotte 8s ease-in-out infinite alternate;
+  box-shadow:-1px 1px 0 #2b3552,-2px 2px 0 #2b3552,-3px 3px 0 #283150,-4px 4px 0 #283150,-5px 5px 0 #242c49,-6px 6px 0 #242c49,-7px 7px 0 #202741,-8px 8px 0 #202741,-9px 9px 0 #1c2239,-10px 10px 0 #1c2239,-34px 44px 70px rgb(19 26 43 / 34%)}
+@keyframes flotte{from{transform:rotateY(11deg) rotateX(5deg) translateY(-7px)}to{transform:rotateY(5deg) rotateX(1.5deg) translateY(7px)}}
+.cur{display:inline-block;width:0;height:0;position:relative}
+.cur::after{content:'';position:absolute;left:1px;bottom:-.22em;width:.56em;height:1.25em;border-radius:1px;background:#63cfa2;animation:clig 1.05s steps(1) infinite}
+@keyframes clig{50%{opacity:0}}
+html.statique .cur{display:none}
+/* ---------- dessins ---------- */
+svg.viz{overflow:visible;display:block}
+svg text{font-family:var(--font-dessin)}
+.lab{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.lab .m{fill:var(--muted);font-size:12px}
+.colh{font:700 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;fill:var(--muted)}
+.lane{fill:none;stroke-width:3.2;stroke-linecap:round;animation:flow linear infinite}
+@keyframes flow{to{stroke-dashoffset:calc(var(--p) * -20px)}}
+.pulse{fill:none;stroke:var(--bad);stroke-width:2.5;transform-box:fill-box;transform-origin:center;animation:pulse 1.5s ease-out infinite}
+@keyframes pulse{from{transform:scale(.4);opacity:1}to{transform:scale(1.5);opacity:0}}
+svg [data-in],svg [data-out]{transform-box:fill-box;transform-origin:center}
+[data-in],[data-out]{will-change:transform,opacity}
+/* ---------- mode théâtre ---------- */
+html.theatre body{overflow-x:hidden}
+html.theatre .stage{position:fixed;inset:0;overflow:hidden}
+html.theatre .box{position:absolute;left:50%;top:50%;width:1600px;height:900px;margin:-450px 0 0 -800px;transform:scale(var(--k,1))}
+html.theatre .scene{position:absolute;inset:0;visibility:hidden;z-index:1}
+html.theatre .p{position:absolute;left:var(--x);top:var(--y);width:var(--w)}
+/* ---------- mode statique : mouvement réduit, petit écran, sans JavaScript ---------- */
+html.statique .num,html.statique .hint{display:none}
+html.statique .scene{max-width:760px;margin:0 auto;padding:72px 22px 24px}
+html.statique .scene>*{margin-bottom:26px}
+html.statique .h0{font-size:clamp(44px,13vw,92px)}
+html.statique .h1b{font-size:clamp(40px,11vw,80px)}
+html.statique .txt h2{font-size:clamp(34px,9vw,52px)}
+html.statique svg.viz{width:100%;height:auto}
+html.statique .lead{font-size:24px}
+@media (prefers-reduced-motion:reduce){.lane,.pulse,.hint svg{animation:none}}
+
+/* ==================================================
+   scène flux
+   ================================================== */
+#flux .colh{font:700 13px var(--font-dessin);letter-spacing:0;text-transform:none}
+#flux .lab.m{fill:var(--muted);font-size:12px}
+#flux .lab.lag{font-weight:700}
+#flux .lab.lag.bad{fill:var(--bad)}
+html.statique #flux.nar .colh{font-size:11px}
+html.statique #flux.nar .lab{font-size:11px;stroke-width:3px}
+html.statique #flux.nar .lab.m{font-size:10px}
+#flux .pill{fill:#fff;fill-opacity:.82}
+#flux .pill~.lab{stroke:none}
+.legend i.dash{background:repeating-linear-gradient(90deg,var(--idle) 0 4px,transparent 4px 8px)}
+
+/* ==================================================
+   scène infrastructure
+   ================================================== */
+
+/* ==================================================
+   scène vues
+   ================================================== */
+
+/* ==================================================
+   scène assistant
+   ================================================== */
+.chat header i{width:auto;height:auto;background:none;border-radius:0;color:#b8860b;font-style:normal}
+.chat header{background:#fff7d6;margin:-18px -18px 14px;padding:12px 18px;border-radius:22px 22px 0 0;border-bottom:1px solid #f0e2a0}
+.chat .bub.a{max-width:100%;font-size:13px;line-height:1.4;padding:10px 12px}
+.chat .bub.a p{margin:0 0 8px}
+.chat .tw{overflow-x:auto;margin-bottom:6px}
+.chat table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px;line-height:1.3}
+.chat td{background:#fff}
+.chat tr>:first-child{border-left-width:1px}.chat thead th{border-top-width:1px}
+.chat th,.chat td{border:solid var(--line);border-width:0 1px 1px 0;padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.chat th{background:#e4e9f4;font-weight:700}
+.chat th:nth-child(1){width:27%}.chat th:nth-child(2){width:19%}
+.chat .more{color:var(--muted,#6b7390);margin:0 0 8px;letter-spacing:.2em}
+.chat .tools{display:flex;flex-wrap:wrap;gap:4px}
+.chat .tools code{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:10px;padding:1px 8px;background:#fff}
+html.statique .chat table{min-width:360px}
+
+/* textes du lot 6 */
+.lead .k{color:var(--ink);font-weight:700}
+.lead svg{width:40px;height:40px;vertical-align:-6px;margin-right:12px}
+#s0 .lead{font-size:40px}
+.txt p.big{font-size:23px;line-height:1.4;margin:20px 0 26px}
+html.theatre #s4 .txt h2{margin-bottom:60px}
+html.theatre #s4 .txt p{font-size:24px;line-height:1.8;margin-bottom:56px}
+.h1b small{display:block;font-size:.5em;line-height:1.1;letter-spacing:-.03em;margin-top:8px}
+#s5 .lead{font-size:28px;line-height:1.4}
+.brand{display:flex;align-items:center;justify-content:center;gap:.2em;font-size:100px;line-height:1;font-weight:700;letter-spacing:-.03em;color:var(--ink);white-space:nowrap}
+.brand svg{width:.92em;height:.92em;flex:none}
+.brand{-webkit-text-stroke:.012em #fff;paint-order:stroke fill;stroke-linejoin:round;filter:drop-shadow(0 5px 9px rgb(19 26 43 / 14%))}
+html.statique .brand{font-size:54px;margin-top:26px}
+html.statique .lead svg{width:30px;height:30px;vertical-align:-4px}
+html.statique #s0 .lead{font-size:28px}
+html.statique #s5 .lead{font-size:22px}
+/* the infrastructure title is one long word: a wider column and a slightly smaller size keep it on two lines in the new face */
+html.theatre #s2 .txt{width:440px}
+html.theatre #s2 .txt h2{font-size:50px}
+html.theatre #s2 .txt p{max-width:390px}
+/* a light sweeps the letters of the large mark every few seconds (theatre only: the static page keeps plain ink) */
+html.theatre .brand{background:linear-gradient(100deg,var(--ink) 0 43%,#6875e0 47%,#c3caff 50%,#6875e0 53%,var(--ink) 57% 100%) 100% 0/250% 100% no-repeat;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:balaie 5.5s linear infinite;padding:.15em .05em .22em;margin:-.15em 0 0 -.05em}
+/* the padding keeps the descender of the g inside the painted box: a background clipped to the text stops at the box */
+@keyframes balaie{0%,62%{background-position:100% 0}100%{background-position:0 0}}
+/* buttons come forward under the pointer and sink under the click */
+.lang,.lang a,.gh,.btn{transition:transform .18s cubic-bezier(.2,.8,.3,1),box-shadow .18s ease,background-color .18s ease,color .18s ease}
+.gh:hover,.gh:focus-visible{transform:translateY(-2px);background:rgb(70 85 212 / 97%);box-shadow:0 12px 26px rgb(70 85 212 / 44%)}
+.gh:active{transform:translateY(1px) scale(.96);box-shadow:0 3px 8px rgb(70 85 212 / 30%)}
+.btn:hover,.btn:focus-visible{transform:translateY(-3px);background:rgb(255 255 255 / 72%);box-shadow:0 14px 28px rgb(19 26 43 / 22%)}
+.btn.main:hover,.btn.main:focus-visible{background:rgb(19 26 43 / 97%);box-shadow:0 14px 28px rgb(19 26 43 / 34%)}
+.btn:active,.btn.main:active{transform:translateY(1px) scale(.97);box-shadow:0 3px 8px rgb(19 26 43 / 18%)}
+.lang:hover{transform:translateY(-1px);box-shadow:0 8px 18px rgb(19 26 43 / 14%)}
+.lang a:not([aria-current]):hover,.lang a:not([aria-current]):focus-visible{background:rgb(70 85 212 / 14%);color:var(--ink)}
+.lang a:active{background:rgb(70 85 212 / 28%)}
+/* last scene: what Koncierge does and does not do */
+.posi{font-size:19px;line-height:1.55;color:var(--muted)}

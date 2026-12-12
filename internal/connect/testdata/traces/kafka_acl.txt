@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Exiting WorkerSinkTask due to unrecoverable exception.
+Caused by: org.apache.kafka.common.errors.TopicAuthorizationException: Not authorized to access topics: [orders.v2]

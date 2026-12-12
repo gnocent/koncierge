@@ -1,0 +1,209 @@
+[
+  {
+    "id": "brokers",
+    "titre": "phys.title.racks",
+    "route": "cluster",
+    "quand": {},
+    "chemin": "/c/:cluster",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-overview",
+    "picto": "overview",
+    "compteur": null,
+    "mcp": [
+      "overview"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "reassignations",
+    "titre": "tab.moves",
+    "route": "moves",
+    "quand": {},
+    "chemin": "/c/:cluster/moves",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-moves",
+    "picto": "reassign",
+    "compteur": null,
+    "mcp": [
+      "moves"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "rack",
+    "titre": "zoom.rack",
+    "route": "rack",
+    "quand": {},
+    "chemin": "/c/:cluster/rack/:rack",
+    "requete": {},
+    "parent": "brokers",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "rack",
+    "compteur": null,
+    "mcp": [
+      "rack"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "machine",
+    "titre": "zoom.machine",
+    "route": "machine",
+    "quand": {},
+    "chemin": "/c/:cluster/m/:machine",
+    "requete": {},
+    "parent": "brokers",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "machine",
+    "compteur": null,
+    "mcp": [
+      "machine"
+    ],
+    "volets": [
+      "map",
+      "health"
+    ],
+    "redirige": []
+  },
+  {
+    "id": "broker",
+    "titre": "broker.title",
+    "route": "broker",
+    "quand": {},
+    "chemin": "/c/:cluster/b/:broker",
+    "requete": {},
+    "parent": "brokers",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "broker",
+    "compteur": null,
+    "mcp": [
+      "broker"
+    ],
+    "volets": [
+      "summary",
+      "replicas",
+      "health",
+      "restarts",
+      "config",
+      "activity"
+    ],
+    "redirige": [
+      {
+        "route": "broker",
+        "quand": {
+          "present": "dir"
+        },
+        "vers": {
+          "tab": "replicas"
+        }
+      },
+      {
+        "route": "broker",
+        "quand": {
+          "hl": "disks"
+        },
+        "vers": {
+          "tab": "health",
+          "view": "disk",
+          "hl": "disks"
+        }
+      },
+      {
+        "route": "broker",
+        "quand": {
+          "hl": "curves"
+        },
+        "vers": {
+          "tab": "health",
+          "hl": "curves"
+        }
+      }
+    ]
+  },
+  {
+    "id": "avant-apres",
+    "titre": "compare.title",
+    "route": "compare",
+    "quand": {},
+    "chemin": "/c/:cluster/compare",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "events",
+    "compteur": null,
+    "mcp": [
+      "compare"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "versions",
+    "titre": "phys.title.versions",
+    "route": "versions",
+    "quand": {},
+    "chemin": "/c/:cluster/versions",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-versions",
+    "picto": "operations",
+    "compteur": null,
+    "mcp": [
+      "versions"
+    ],
+    "volets": [],
+    "redirige": [
+      {
+        "route": "operations",
+        "quand": {
+          "block": "versions"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ecarts",
+    "titre": "phys.title.spread",
+    "route": "spread",
+    "quand": {},
+    "chemin": "/c/:cluster/spread",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-spread",
+    "picto": "balance",
+    "compteur": null,
+    "mcp": [
+      "spread"
+    ],
+    "volets": [],
+    "redirige": [
+      {
+        "route": "cluster",
+        "quand": {
+          "map": "spread"
+        }
+      }
+    ]
+  }
+]

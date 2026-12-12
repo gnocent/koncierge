@@ -1,0 +1,18 @@
+import type { Zone } from './types';
+
+export const zones: Zone[] = [
+  // 6.1 Équipes
+  { id: 'EQ-1', name: 'Équipes et portefeuilles', components: ['TeamPortfolios'], sel: ['[data-testid="org-teams"]'], shows: 'topics, consumer groups, principaux par équipe, sans équipe, premiers noms, comptes', switches: 'ouvrir la liste filtrée', to: { domain: 'organisation', screen: 'Équipes', view: 'Flux' }, state: 'evolue', proposal: 'Un dessin des équipes (taille des portefeuilles) : sankey équipe → topics → consumer groups (débit), voir S-8 ; la liste en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'EQ-2', name: 'Filtre équipe', components: [], sel: ['[data-testid="org-team-filter"]'], shows: 'équipes', switches: 'choisir', to: { domain: 'organisation', screen: 'Équipes › Filtrer' }, state: 'garde', decision: 'validee' },
+
+  // 6.2 Sécurité
+  { id: 'SE-1', name: 'Réglages de l’autorisateur', components: [], sel: ['[data-testid="security-settings"]'], shows: 'autorisateur, super utilisateurs, défaut, suivi des ACL, secret montré une fois', switches: 'copier', to: { domain: 'organisation', screen: 'Sécurité (ligne 1)' }, state: 'garde', decision: 'validee' },
+  { id: 'SE-2', name: 'ACL', components: [], sel: ['[data-testid="security-acls"]', '[data-testid="security-filters"]'], shows: 'type, nom, principal, hôte, opération, permission, équipe, préfixe', switches: 'filtrer, sélectionner, créer, supprimer, exporter, pages', to: { domain: 'organisation', screen: 'Sécurité', view: 'Flux' }, state: 'evolue', proposal: 'Une carte principal → opération → ressource, couleur du refus ; le tableau en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'SE-3', name: 'Comptes', components: [], sel: ['[data-testid="security-users"]'], shows: 'mécanismes, itérations, droits, équipe', switches: 'créer, changer, retirer', to: { domain: 'organisation', screen: 'Sécurité', view: 'Comptes' }, state: 'evolue', proposal: 'Une carte des comptes ; le tableau en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'SE-4', name: 'Quotas', components: [], sel: ['[data-testid="security-quotas"]'], shows: 'entité, valeurs', switches: 'créer, changer, retirer, exporter', to: { domain: 'organisation', screen: 'Sécurité', view: 'Quotas' }, state: 'evolue', proposal: 'Des jauges par entité ; le tableau en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'SE-5', name: 'Droits d’un principal', components: [], sel: ['[data-testid="security-principal"]'], shows: 'droits par motif, refus, super, couvre', switches: 'chercher, montrer, pages', to: { domain: 'organisation', screen: 'Sécurité (colonne de droite)' }, state: 'evolue', proposal: 'Des pastilles de droits, atteintes depuis la carte ; le tableau en dernière vue du commutateur.', decision: 'validee' },
+  { id: 'SE-6', name: 'Formulaires et aperçu des droits', components: ['AclForm', 'ScramForm', 'QuotaForm', 'SecurityPreview'], sel: ['[data-testid="action-panel"]', '[data-testid="plan-acl-bindings"]'], shows: 'aperçu avant/après des droits et valeurs', switches: 'créer, supprimer, retaper le nom', to: { domain: 'organisation', screen: 'Sécurité › Actions' }, state: 'garde', decision: 'validee' },
+
+  // 6.3 Fiches
+  { id: 'FI-1', name: 'Fiches', components: ['OrgNotes', 'NoteText', 'NoteEditor'], sel: ['[data-testid="notes"]', '[data-testid="note-editor"]'], shows: 'titre, mots clés, sujet (équipe, cluster, aucun), qui, quand, Markdown', switches: 'chercher, filtrer, lire, écrire, aperçu, supprimer', to: { domain: 'organisation', screen: 'Fiches', view: 'Mots clés' }, state: 'evolue', proposal: 'Des cartes par mot clé ; la liste en dernière vue du commutateur.', decision: 'validee' },
+];

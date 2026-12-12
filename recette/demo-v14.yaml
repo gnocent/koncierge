@@ -1,0 +1,39 @@
+# Démo de la v14, sans Kafka, sans Docker : trois clusters simulés pour juger à
+# l'œil les ajouts de cette version. Ce qui a changé : l'écran Streams (les
+# applications Kafka Streams d'un cluster, leur topologie, leurs topics
+# internes), le registre de schémas et Kafka Connect qui s'écrivent (schéma
+# enregistré ou supprimé, connecteur créé ou modifié sans jamais relire un
+# secret), un message produit encodé par un schéma du registre (Avro à types
+# logiques, relu décodé), et le rejeu d'un topic vers un autre cluster, soumis
+# à l'approbation de la cible.
+# À regarder : voir la liste que imprime recette/demo-v14.sh à la fin.
+# Depuis le dépôt, après make build : recette/demo-v14.sh, qui crée les comptes,
+# lance Koncierge, prépare l'état par l'API puis imprime l'adresse et le mot de
+# passe (http://localhost:8100).
+server:
+  listen: 0.0.0.0:8100
+  data_dir: /tmp/koncierge-demo-v14
+# Les comptes locaux sont créés par le script avant le démarrage.
+auth:
+  mode: local
+clusters:
+  # Le cluster ouvert aux actions, avec son registre et son Connect simulés : le
+  # schéma, le topic, le connecteur et la source du rejeu y sont préparés.
+  - id: atelier
+    name: Atelier
+    sim: small
+    actions: {enabled: true, produce: true}
+    schema_registry: {sim: true}
+    connect: [{name: main, sim: true}]
+  # Les applications Kafka Streams : orders-enricher (certaine, deux
+  # sous-topologies), fraud-scoring-stream, legacy-billing-sync (arrêtée) et le
+  # groupe de l'anomalie, orders-enricher-canary. En lecture seule.
+  - id: streams
+    name: Streams
+    sim: streams
+  # La cible du rejeu entre clusters : ouverte aux actions, ses messages (rejeu,
+  # production) attendent l'accord d'un second opérateur.
+  - id: lyon
+    name: Lyon
+    sim: small
+    actions: {enabled: true, produce: true, approval: [messages]}

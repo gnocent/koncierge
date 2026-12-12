@@ -1,0 +1,9 @@
+# Variant of the bench of the offsets for the topics of the v16 (recette/pass-topics.sh): the same four
+# brokers, with the check of the retention every 5 s instead of every 5 minutes, so that a topic with a short
+# retention.ms is purged within the time of a run (the setting is read-only on a running broker). Used with
+# the file of the bench: docker compose -f compose.yaml -f compose.topics.yaml (up-topics.sh does it).
+services:
+  n1: {environment: {KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "5000"}}
+  n2: {environment: {KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "5000"}}
+  n3: {environment: {KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "5000"}}
+  n4: {environment: {KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "5000"}}

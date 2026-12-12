@@ -1,0 +1,95 @@
+exit 0
+plain (ADDR)
+  ok      connection             2 brokers, Kafka between v1.0 and v1.1 (DURATION)
+  ok      topics                 2 topics (DURATION)
+  ok      features               metadata.version 33 (4.4-IV2), eligible.leader.replicas.version 1, group.version 1, kraft.version 1, share.version 2, streams.version 1, transaction.version 2 (DURATION)
+  none    quorum                 not available: refused, or not KRaft (DURATION)
+  ok      topic configurations   2 topics (DURATION)
+  ok      broker configurations  2 brokers (DURATION)
+  ok      log dirs               2 directories (DURATION)
+  ok      reassignments          0 running (DURATION)
+  ok      offsets                2 topics (DURATION)
+  none    groups                 no group listed: none yet, or no Describe on any (DURATION)
+  none    commits                no group to read (DURATION)
+  ok      ACLs                   0 ACLs readable (DURATION)
+  functions (what Koncierge does, read from the lines above)
+    ok      connection           no ACL
+    ok      metadata             Describe on Topic
+    none    quorum               not available: refused, or not KRaft
+    ok      topic-configs        DescribeConfigs on Topic
+    ok      broker-configs       DescribeConfigs on Cluster
+    ok      log-dirs             Describe on Cluster
+    ok      reassignments-read   Describe on Cluster
+    ok      group-offsets        Describe on Topic, Describe on Group
+    none    groups               no group listed: none yet, or no Describe on any
+  gestures, never tried by this check (each needs an operator's click): 16
+    messages-produce (Write on Topic)
+    replay (Read on Topic, Write on Topic)
+    offsets-write (Read on Group, Read on Topic)
+    offsets-delete (Delete on Group, Read on Topic)
+    group-delete (Delete on Group)
+    group-member-remove (Read on Group)
+    placement (Alter on Cluster, Describe on Cluster, AlterConfigs on Cluster, AlterConfigs on Topic)
+    leaders (Alter on Cluster)
+    topic-create (Create on Topic)
+    topic-config (AlterConfigs on Topic)
+    topic-partitions (Alter on Topic)
+    topic-delete (Delete on Topic, Describe on Topic)
+    topic-purge (Delete on Topic)
+    scram-write (Alter on Cluster)
+    acl-write (Alter on Cluster)
+    quotas-write (AlterConfigs on Cluster)
+  size: 2 brokers, 2 topics, 4 partitions, 0 groups
+  one cycle: capture DURATION, offsets DURATION; N requests and N KiB since the start of this check
+  pace: configurations every 30s, log dirs every 30s
+  none    __consumer_offsets     the topic is not in the metadata: no group has committed yet, or this account cannot see it; nothing to read
+exit 1
+restricted (ADDR)
+  ok      connection             1 brokers, Kafka between v1.0 and v1.1 (DURATION)
+  ok      topics                 2 topics (DURATION)
+  ok      features               metadata.version 33 (4.4-IV2), eligible.leader.replicas.version 1, group.version 1, kraft.version 1, share.version 2, streams.version 1, transaction.version 2 (DURATION)
+  none    quorum                 not available: refused, or not KRaft (DURATION)
+  denied  topic configurations   2 of 2 topics refused, first a1 (DURATION)
+  denied  broker configurations  1 of 1 brokers refused, first 0 (DURATION)
+  ok      log dirs               1 directories (DURATION)
+  ok      reassignments          0 running (DURATION)
+  ok      offsets                2 topics (DURATION)
+  none    groups                 no group listed: none yet, or no Describe on any (DURATION)
+  none    commits                no group to read (DURATION)
+  ok      ACLs                   2 ACLs readable (DURATION)
+  functions (what Koncierge does, read from the lines above)
+    ok      connection           no ACL
+    ok      metadata             Describe on Topic
+    none    quorum               not available: refused, or not KRaft
+    denied  topic-configs        DescribeConfigs on the topics is missing
+    denied  broker-configs       DescribeConfigs on the cluster is missing
+    ok      log-dirs             Describe on Cluster
+    ok      reassignments-read   Describe on Cluster
+    ok      group-offsets        Describe on Topic, Describe on Group
+    none    groups               no group listed: none yet, or no Describe on any
+  gestures, never tried by this check (each needs an operator's click): 16
+    messages-produce (Write on Topic)
+    replay (Read on Topic, Write on Topic)
+    offsets-write (Read on Group, Read on Topic)
+    offsets-delete (Delete on Group, Read on Topic)
+    group-delete (Delete on Group)
+    group-member-remove (Read on Group)
+    placement (Alter on Cluster, Describe on Cluster, AlterConfigs on Cluster, AlterConfigs on Topic)
+    leaders (Alter on Cluster)
+    topic-create (Create on Topic)
+    topic-config (AlterConfigs on Topic)
+    topic-partitions (Alter on Topic)
+    topic-delete (Delete on Topic, Describe on Topic)
+    topic-purge (Delete on Topic)
+    scram-write (Alter on Cluster)
+    acl-write (Alter on Cluster)
+    quotas-write (AlterConfigs on Cluster)
+  size: 1 brokers, 2 topics, 2 partitions, 0 groups
+  one cycle: capture DURATION, offsets DURATION; N requests and N KiB since the start of this check
+  pace: configurations every 30s, log dirs every 30s
+  partial: topic configs: 2 refused: TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]
+  partial: broker configs: 1 refused: CLUSTER_AUTHORIZATION_FAILED: Cluster authorization failed.
+  none    __consumer_offsets     the topic is not in the metadata: no group has committed yet, or this account cannot see it; nothing to read
+  rights missing:
+    DescribeConfigs on the cluster
+    DescribeConfigs on the topics

@@ -1,0 +1,12 @@
+# Override of compose.yaml for the probe of the lot B3 of v31 (recette/topologie_sonde_test.go): offsets that expire
+# fast (one minute, checked every 5 s) and the consumer protocol allowed next to the classic one (3.9; it is the default
+# in 4.x). Used with: docker compose -f compose.yaml -f b3-sonde.yaml up -d (the test does it, and the down -v after).
+services:
+  n1: &sonde
+    environment:
+      KAFKA_OFFSETS_RETENTION_MINUTES: "1"
+      KAFKA_OFFSETS_RETENTION_CHECK_INTERVAL_MS: "5000"
+      KAFKA_GROUP_COORDINATOR_REBALANCE_PROTOCOLS: classic,consumer
+  n2: *sonde
+  n3: *sonde
+  n4: *sonde

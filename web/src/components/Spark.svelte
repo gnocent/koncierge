@@ -1,0 +1,105 @@
+<script lang="ts">
+  // A micro-curve of a series of cells (v28), the shape of the `grid` route: `cells[i]` is the value at `from + (i + ½) × step`
+  // (seconds), null where nothing was measured. A dotted line stands for the time before the first measure, a gap for a null in
+  // the middle; the tooltip says the range and the maximum. `max` is a scale shared by the rows of a list, the series' own when
+  // it is absent. `na` hatches the box and gives the reason in the tooltip. The current figure stays outside the component.
+  import { num, timeOfDay } from '../lib/format';
+  import { t } from '../lib/i18n';
+  import { tip } from '../lib/tip';
+
+  let {
+    cells,
+    from,
+    step,
+    max,
+    w = 64,
+    h = 14,
+    na,
+    fmt = num,
+    testid = 'spark',
+  }: { cells: (number | null)[]; from: number; step: number; max?: number; w?: number; h?: number; na?: string; fmt?: (n: number) => string; testid?: string } = $props();
+
+  const PAD = 1;
+  const n = $derived(cells.length);
+  const first = $derived(cells.findIndex((v) => v !== null));
+  const points = $derived(cells.filter((v) => v !== null).length);
+  const top = $derived(max ?? Math.max(0, ...cells.map((v) => v ?? 0)));
+  const x = (i: number) => ((i + 0.5) / n) * w;
+  const y = (v: number) => h - PAD - (top > 0 ? Math.min(Math.max(v, 0), top) / top : 0) * (h - 2 * PAD);
+  const f = (v: number) => Math.round(v * 100) / 100;
+
+  /** The runs of consecutive measures: a run of one is a dot, a longer one a line and the area under it. */
+  const runs = $derived.by(() => {
+    const out: { line: string; area: string; dot?: [number, number] }[] = [];
+    let run: number[] = [];
+    const close = () => {
+      if (run.length === 1) out.push({ line: '', area: '', dot: [f(x(run[0])), f(y(cells[run[0]]!))] });
+      else if (run.length > 1) {
+        const pts = run.map((i) => `${f(x(i))} ${f(y(cells[i]!))}`);
+        out.push({ line: `M${pts.join('L')}`, area: `M${f(x(run[0]))} ${h}L${pts.join('L')}L${f(x(run[run.length - 1]))} ${h}Z` });
+      }
+      run = [];
+    };
+    cells.forEach((v, i) => (v === null ? close() : run.push(i)));
+    close();
+    return out;
+  });
+
+  const said = $derived(
+    na ?? (points === 0 ? t('spark.none', { from: timeOfDay(from * 1000), to: timeOfDay((from + n * step) * 1000) }) : t('spark.tip', { from: timeOfDay(from * 1000), to: timeOfDay((from + n * step) * 1000), max: fmt(Math.max(...cells.filter((v) => v !== null))) })),
+  );
+</script>
+
+<span class="spark" class:na={na !== undefined} role="img" aria-label={said} data-testid={testid} data-points={points} data-na={na !== undefined ? '' : undefined} style:width={`${w}px`} style:height={`${h}px`} use:tip={said}>
+  <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
+    {#if na === undefined}
+      <!-- Before the first measure (or all along when there is none): a dotted line at the foot. -->
+      {#if first !== 0}
+        <line class="pre" x1="0" x2={first < 0 ? w : f(x(first))} y1={h - PAD} y2={h - PAD} />
+      {/if}
+      {#each runs as r}
+        {#if r.dot}
+          <circle class="dot" cx={r.dot[0]} cy={r.dot[1]} r="1.3" />
+        {:else}
+          <path class="ar" d={r.area} />
+          <path class="ln" d={r.line} />
+        {/if}
+      {/each}
+    {/if}
+  </svg>
+</span>
+
+<style>
+  .spark {
+    display: inline-block;
+    vertical-align: middle;
+    flex: none;
+    cursor: help;
+  }
+  .na {
+    background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--muted) 35%, transparent) 3px 4px);
+    border-radius: 2px;
+  }
+  svg {
+    display: block;
+    overflow: visible;
+  }
+  .ar {
+    fill: color-mix(in srgb, var(--series-1) 16%, transparent);
+  }
+  .ln {
+    fill: none;
+    stroke: var(--series-1);
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .dot {
+    fill: var(--series-1);
+  }
+  .pre {
+    stroke: var(--muted);
+    stroke-width: 1;
+    stroke-dasharray: 1 2;
+  }
+</style>

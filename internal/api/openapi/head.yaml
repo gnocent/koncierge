@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Koncierge API
+  version: "1"
+  description: |
+    REST API of Koncierge, the Kafka management console. The web interface
+    is its only client.
+
+    Sessions: `POST /api/v1/login` sets the `koncierge_session` cookie
+    (HttpOnly, SameSite=Strict, Secure over HTTPS) and returns a CSRF
+    token. Every state-changing request (anything but GET and HEAD) must
+    carry it in the `X-CSRF-Token` header, send a JSON body with
+    `Content-Type: application/json` (or, without a body, the header
+    `X-Requested-With: koncierge`), and must not announce another origin.
+    In mode `none` there is no session and no CSRF token: everybody is an
+    anonymous operator.
+
+    Errors are `{"error": message, "code": code}`. Codes: `bad_request`
+    (400), `unauthenticated` (401), `invalid_credentials` (401 at login,
+    403 at a password change), `forbidden` (403, operator role required),
+    `csrf` and `cross_site` (403), `not_found` (404), `throttled` (429),
+    `no_auth` and `not_local` (400), `directory_unavailable` and
+    `auth_unavailable` (503), `storage_full` (503, any write of Koncierge's own database refused because its disk is full: login, preferences, tokens, notes...; the pages that only read keep answering), `too_large` (413, the text of a note over 16 KiB), `internal` (500). The routes of the Schema Registry
+    add `no_schema_registry` (404, the cluster declares none),
+    `schema_registry_unreachable` and `schema_registry_error` (502, with the reason),
+    and `invalid_schema` (422, the registry refuses the schema it was asked to test). The routes
+    of Kafka Connect add `no_connect` (404, the cluster declares none), `connect_unreachable`
+    and `connect_error` (502, with the reason). The reading of messages of every partition adds
+    `cursor_invalid` (400, the `cursor` is not one this server gave for this cluster, this topic and this window).
+
+    Roles: a person has a role (`reader` or `operator`) on each cluster, or none.
+    The role of the session (`role`) is the one it has on the clusters that have
+    none of their own for it; a cluster with groups of its own (`access`) or, for
+    a local account, a role set for it, gives another (`role` of each cluster of
+    `GET /api/v1/clusters`). A cluster where the person has no role answers 404
+    `not_found`, as one that does not exist, whatever the route.
+
+    Dates are given as epoch milliseconds or RFC 3339; `at` defaults to
+    now. Paginated lists take `limit` and `offset` and answer
+    `{"total", "offset", "items"}`.
+servers:
+  - url: /

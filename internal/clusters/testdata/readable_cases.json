@@ -1,0 +1,500 @@
+[
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "604800000",
+  "readable": {
+   "kind": "duration",
+   "value": 604800000
+  }
+ },
+ {
+  "key": "retention.ms",
+  "type": "",
+  "raw": "86400000",
+  "readable": {
+   "kind": "duration",
+   "value": 86400000
+  }
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "0",
+  "readable": {
+   "kind": "duration",
+   "value": 0
+  },
+  "name": "zero is a value, not unlimited"
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "duration",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "9223372036854775807",
+  "readable": {
+   "kind": "duration",
+   "code": "unlimited"
+  },
+  "name": "Long.MAX_VALUE is no limit"
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": " 86400000 ",
+  "readable": {
+   "kind": "duration",
+   "value": 86400000
+  },
+  "name": "Kafka trims a number"
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "1.5",
+  "readable": null,
+  "name": "a fraction is not a duration in ms"
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "abc",
+  "readable": null
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "9223372036854775808",
+  "readable": null,
+  "name": "beyond a long"
+ },
+ {
+  "key": "log.retention.hours",
+  "type": "INT",
+  "raw": "168",
+  "readable": {
+   "kind": "duration",
+   "value": 604800000
+  }
+ },
+ {
+  "key": "log.retention.minutes",
+  "type": "INT",
+  "raw": "90",
+  "readable": {
+   "kind": "duration",
+   "value": 5400000
+  }
+ },
+ {
+  "key": "log.retention.ms",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "duration",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "segment.ms",
+  "type": "LONG",
+  "raw": "604800000",
+  "readable": {
+   "kind": "duration",
+   "value": 604800000
+  }
+ },
+ {
+  "key": "retention.bytes",
+  "type": "LONG",
+  "raw": "53687091200",
+  "readable": {
+   "kind": "bytes",
+   "value": 53687091200
+  }
+ },
+ {
+  "key": "retention.bytes",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "bytes",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "retention.bytes",
+  "type": "LONG",
+  "raw": "9223372036854775807",
+  "readable": {
+   "kind": "bytes",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "log.retention.bytes",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "bytes",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "segment.bytes",
+  "type": "INT",
+  "raw": "1073741824",
+  "readable": {
+   "kind": "bytes",
+   "value": 1073741824
+  }
+ },
+ {
+  "key": "max.message.bytes",
+  "type": "INT",
+  "raw": "1048588",
+  "readable": {
+   "kind": "bytes",
+   "value": 1048588
+  }
+ },
+ {
+  "key": "flush.ms",
+  "type": "LONG",
+  "raw": "9223372036854775807",
+  "readable": {
+   "kind": "duration",
+   "code": "never_forced"
+  },
+  "name": "flush.* : the largest number is never forced"
+ },
+ {
+  "key": "flush.messages",
+  "type": "LONG",
+  "raw": "9223372036854775807",
+  "readable": {
+   "kind": "count",
+   "code": "never_forced"
+  }
+ },
+ {
+  "key": "flush.messages",
+  "type": "LONG",
+  "raw": "10000",
+  "readable": {
+   "kind": "count",
+   "value": 10000
+  }
+ },
+ {
+  "key": "flush.ms",
+  "type": "LONG",
+  "raw": "1000",
+  "readable": {
+   "kind": "duration",
+   "value": 1000
+  }
+ },
+ {
+  "key": "local.retention.ms",
+  "type": "LONG",
+  "raw": "-2",
+  "readable": {
+   "kind": "duration",
+   "code": "same_as_retention"
+  }
+ },
+ {
+  "key": "local.retention.bytes",
+  "type": "LONG",
+  "raw": "-2",
+  "readable": {
+   "kind": "bytes",
+   "code": "same_as_retention"
+  }
+ },
+ {
+  "key": "local.retention.ms",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "duration",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "remote.copy.lag.ms",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "duration",
+   "code": "derived"
+  },
+  "name": "-1 of remote.copy.lag.* is taken from the local retention"
+ },
+ {
+  "key": "remote.copy.lag.bytes",
+  "type": "LONG",
+  "raw": "-1",
+  "readable": {
+   "kind": "bytes",
+   "code": "derived"
+  }
+ },
+ {
+  "key": "remote.copy.lag.ms",
+  "type": "LONG",
+  "raw": "5000",
+  "readable": {
+   "kind": "duration",
+   "value": 5000
+  }
+ },
+ {
+  "key": "min.cleanable.dirty.ratio",
+  "type": "DOUBLE",
+  "raw": "0.5",
+  "readable": {
+   "kind": "ratio",
+   "value": 50
+  }
+ },
+ {
+  "key": "min.cleanable.dirty.ratio",
+  "type": "DOUBLE",
+  "raw": "0.1",
+  "readable": {
+   "kind": "ratio",
+   "value": 10
+  }
+ },
+ {
+  "key": "delete.retention.ms",
+  "type": "LONG",
+  "raw": "86400000",
+  "readable": {
+   "kind": "duration",
+   "value": 86400000
+  }
+ },
+ {
+  "key": "index.interval.bytes",
+  "type": "INT",
+  "raw": "4096",
+  "readable": {
+   "kind": "bytes",
+   "value": 4096
+  }
+ },
+ {
+  "key": "min.insync.replicas",
+  "type": "INT",
+  "raw": "2",
+  "readable": {
+   "kind": "count",
+   "value": 2
+  }
+ },
+ {
+  "key": "num.partitions",
+  "type": "INT",
+  "raw": "-1",
+  "readable": {
+   "kind": "count",
+   "value": -1
+  },
+  "name": "-1 of a count is a value"
+ },
+ {
+  "key": "some.timeout.seconds",
+  "type": "INT",
+  "raw": "30",
+  "readable": {
+   "kind": "duration",
+   "value": 30000
+  }
+ },
+ {
+  "key": "compression.type",
+  "type": "STRING",
+  "raw": "producer",
+  "readable": {
+   "kind": "enum",
+   "code": "producer"
+  },
+  "web": false
+ },
+ {
+  "key": "cleanup.policy",
+  "type": "LIST",
+  "raw": "compact, delete",
+  "readable": {
+   "kind": "list",
+   "items": [
+    "compact",
+    "delete"
+   ]
+  },
+  "web": false
+ },
+ {
+  "key": "unclean.leader.election.enable",
+  "type": "BOOLEAN",
+  "raw": "true",
+  "readable": {
+   "kind": "bool",
+   "code": "true"
+  },
+  "web": false
+ },
+ {
+  "key": "preallocate",
+  "type": "BOOLEAN",
+  "raw": "maybe",
+  "readable": null,
+  "web": false
+ },
+ {
+  "key": "some.custom.name",
+  "type": "STRING",
+  "raw": "hello",
+  "readable": {
+   "kind": "text"
+  },
+  "web": false
+ },
+ {
+  "key": "log.retention.hours",
+  "type": "INT",
+  "raw": "-1",
+  "readable": {
+   "kind": "duration",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "message.timestamp.after.max.ms",
+  "type": "LONG",
+  "raw": "9223372036854775807",
+  "readable": {
+   "kind": "duration",
+   "code": "unlimited"
+  }
+ },
+ {
+  "key": "compression.zstd.level",
+  "type": "INT",
+  "raw": "-1",
+  "readable": {
+   "kind": "count",
+   "value": -1
+  }
+ },
+ {
+  "key": "num.partitions",
+  "type": "INT",
+  "raw": "1",
+  "readable": {
+   "kind": "count",
+   "value": 1
+  }
+ },
+ {
+  "key": "message.timestamp.type",
+  "type": "STRING",
+  "raw": "CreateTime",
+  "readable": {
+   "kind": "enum",
+   "code": "CreateTime"
+  },
+  "web": false
+ },
+ {
+  "key": "cleanup.policy",
+  "type": "LIST",
+  "raw": "delete,compact",
+  "readable": {
+   "kind": "list",
+   "items": [
+    "delete",
+    "compact"
+   ]
+  },
+  "web": false
+ },
+ {
+  "key": "cleanup.policy",
+  "type": "LIST",
+  "raw": "",
+  "readable": {
+   "kind": "list"
+  },
+  "web": false
+ },
+ {
+  "key": "follower.replication.throttled.replicas",
+  "type": "LIST",
+  "raw": "*",
+  "readable": {
+   "kind": "list",
+   "items": [
+    "*"
+   ]
+  },
+  "web": false
+ },
+ {
+  "key": "preallocate",
+  "type": "BOOLEAN",
+  "raw": "false",
+  "readable": {
+   "kind": "bool",
+   "code": "false"
+  },
+  "web": false
+ },
+ {
+  "key": "remote.storage.enable",
+  "type": "",
+  "raw": "true",
+  "readable": {
+   "kind": "bool",
+   "code": "true"
+  },
+  "web": false
+ },
+ {
+  "key": "some.unknown.key",
+  "type": "",
+  "raw": "x",
+  "readable": {
+   "kind": "text"
+  },
+  "web": false
+ },
+ {
+  "key": "ssl.key.password",
+  "type": "PASSWORD",
+  "raw": "",
+  "readable": null,
+  "sensitive": true,
+  "web": false
+ },
+ {
+  "key": "retention.ms",
+  "type": "LONG",
+  "raw": "604800000",
+  "readable": null,
+  "sensitive": true,
+  "web": false,
+  "name": "a sensitive value is not read"
+ }
+]

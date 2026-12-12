@@ -1,0 +1,27 @@
+# Démo de l'historique : un seul cluster simulé, `large`, qui rouvre une base de 39 jours gardée hors du dépôt
+# (../Koncierge-donnees/2026-11-17-pessimistic10-39j). Rien n'est écrit dans cette base : recette/demo-historique.sh
+# en lance une COPIE, dans le dossier de travail. Le script réécrit ce fichier dans son dossier (port, dossier de travail).
+# Depuis le dépôt : recette/demo-historique.sh, qui imprime l'adresse, le compte et les liens à regarder
+# (http://localhost:8119).
+server:
+  listen: 0.0.0.0:8119
+  data_dir: /tmp/koncierge-demo-historique/data
+# Le compte local `ops` est créé par le script avant le démarrage.
+auth:
+  mode: local
+assistant:
+  language: fr
+clusters:
+  # L'identifiant et le preset sont ceux de la passe qui a écrit la base : `large` et `pessimistic10` (un dixième du preset
+  # pessimistic : 36 brokers, 2 500 topics, 10 005 partitions, 400 groupes). Avec un autre des deux, le serveur ne
+  # retrouverait pas son cluster (problème cluster_changed) et ne lirait pas son historique.
+  - id: large
+    name: Large (39 jours simulés)
+    sim: pessimistic10
+    # La passe a gardé fine 3h, coarse 72h, aggregates 360h, topology 360h (les défauts). À 360 h le serveur purge, dès qu'il
+    # tourne, les semaines et les séries qui ont plus de 15 jours : le début de la base partirait et, chaque jour qui passe,
+    # un jour de plus. Une année garde tout. Aucune borne haute n'existe dans internal/config : un minimum d'une seconde, et
+    # fine, coarse et aggregates ne dépassent pas topology. Les paliers fin et coarse restent aux défauts : les durées disent
+    # quel palier une date lit (internal/clusters/curve.go), et la base n'a plus de détail fin ni coarse au-delà des 72
+    # dernières heures de la passe.
+    retention: {aggregates: 8760h, topology: 8760h}

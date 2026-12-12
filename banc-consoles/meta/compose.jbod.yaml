@@ -1,0 +1,12 @@
+# Variant of the bench of the metadata log (lot A2b of the v32): the node 4, a broker only, has two
+# log directories. The entrypoint sources /tmp/kc-pre.sh once when the test has copied it in (docker cp)
+# before a start: that is how the test changes the directories of a stopped container.
+# Merged over compose.yaml (KC_META_COMPOSE_OVERRIDE=compose.jbod.yaml).
+services:
+  n4:
+    entrypoint:
+      - sh
+      - -c
+      - 'if [ -f /tmp/kc-pre.sh ]; then . /tmp/kc-pre.sh; rm -f /tmp/kc-pre.sh; fi; exec /__cacert_entrypoint.sh /etc/kafka/docker/run'
+    environment:
+      KAFKA_LOG_DIRS: /tmp/kraft-logs,/tmp/kraft-logs2

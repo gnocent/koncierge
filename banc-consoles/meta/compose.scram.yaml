@@ -1,0 +1,19 @@
+# Variant of the bench of the metadata log with SCRAM-SHA-512 accepted on the listener CONTROLLER
+# (fact 2 of the step 1b, recette/meta_facts_test.go). Use: KC_META_COMPOSE_OVERRIDE=compose.scram.yaml
+# bash up.sh. The brokers and the controllers still sign in to each other with PLAIN ("broker"); the
+# account "scramreader" / "scramreader-banc" is a SCRAM-SHA-512 credential put in the log at the
+# formatting (kafka-storage format --add-scram), by scram-entrypoint.sh, because the image does not
+# let that flag through. It has no right of its own, like "reader".
+# The image maps KAFKA_* variables to properties: "_" is ".", "__" is "_", "___" is "-".
+x-scram: &scram
+  entrypoint: ["bash", "/scram-entrypoint.sh"]
+  volumes: ["./scram-entrypoint.sh:/scram-entrypoint.sh:ro"]
+  environment:
+    KAFKA_SASL_ENABLED_MECHANISMS: PLAIN,SCRAM-SHA-512
+    KAFKA_LISTENER_NAME_CONTROLLER_SCRAM___SHA___512_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required;
+
+services:
+  n1: *scram
+  n2: *scram
+  n3: *scram
+  n4: *scram

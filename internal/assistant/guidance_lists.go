@@ -1,0 +1,463 @@
+package assistant
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"koncierge/internal/diag"
+	"koncierge/internal/security"
+)
+
+// The lists that open_screen opens with their filters: the topics, the groups and the
+// families of the organization, the ACLs, the accounts and the quotas of the security.
+// The model gives typed filters; the server checks each one (a value that means
+// nothing is an error that the model reads, never an address that opens an empty
+// list), reads the list once with them (the cluster and the filters are the API's
+// to accept, and the total says what the person will see), and writes the address
+// from exactly the parameters that the screen reads, in a fixed order. The brokers
+// have no list: they are on the map.
+
+// listScreen is a list that open_screen opens.
+type listScreen struct {
+	path  string   // the screen, under /c/<cluster>
+	tab   string   // its tab
+	api   string   // its route, under /clusters/<cluster>
+	takes []string // the filters it reads, in the order of its address
+	// enums are the filters of a few values, each one with the values of this list.
+	enums map[string][]string
+	// rows says what the result of open_screen does not hold, and how to name the items.
+	rows string
+	// view is the view the list opens on, written after the filters (the table of the security: its lists are read there).
+	view string
+}
+
+var (
+	// The values of the health of a topic, and of a group or a family: those of the lists of the API.
+	topicHealths = []string{"ok", "under_replicated", "under_min_isr", "offline"}
+	stateHealths = []string{diag.StateOK, diag.StateWarn, diag.StateBad}
+	// The states of a group in Kafka: the classic protocol's, those that the consumer protocol of Kafka 4 adds, NotReady (a streams
+	// group) and Unknown, which also stands for any state that Koncierge does not list (the server's list, clusters/filters.go).
+	groupStates     = []string{"Stable", "PreparingRebalance", "CompletingRebalance", "Empty", "Dead", "Assigning", "Reconciling", "NotReady", "Unknown"}
+	groupStatesList = strings.Join(groupStates, ", ")
+	// The slope of the lag of a group, and what a group is (an application, the group of a sink of Connect or of its workers, a Kafka
+	// Streams application): the values of the lists of the API (the list of the topics has a nature of its own, with other values).
+	groupTrends  = []string{"rising", "stable", "falling", "up_to_date"}
+	groupNatures = []string{"app", "connect", "streams"}
+	// The filter broker (the groups exposed to a broker) is not offered: open_screen already names the broker screen by that parameter.
+	// How the load is shared between the members of a group (the filter balance of the list and of the topology of the consumers).
+	groupBalances = []string{diag.BalanceBalanced, diag.BalanceUnbalanced, diag.BalanceIdle, diag.BalanceNoMember, diag.BalanceUnmeasured, diag.BalanceNotApplicable}
+	quotaTypes    = []string{security.QuotaUser, security.QuotaClientID, security.QuotaIP}
+)
+
+var lists = map[string]listScreen{
+	"topics": {path: "/org", tab: "topics", api: "/topics",
+		takes: []string{"q", "family", "team", "tag", "health", "readers", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "nature", "split", "as", "color"},
+		enums: map[string][]string{"health": topicHealths, "readers": {"any", "none"}, "nature": topicNatures, "split": {"under", "over", "concentrated", "rule"}, "as": topicViews, "color": topicColors}, rows: notIncluded("list_topics")},
+	"groups": {path: "/org", tab: "groups", api: "/groups",
+		takes: []string{"q", "family", "team", "topic", "state", "health", "min_lag", "trend", "nature", "host", "net", "coordinator", "balance", "as"},
+		enums: map[string][]string{"health": stateHealths, "state": groupStates, "trend": groupTrends, "nature": groupNatures, "balance": groupBalances, "as": groupListViews}, rows: notIncluded("list_groups")},
+	"families": {path: "/org", tab: "families", api: "/families",
+		takes: []string{"q", "health", "min_bytes", "min_lag", "as"},
+		enums: map[string][]string{"health": stateHealths, "as": familyViews}, rows: notIncluded("families")},
+	"acls": {path: "/security", tab: "acls", api: "/security/acls",
+		takes: []string{"type", "permission", "operation", "principal", "name", "team", "open"},
+		enums: map[string][]string{"type": resourceTypes(), "permission": {string(security.Allow), string(security.Deny)}, "operation": operationNames()}, rows: notIncluded("acls"), view: "table"},
+	"accounts": {path: "/security", tab: "users", api: "/security/users",
+		takes: []string{"q", "mechanism", "team", "no_acl", "open"},
+		enums: map[string][]string{"mechanism": {"SCRAM-SHA-256", "SCRAM-SHA-512"}},
+		rows:  notIncluded("accounts"), view: "table"},
+	"quotas": {path: "/security", tab: "quotas", api: "/security/quotas",
+		takes: []string{"q", "entity", "team", "open"},
+		enums: map[string][]string{"entity": quotaTypes}, rows: notIncluded("quotas")},
+}
+
+// notIncluded is the rows of a list that a tool reads.
+func notIncluded(tool string) string {
+	return "not included: only the total is given; call " + tool + " with the same filters to name the items"
+}
+
+func resourceTypes() []string {
+	out := make([]string, len(security.ResourceTypes))
+	for i, t := range security.ResourceTypes {
+		out[i] = string(t)
+	}
+	return out
+}
+
+func operationNames() []string {
+	out := make([]string, len(security.Operations))
+	for i, o := range security.Operations {
+		out[i] = string(o)
+	}
+	return out
+}
+
+// Thresholds are whole numbers of 0 or more; no_acl is a flag; the other filters are text or an enum.
+var (
+	thresholds = []string{"min_bytes", "min_lag", "min_partitions", "min_mean_size"}
+	// maxText bounds a name or a text to find: a topic is 249 characters at most.
+	maxText = 249
+	// listFilters is every filter of every list, for refusing one on a screen that is no list.
+	listFilters = []string{"q", "family", "team", "tag", "health", "readers", "state", "trend", "nature", "host", "net", "coordinator", "balance", "min_bytes", "min_lag", "min_partitions", "min_mean_size", "split", "as", "color", "type", "permission", "operation", "principal", "name", "mechanism", "no_acl", "entity", "class", "sort", "open"}
+)
+
+// natureValues are the values of `nature` on every list: the parameter has one set of values by list.
+func natureValues() []string {
+	out := slices.Clone(topicNatures)
+	for _, v := range append(slices.Clone(groupNatures), journalNatures...) {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// stateValues are the values of `state`: the states of a group (the lists of the groups), of a request (the screen approvals) and of a connector (the screen connect).
+func stateValues() []string {
+	out := slices.Clone(groupStates)
+	for _, v := range slices.Concat(approvalStates, connectStates) {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func listNames() []string { return sortedKeys(lists) }
+
+// given says whether the model gave the argument: absent, null, empty and false give nothing.
+func (a args) given(name string) bool {
+	switch v := a[name].(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(v) != ""
+	case bool:
+		return v
+	}
+	return true
+}
+
+// noListFilters refuses a filter of the lists on a screen that is none.
+// screenOwnFilters are the filters of the lists that a screen reads for itself: the alerts, connect and the flow read as (?as=table, checked
+// where each is opened).
+var screenOwnFilters = map[string][]string{"alerts": {"as"}, "approvals": {"state", "as"}, "audit": {"nature", "as"}, "clusters": {"q", "sort"}, "connect": {"as", "q", "state", "type", "class", "sort"}, "events": {"as"}, "flow": {"as"}, "journal": {"nature", "as"}, "moves": {"as"}, "operations": {"as"}, "replays": {"as"}, "schemas": {"as"}, "teams": {"as", "team", "open", "type"}, "notes": {"as", "q"}}
+
+func noListFilters(a args, screen string) error {
+	for _, f := range listFilters {
+		if a.given(f) && !slices.Contains(screenOwnFilters[screen], f) {
+			return fmt.Errorf("%s is a filter of the lists (%s), not of the screen %s", f, strings.Join(listNames(), ", "), screen)
+		}
+	}
+	return nil
+}
+
+// flag reads a boolean, given as one or as its words: "true", "false", "1", "0", "yes", "no".
+func flag(v any) (on, ok bool) {
+	switch v := v.(type) {
+	case bool:
+		return v, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "1", "yes":
+			return true, true
+		case "false", "0", "no":
+			return false, true
+		}
+	}
+	return false, false
+}
+
+// whole reads a threshold: a whole number of 0 or more, given as a number or as the digits of one.
+func whole(a args, name string) (int64, error) {
+	bad := fmt.Errorf("%s: expected a whole number, 0 or more", name)
+	var f float64
+	switch v := a[name].(type) {
+	case float64:
+		f = v
+	case string:
+		var err error
+		if f, err = strconv.ParseFloat(strings.TrimSpace(v), 64); err != nil {
+			return 0, bad
+		}
+	default:
+		return 0, bad
+	}
+	if f < 0 || f != math.Trunc(f) || f > 1<<53 {
+		return 0, bad
+	}
+	return int64(f), nil
+}
+
+// text reads a name or a text: bounded, without a line break.
+func text(a args, name string) (string, error) {
+	switch a[name].(type) {
+	case string, float64:
+	default:
+		return "", fmt.Errorf("%s must be text", name)
+	}
+	v := strings.TrimSpace(a.str(name))
+	if len(v) > maxText {
+		return "", fmt.Errorf("%s is too long (%d characters at most)", name, maxText)
+	}
+	if strings.ContainsAny(v, "\r\n") {
+		return "", fmt.Errorf("%s must be on one line", name)
+	}
+	return v, nil
+}
+
+// openList builds the address of a list with its filters, after reading it with them.
+func openList(x *exec, a args, id, name string) (any, error) {
+	l := lists[name]
+	// An argument that the tool does not know is not dropped: the model would open a list without the filter it meant.
+	props := guidanceTool().Params["properties"].(map[string]any)
+	var unknown []string
+	for k, v := range a {
+		if _, ok := props[k]; !ok && a.given(k) && v != nil {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) > 0 {
+		slices.Sort(unknown)
+		return nil, fmt.Errorf("unknown argument %s: the list %s takes %s (and cluster, at)", strings.Join(unknown, ", "), name, strings.Join(l.takes, ", "))
+	}
+	for _, f := range append([]string{"topic"}, listFilters...) {
+		if a.given(f) && !slices.Contains(l.takes, f) {
+			return nil, fmt.Errorf("%s is not a filter of the list %s (it takes %s)%s", f, name, strings.Join(l.takes, ", "), listHint(f))
+		}
+	}
+	// A group is found by its name, with q: a list is not an object.
+	if a.given("group") {
+		return nil, fmt.Errorf("group is not a filter of the list %s: q finds a name (screen group opens one consumer group)", name)
+	}
+	// The other arguments of the tool (broker, tab, highlight...) belong to other screens: dropped, they would open the list
+	// without the filter that the model meant ("the topics of broker 3").
+	var foreign []string
+	for k := range props {
+		if k != "cluster" && k != "screen" && k != "at" && !slices.Contains(l.takes, k) && a.given(k) {
+			foreign = append(foreign, k)
+		}
+	}
+	if len(foreign) > 0 {
+		slices.Sort(foreign)
+		return nil, fmt.Errorf("%s is not an argument of the list %s: it takes %s (and cluster, at)", strings.Join(foreign, ", "), name, strings.Join(l.takes, ", "))
+	}
+	base := "/clusters/" + esc(id)
+	atQ := url.Values{}
+	if err := x.at(a, atQ); err != nil {
+		return nil, err
+	}
+	// pairs are the parameters of the screen, apiQ those of the same list in the API.
+	var pairs [][2]string
+	apiQ := url.Values{"limit": {"1"}}
+	for k, v := range atQ {
+		apiQ[k] = v
+	}
+	add := func(screenKey, apiKey, v string) {
+		pairs = append(pairs, [2]string{screenKey, v})
+		apiQ.Set(apiKey, v)
+	}
+	for _, f := range l.takes {
+		if !a.given(f) {
+			continue
+		}
+		switch {
+		case slices.Contains(thresholds, f):
+			n, err := whole(a, f)
+			if err != nil {
+				return nil, err
+			}
+			if n > 0 {
+				add(f, apiName(f), strconv.FormatInt(n, 10))
+			}
+		case f == "open":
+			v, err := text(a, f)
+			if err != nil {
+				return nil, err
+			}
+			if v != "settings" && v != "who" && !((strings.HasPrefix(v, "p:") || strings.HasPrefix(v, "q:")) && len(v) > 2) {
+				return nil, fmt.Errorf("open must be p:<principal>, q:<entity>, settings or who")
+			}
+			pairs = append(pairs, [2]string{"open", v})
+		case f == "no_acl":
+			on, ok := flag(a[f])
+			if !ok {
+				return nil, fmt.Errorf("no_acl must be true or false")
+			}
+			if on {
+				add(f, apiName(f), "1")
+			}
+		case l.enums[f] != nil:
+			v, ok := a[f].(string)
+			i := slices.IndexFunc(l.enums[f], func(e string) bool { return strings.EqualFold(e, strings.TrimSpace(v)) })
+			if !ok || i < 0 {
+				return nil, fmt.Errorf("%s must be one of %v", f, l.enums[f])
+			}
+			// The view of office of the groups is the address without as.
+			if name == "groups" && f == "as" && l.enums[f][i] == "blocks" {
+				continue
+			}
+			add(f, apiName(f), l.enums[f][i])
+		default:
+			v, err := text(a, f)
+			if err != nil {
+				return nil, err
+			}
+			add(f, apiName(f), v)
+		}
+	}
+	// The topic that the groups read is one that exists.
+	if t := a.str("topic"); a.given("topic") && name == "groups" {
+		if err := x.get(base+"/topics/"+esc(t), nil, nil); err != nil {
+			return nil, err
+		}
+	}
+	// The lists of the security carry the state of their reading; the others say nothing of it.
+	var page struct {
+		securityRead
+		Total        int  `json:"total"`
+		WildcardACLs *int `json:"wildcard_acls"`
+	}
+	if err := x.get(base+l.api, apiQ, &page); err != nil {
+		return nil, err
+	}
+	// The tab first, then the filters in the order of the list, the date last.
+	query := "tab=" + l.tab
+	for _, p := range pairs {
+		query += "&" + p[0] + "=" + url.QueryEscape(p[1])
+	}
+	if l.view != "" {
+		query += "&as=" + l.view
+	}
+	if ms := atQ.Get("at"); ms != "" {
+		query += "&at=" + ms
+	}
+	link := x.env.Base + "/c/" + esc(id) + l.path + "?" + query
+	// A part of the security that was not read has no total: the zero of an empty answer would be taken for "none".
+	// The screen opens all the same, where the person reads why.
+	if page.State != "" && page.unreadable() != "" {
+		return x.withState(map[string]any{"screen": name, "link": link, "opened": true}, page.securityRead), nil
+	}
+	// The result holds the count and not the rows: the model must not name what it has not read.
+	ans := map[string]any{"screen": name, "link": link, "opened": true, "total": page.Total, "rows": l.rows}
+	// The accounts without ACL are named by none, but the ACLs on User:* (everyone) apply to them too: said, so that "no ACL" is not told as "no rights".
+	if page.WildcardACLs != nil && *page.WildcardACLs > 0 {
+		ans["wildcard_acls"] = *page.WildcardACLs
+		ans["note"] = fmt.Sprintf("The accounts listed have no ACL of their own, but the %d ACLs on User:* (everyone) apply to them too.", *page.WildcardACLs)
+	}
+	return ans, nil
+}
+
+// apiName is the parameter of the API for a filter of the screen: the quotas are filtered on
+// the screen by entity, and in the API by type.
+func apiName(filter string) string {
+	if filter == "entity" {
+		return "type"
+	}
+	return filter
+}
+
+// listHint says what to use when a filter that a list does not take is the one asked for.
+func listHint(f string) string {
+	if f == "topic" {
+		return "; q finds a topic by its name"
+	}
+	return ""
+}
+
+// healthValues are the values that health takes, over the lists: each list takes its own.
+func healthValues() []string {
+	return append(slices.Clone(topicHealths), diag.StateWarn, diag.StateBad)
+}
+
+// teamsAddress reads what the screen teams takes: the view (the flow is the default and left out of the address), the team the drawing is
+// narrowed to (- for what no team owns), the type of the objects and the sheet that opens (team:<name>, t:<topic> or g:<group>).
+func teamsAddress(a args, q url.Values) error {
+	if a.given("as") {
+		v, err := text(a, "as")
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(v) {
+		case "portfolios", "objects":
+			q.Set("as", strings.ToLower(v))
+		case "list": // the former name of the objects
+			q.Set("as", "objects")
+		case "flow", "":
+		default:
+			return fmt.Errorf("as must be portfolios or objects for the screen teams (the flow is the default)")
+		}
+	}
+	if a.given("type") {
+		v, err := text(a, "type")
+		if err != nil {
+			return err
+		}
+		v = strings.ToLower(v)
+		if q.Get("as") != "objects" {
+			return fmt.Errorf("type is read by the screen teams only with as=objects")
+		}
+		if v != "topic" && v != "group" && v != "principal" {
+			return fmt.Errorf("type must be topic, group or principal for the objects of the screen teams")
+		}
+		q.Set("type", v)
+	}
+	if a.given("team") {
+		v, err := text(a, "team")
+		if err != nil {
+			return err
+		}
+		if v != "" {
+			q.Set("team", v)
+		}
+	}
+	if a.given("open") {
+		v, err := text(a, "open")
+		if err != nil {
+			return err
+		}
+		if !(strings.HasPrefix(v, "team:") || strings.HasPrefix(v, "t:") || strings.HasPrefix(v, "g:")) || strings.HasSuffix(v, ":") {
+			return fmt.Errorf("open must be team:<name>, t:<topic> or g:<group> for the screen teams")
+		}
+		q.Set("open", v)
+	}
+	return nil
+}
+
+// notesAddress reads the view, the search, the subject and the keyword of the screen notes: the notes by keyword are the
+// default, and about and kw are filters of the screen, not of the lists.
+func notesAddress(a args, q url.Values) error {
+	if a.given("as") {
+		v, err := text(a, "as")
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(v) {
+		case "subjects", "list":
+			q.Set("as", strings.ToLower(v))
+		case "keywords", "":
+		default:
+			return fmt.Errorf("as must be subjects or list for the screen notes (the notes by keyword are the default)")
+		}
+	}
+	for _, name := range []string{"q", "about", "kw"} {
+		if !a.given(name) {
+			continue
+		}
+		v, err := text(a, name)
+		if err != nil {
+			return err
+		}
+		if name == "about" && v != "general" && !(strings.HasPrefix(v, "team:") || strings.HasPrefix(v, "cluster:")) || strings.HasSuffix(v, ":") {
+			return fmt.Errorf("about must be general, team:<name> or cluster:<id> for the screen notes")
+		}
+		if v != "" {
+			q.Set(name, v)
+		}
+	}
+	return nil
+}

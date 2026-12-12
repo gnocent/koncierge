@@ -1,0 +1,48 @@
+# Démo de l'accueil de flotte (v29, lot A1) : 40 clusters simulés, dont `flotte` (préréglage fleet : une réassignation qui ne finit pas,
+# une limite de débit, des leaders hors du préféré, un groupe qui rattrape en des heures, un registre qui répond 401), `perdu` (un
+# cluster injoignable dont l'historique a des données : écrit par web/e2e/seed -lost perdu avant le démarrage) et `jamais` (jamais joint).
+# L'accueil n'en lit aucun : il sert le mémo du passage des alertes. Les clusters qui rejouent 15 minutes en 30 s ont du passé.
+# Regarder : l'ordre « le plus malade d'abord », les risques à venir et les résorptions hors des pastilles, le bloc « Prochaines actions »,
+# la densité compacte et le dépliant d'une tuile, la recherche d'un topic en problème. Le script de recette/demo-v29.sh règle le port et le
+# dossier de travail et crée le compte `ops` ; ce fichier n'en dit que les clusters.
+clusters:
+  - {id: flotte, name: Flotte, environment: production, sim: fleet, sim_replay: 15m, sim_speed: 30, actions: {enabled: true}}
+  - {id: perdu, name: Perdu, environment: production, bootstrap: ['127.0.0.1:1']}
+  - {id: jamais, name: Jamais joint, environment: preproduction, bootstrap: ['127.0.0.1:1']}
+  - {id: c01, name: Cluster 01, environment: production, sim: small}
+  - {id: c02, name: Cluster 02, environment: production, sim: small}
+  - {id: c03, name: Cluster 03, environment: preproduction, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: c04, name: Cluster 04, environment: qualification, sim: small}
+  - {id: c05, name: Cluster 05, environment: integration, sim: kafka4}
+  - {id: c06, name: Cluster 06, environment: development, sim: small}
+  - {id: c07, name: Cluster 07, environment: backup, sim: agents, sim_replay: 15m, sim_speed: 30}
+  - {id: c08, name: Cluster 08, sim: small}
+  - {id: c09, name: Cluster 09, environment: production, sim: small}
+  - {id: c10, name: Cluster 10, environment: production, sim: small}
+  - {id: c11, name: Cluster 11, environment: preproduction, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: c12, name: Cluster 12, environment: qualification, sim: small}
+  - {id: c13, name: Cluster 13, environment: integration, sim: kafka4}
+  - {id: c14, name: Cluster 14, environment: development, sim: small}
+  - {id: c15, name: Cluster 15, environment: backup, sim: agents, sim_replay: 15m, sim_speed: 30}
+  - {id: c16, name: Cluster 16, sim: small}
+  - {id: c17, name: Cluster 17, environment: production, sim: small}
+  - {id: c18, name: Cluster 18, environment: production, sim: small}
+  - {id: c19, name: Cluster 19, environment: preproduction, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: c20, name: Cluster 20, environment: qualification, sim: small}
+  - {id: c21, name: Cluster 21, environment: integration, sim: kafka4}
+  - {id: c22, name: Cluster 22, environment: development, sim: small}
+  - {id: c23, name: Cluster 23, environment: backup, sim: agents, sim_replay: 15m, sim_speed: 30}
+  - {id: c24, name: Cluster 24, sim: small}
+  - {id: c25, name: Cluster 25, environment: production, sim: small}
+  - {id: c26, name: Cluster 26, environment: production, sim: small}
+  - {id: c27, name: Cluster 27, environment: preproduction, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: c28, name: Cluster 28, environment: qualification, sim: small}
+  - {id: c29, name: Cluster 29, environment: integration, sim: kafka4}
+  - {id: c30, name: Cluster 30, environment: development, sim: small}
+  - {id: c31, name: Cluster 31, environment: backup, sim: agents, sim_replay: 15m, sim_speed: 30}
+  - {id: c32, name: Cluster 32, sim: small}
+  - {id: c33, name: Cluster 33, environment: production, sim: small}
+  - {id: c34, name: Cluster 34, environment: production, sim: small}
+  - {id: c35, name: Cluster 35, environment: preproduction, sim: demo, sim_replay: 15m, sim_speed: 30}
+  - {id: c36, name: Cluster 36, environment: qualification, sim: small}
+  - {id: c37, name: Cluster 37, environment: integration, sim: kafka4}

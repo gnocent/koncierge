@@ -1,0 +1,28 @@
+# What the v14 adds to the mini-bench of the ecosystem (compose.yaml, which this file is used
+# with: docker compose -f compose.yaml -f compose-v14.yaml ...):
+#   kafka-eco2  a second Kafka broker (KRaft), a cluster of its own with another CLUSTER_ID, for
+#               the replay of a topic from one cluster to another and for the application
+#               Kafka Streams that the recipe of the v14 runs. Same image as kafka-eco.
+# A test starts it once the bench is up (docker compose ... up -d --wait --pull never kafka-eco2);
+# up.sh does not. Host port, on 127.0.0.1 only:
+#   Kafka 2         localhost:29494
+# The tools of Kafka run in its container, on the network of the bench: kafka-eco2:9092.
+name: koncierge-eco
+
+services:
+  kafka-eco2:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kafka-eco2
+    pull_policy: never
+    ports:
+      - "127.0.0.1:29494:29494"
+    volumes:
+      - ./server2.properties:/mnt/shared/config/server.properties:ro
+    environment:
+      CLUSTER_ID: koncierge-eco-0000002
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092' || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 60

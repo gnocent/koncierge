@@ -1,0 +1,162 @@
+[
+  {
+    "id": "parc",
+    "titre": "home.title",
+    "route": "home",
+    "quand": {},
+    "chemin": "/",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "home",
+    "compteur": null,
+    "mcp": [
+      "clusters"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "reglages",
+    "titre": "settings.title",
+    "route": "settings",
+    "quand": {},
+    "chemin": "/settings",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "settings",
+    "compteur": null,
+    "mcp": [
+      "settings"
+    ],
+    "volets": [
+      "sections",
+      "versions",
+      "exchange"
+    ],
+    "redirige": []
+  },
+  {
+    "id": "audit",
+    "titre": "audit.title",
+    "route": "audit",
+    "quand": {},
+    "chemin": "/audit",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "events",
+    "compteur": null,
+    "mcp": [
+      "audit"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "courriers",
+    "titre": "compose.page.title",
+    "route": "courriers",
+    "quand": {},
+    "chemin": "/courriers",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "mail",
+    "compteur": null,
+    "mcp": [
+      "courriers"
+    ],
+    "volets": [
+      "draft",
+      "sent"
+    ],
+    "redirige": []
+  },
+  {
+    "id": "sante",
+    "titre": "kh.page.title",
+    "route": "konciergeHealth",
+    "quand": {},
+    "chemin": "/koncierge/health",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "overview",
+    "compteur": null,
+    "mcp": [
+      "health"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "droits",
+    "titre": "kr.page.title",
+    "route": "konciergeRights",
+    "quand": {},
+    "chemin": "/koncierge/rights",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "shield",
+    "compteur": null,
+    "mcp": [
+      "rights"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "bricks",
+    "titre": "bricks.title",
+    "route": "bricks",
+    "quand": {},
+    "chemin": "/_briques",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "settings",
+    "compteur": null,
+    "mcp": [],
+    "sans_mcp": "page de démonstration des briques du cadre, hors menu",
+    "volets": [
+      "main",
+      "empty"
+    ],
+    "redirige": []
+  },
+  {
+    "id": "connexion",
+    "titre": "login.title",
+    "route": "login",
+    "quand": {},
+    "chemin": "/login",
+    "requete": {},
+    "parent": null,
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "shield",
+    "compteur": null,
+    "mcp": [],
+    "sans_mcp": "connexion : avant tout cluster",
+    "volets": [],
+    "redirige": []
+  }
+]

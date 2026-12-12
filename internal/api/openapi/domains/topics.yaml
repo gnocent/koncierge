@@ -1,0 +1,938 @@
+paths:
+  /api/v1/clusters/{id}/topics/{name}/partitions/{partition}/history:
+    get:
+      summary: Chronology of a partition
+      description: Its leader, replicas and ISR, by identity, as the captures saw them, oldest first; 5,000 states at most, the latest.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - name: partition
+          in: path
+          required: true
+          schema: {type: integer, minimum: 0}
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The states.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PartitionState"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/profile:
+    get:
+      summary: What a topic receives each day, in whole days of a zone
+      description: "From the series `topic_end` kept (nothing is asked of the cluster): the messages written each local day of the period (15 days by default, 31 at most; `from`, `to`). A day is `complete` when both its midnights have a measure, the counter never went back inside it and 9 slots in 10 are there; the day in progress (`open`) and the incomplete ones are listed and left out of the median. With two complete days or more: `median` and `peak` (the busiest complete day). Under two: no median, and `peak_hour`, the busiest whole hour. `tz` is a name of the IANA base (`Europe/Paris`), `UTC` by default; a day is 23 or 25 hours long when the clocks change. `compacted`: the topic keeps the last value of each key, so its offsets overcount the messages it holds."
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - name: tz
+          in: query
+          required: false
+          schema: {type: string, default: UTC}
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: The days.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tz, from, to, days, complete]
+                properties:
+                  tz: {type: string}
+                  from: {type: integer, format: int64, description: "Unix seconds."}
+                  to: {type: integer, format: int64, description: "Unix seconds."}
+                  compacted: {type: boolean}
+                  complete: {type: integer, description: "How many days are complete."}
+                  median: {type: integer, format: int64, description: "Messages per day, over the complete days; absent under two."}
+                  peak:
+                    $ref: "#/components/schemas/ProfileDay"
+                  peak_hour:
+                    type: object
+                    description: "Only under two complete days: the busiest whole clock hour."
+                    required: [start, messages]
+                    properties:
+                      start: {type: integer, format: int64, description: "Unix seconds."}
+                      messages: {type: integer, format: int64}
+                  days:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProfileDay"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/partitioning:
+    get:
+      summary: The topics under and over partitioned, and the heaviest partitions
+      description: |
+        The verdict of every topic of the nature asked (`user` by default) on its number of partitions, from the collection, never from the cluster. **Under partitioned**, one reason is enough: a partition at or above `under_rate` (bytes per second, estimated: the mean rate over 24 hours times the mean size of a message), a partition at or above `under_disk_share` percent of the disk of a broker that holds it, or a group (classic or consumer, never a share group) with as many members as partitions whose lag grows. **Over partitioned**, both: at least `over_factor` times as many partitions as the larger of the brokers and the members of the biggest group that reads it, and the busiest partition under `over_rate`. It is a load for the brokers (each one holds every replica); the shares give the part of the replicas of the cluster against the part of the writes, and Koncierge does not measure what a replica costs. Every verdict cites the thresholds in force (`alerts.partitioning`, changed without a restart). The proposal is the smallest multiple of the number of brokers that holds the highest of its terms; none, with its reason in `no_proposal`, when a group at the ceiling reads nothing, when the number needed does not exceed the current one, or, for an over partitioned topic, would not be fewer. `heaviest` lists 50 partitions at most by messages produced, messages read and size, `single` marking a topic of one partition. `concentrated` lists the topics held by half of the brokers or fewer, or led from one rack. Live only: at a past date (`at`), `live` is false and nothing is judged.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: nature
+          in: query
+          description: The nature of the topics judged; `user` when absent. The others are not judged by the number of partitions, only counted in the heaviest and concentrated lists.
+          schema:
+            type: string
+            enum: [user, kafka, streams, connect, other, all]
+        - name: family
+          in: query
+          schema:
+            type: string
+        - name: team
+          in: query
+          description: A team; `-` for the topics with none.
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: A part of the name, as in the list of the topics (and, as there, the nature is then `all` when none is asked).
+          schema:
+            type: string
+        - name: tag
+          in: query
+          description: A tag of the catalogue.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The view.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [live, header, under, over, concentrated, heaviest]
+                properties:
+                  live:
+                    type: boolean
+                  header:
+                    type: object
+                    properties:
+                      judged: {type: integer}
+                      under: {type: integer}
+                      over: {type: integer}
+                      fine: {type: integer}
+                      unknown: {type: integer}
+                      concentrated: {type: integer}
+                      rule_broken: {type: integer, description: The partitions that break the rule of the racks.}
+                      rule_broken_topics: {type: integer, description: The topics that have such a partition.}
+                      brokers: {type: integer}
+                      thresholds:
+                        type: object
+                        properties:
+                          under_rate: {type: number}
+                          under_disk_share: {type: number}
+                          over_rate: {type: number}
+                          over_factor: {type: number}
+                          target_rate: {type: number}
+                  under:
+                    type: array
+                    description: The worst first.
+                    items:
+                      $ref: "#/components/schemas/PartitioningRow"
+                  over:
+                    type: array
+                    description: The most partitions first.
+                    items:
+                      $ref: "#/components/schemas/PartitioningRow"
+                  concentrated:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        topic: {type: string}
+                        partitions: {type: integer}
+                        team: {type: string}
+                        brokers: {type: integer}
+                        rule_broken: {type: integer}
+                  heaviest:
+                    type: object
+                    properties:
+                      produced: {$ref: "#/components/schemas/HeavyPartitions"}
+                      read: {$ref: "#/components/schemas/HeavyPartitions"}
+                      size: {$ref: "#/components/schemas/HeavyPartitions"}
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/distribution:
+    get:
+      summary: How the partitions of a topic share the load
+      description: |
+        Eight axes: size, messages produced, bytes produced (estimated: the rate times the mean size of a message), messages read and lag (summed over the groups that read the topic, share groups left out), leaders by broker, replicas by broker and replicas by rack. The first five give the heaviest partition over the median; the last three give the busiest broker or rack over the fair share, the ceiling of the count over the number of holders, so that a small topic is not at fault because a broker holds one more. `level` is `orange` from x2 and `red` from x4; with a median of zero `note` says `one_carries_all` or `nothing_to_spread`, with fewer than two partitions measured `unmeasured`. Produced rates are means over 24 hours. Also the share of the partitions led by their preferred replica, the partitions that break the rule of the racks (`rack`, `host`, `lost`) and `concentrated`. Read from the collection, never from the cluster; at a past date (`at`) only the placement and the sizes of the capture are given, the rates, the reads and the lag are `unmeasured`.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The distribution.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [topic, partitions, axes, concentrated]
+                properties:
+                  topic:
+                    type: string
+                  partitions:
+                    type: integer
+                  axes:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, values, reference, reference_kind, level]
+                      properties:
+                        key:
+                          type: string
+                          enum: [size, produced, produced_bytes, read, lag, leaders_by_broker, replicas_by_broker, replicas_by_rack]
+                        values:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, value]
+                            properties:
+                              id:
+                                type: string
+                              value:
+                                type: number
+                        reference:
+                          type: number
+                        reference_kind:
+                          type: string
+                          enum: [median, fair_share]
+                        skew:
+                          type: number
+                        top:
+                          type: string
+                        level:
+                          type: string
+                          enum: [ok, orange, red, none]
+                        note:
+                          type: string
+                          enum: [unmeasured, one_carries_all, nothing_to_spread]
+                  preferred:
+                    type: object
+                    required: [led, of, away_count]
+                    properties:
+                      led:
+                        type: integer
+                      of:
+                        type: integer
+                      away_count:
+                        type: integer
+                      away:
+                        type: array
+                        description: The partitions led away from their preferred replica, 200 at most.
+                        items:
+                          type: object
+                          properties:
+                            partition:
+                              type: integer
+                            preferred:
+                              type: integer
+                            leader:
+                              type: integer
+                  rule_broken:
+                    type: array
+                    items:
+                      type: object
+                      required: [partition, why]
+                      properties:
+                        partition:
+                          type: integer
+                        why:
+                          type: string
+                          enum: [rack, host, lost]
+                  concentrated:
+                    type: boolean
+                    description: At least as many partitions as the cluster has brokers, held by half of them or less, or led from one rack alone.
+                  partitioning:
+                    type: object
+                    description: The verdict on the number of partitions, live only (see the partitioning route; `verdict` is under, over, fine or unknown, with `reason` not_user, no_rate, no_mean_size or no_size when unknown).
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/timeline:
+    get:
+      summary: The partitions of a topic on an axis of time
+      description: One axis of time shared by every partition of the topic, ending at the date of the view (`at`, else now). Each partition gives the messages it produced in each step, the difference of its end offset between two steps (0 where the end went back, another log), over at most `steps` steps (240 when absent) whose length is the span over `steps`, rounded up to the step the readings are kept at (15 s up to 3 h, then 60 s). With `group`, each partition also dates the message at the commit of the group by the end marks of its delay, without interpolation; this is live only, as the marks are those of the present.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - $ref: "#/components/parameters/At"
+        - name: range
+          in: query
+          description: The span of the axis; 24h when absent. The partitions are kept 72 h at their fine step, so that on 7d and 15d the axis is empty before that and `data_from` says where the data begin.
+          schema:
+            type: string
+            enum: ["1h", "6h", "24h", "72h", "7d", "15d"]
+            default: 24h
+        - name: steps
+          in: query
+          description: The number of steps of the axis, to fall on the columns of a heatmap; 240 when absent. The step is the span over `steps`, rounded up to the step the readings are kept at, so that there can be fewer steps.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 240
+            default: 240
+        - name: group
+          in: query
+          description: A group to date on each partition. Unknown or without a commit on the topic, it dates nothing (`commit` is null).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The axis and the partitions on it.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [from, to, step, items]
+                    properties:
+                      from: {type: integer, format: int64, description: Start of the axis, epoch milliseconds.}
+                      to: {type: integer, format: int64, description: End of the axis, epoch milliseconds, the date of the view to the second.}
+                      step: {type: integer, description: Length of a step, in seconds.}
+                      data_from:
+                        type: integer
+                        format: int64
+                        description: Date of the first reading the axis holds, epoch milliseconds, a step after `from` at most when the data reach the start of the axis. Later, the data do not reach that far (the retention, or a cluster younger than the span). Absent when there is no reading.
+                      group: {type: string, description: The group asked for; absent without one, and at a date in the past.}
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [partition, produced]
+                          properties:
+                            partition: {type: integer}
+                            produced:
+                              type: array
+                              description: Messages produced in each step, from `from`; -1 where the partition was not read.
+                              items: {type: integer, format: int64}
+                            commit:
+                              type: object
+                              nullable: true
+                              description: With `group`, the bounds of the date of the message at the commit of the group, epoch milliseconds; null when the group does not commit the partition or its end is not remembered.
+                              properties:
+                                since: {type: integer, format: int64, nullable: true, description: No earlier than this date; null when the message is older than anything remembered.}
+                                until: {type: integer, format: int64, description: No later than this date.}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/groups:
+    get:
+      summary: The groups that read a topic
+      description: Every group with a position on the topic, or whose members hold its partitions, what is wrong first. `rate` is what the group reads of the topic in msg/s, `lag` its lag in messages, `delay` the lag over the rate in seconds (what the state rests on, not a time to catch up), `catchup` when the group catches up on the topic (schema CatchUp), `behind` the bounds of its true delay in ms (live only), `health` the state of the pair (ok, warn, bad), absent while the group has no position on the topic.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The groups.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          allOf:
+                            - $ref: "#/components/schemas/Coordination"
+                          type: object
+                          required: [group, state, members, rate]
+                          properties:
+                            group: {type: string}
+                            state: {type: string, description: The state of the group in Kafka.}
+                            health: {type: string, enum: [ok, warn, bad]}
+                            members: {type: integer}
+                            rate: {type: number}
+                            lag: {type: integer, format: int64}
+                            delay: {type: number}
+                            catchup:
+                              $ref: "#/components/schemas/CatchUp"
+                            behind:
+                              type: object
+                              properties:
+                                lo: {type: integer, format: int64}
+                                hi: {type: integer, format: int64, description: "The delay is at most this. Left out when `open`: the bound is then not known, the delay being beyond `lo` with no known end."}
+                                open: {type: boolean}
+                            growing: {type: boolean}
+                            lost: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics:
+    get:
+      summary: Topics with their health
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: q
+          in: query
+          description: Substring of the name.
+          schema:
+            type: string
+        - name: internal
+          in: query
+          description: "`true` is `nature=all` (kept as it always was) when `nature` is not given."
+          schema:
+            type: boolean
+            default: false
+        - name: nature
+          in: query
+          description: "What the topics are, from their name and their flag alone, by the patterns Kafka documents. `user` (the default) is the topics of the applications; `kafka` the internal topics of Kafka (`__consumer_offsets`, `__transaction_state`, `__share_group_state`); `streams` the suffixes `-changelog` and `-repartition` of Kafka Streams; `connect` `connect-configs`, `connect-offsets`, `connect-status` and the internal topics of MirrorMaker 2; `other` a name that starts with `_`; `all` every one. A search by name (`q`) without `nature` looks in all of them. With `user`, a technical topic in trouble (offline, under its minimum ISR, under-replicated or silent) stays listed, with `shown_for_problem`; the others are counted by nature in `hidden`. Any other value is a 400."
+          schema:
+            type: string
+            enum: [user, kafka, streams, connect, other, all]
+        - name: family
+          in: query
+          description: Keep one family of topics.
+          schema: {type: string}
+        - $ref: "#/components/parameters/Team"
+        - $ref: "#/components/parameters/Tag"
+        - name: critical
+          in: query
+          description: "`true` keeps what an operator marked critical (`critical` set on the rows)."
+          schema:
+            type: boolean
+            default: false
+        - name: activity
+          in: query
+          description: "`true` adds, live, the object `activity` to each row (what Koncierge has seen of the writes into the topic, kept without a limit)."
+          schema:
+            type: boolean
+            default: false
+        - name: health
+          in: query
+          description: Keep the topics in this state, by inclusion (`under_replicated` also keeps a topic with a partition under its minimum ISR or offline, `under_min_isr` also keeps one with a partition offline, `offline` only those, and `ok` those with none of the three).
+          schema:
+            type: string
+            enum: [ok, under_replicated, under_min_isr, offline]
+        - name: readers
+          in: query
+          description: "`any` keeps the topics read by a group, `none` those that no group reads."
+          schema:
+            type: string
+            enum: [any, none]
+        - $ref: "#/components/parameters/MinBytes"
+        - $ref: "#/components/parameters/MinLag"
+        - name: min_partitions
+          in: query
+          description: Keep the topics of at least that many partitions (a whole number, 0 or more; 400 otherwise).
+          schema: {type: integer, minimum: 0}
+        - name: min_mean_size
+          in: query
+          description: Keep the topics whose mean message size is at least that many bytes (a whole number, 0 or more; 400 otherwise). A topic whose mean size is not known (compacted, no data, a date in the past) is not kept.
+          schema: {type: integer, minimum: 0}
+        - name: read_idle
+          in: query
+          description: "Keep the topics that no group read for more than 24 hours (`24h`), 7 days (`7d`) or 15 days (`15d`), from `last_read`; a topic whose last read is older than the data (`last_read_open`) is kept by every block, a topic no group reads or whose last read is not known by none (400 for another value). `read_idles` in the answer counts the three blocks over the topics that the other filters keep."
+          schema:
+            type: string
+            enum: [24h, 7d, 15d]
+        - name: split
+          in: query
+          description: "Live only: keep the topics `under` partitioned, `over` partitioned (the verdicts of `GET /clusters/{id}/partitioning`), `concentrated` (held by half of the brokers or fewer, or led from one rack) or breaking the rule of the racks (`rule`). At a past date nothing is judged, and none is kept."
+          schema:
+            type: string
+            enum: [under, over, concentrated, rule]
+        - name: sort
+          in: query
+          description: "`last_read` and `messages` order on the date of the last read and on `messages_approx`; `fill`, `kept`, `mean_size` and `skew` order on the retention fill, the median real retention, the mean size and the skew alone, the topics without one coming last, ascending or descending."
+          schema:
+            type: string
+            enum: [name, partitions, bytes, bytes_rate, rate, read, readers, lag, problems, last_write, last_read, messages, fill, kept, mean_size, skew]
+            default: name
+        - name: desc
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: One page of topics. Live, each row also carries `skew` (the heaviest partition over the median, on the messages produced when the busiest partition gets at least 1 msg/s, else on the size, `skew_on` saying which, `produced` or `size`; absent when none can be given), `split` (the verdict on the number of partitions, under, over, fine or unknown), `concentrated` and `rule_broken` (partitions that break the rule of the racks), all from the collection. Each row carries its `nature`, and `hidden` (when not empty) counts by nature the technical topics that the `nature` asked left out and that pass the other filters; `natures` counts by nature all the topics that pass the other filters, whichever `nature` is asked (what each block of the filter by nature would list). Live, each row also gives what the effective retention says (the `retention` of the detail), as `retention_by` (its verdict, one of size, time, size_soon, not_yet, unlimited, compacted or unknown), `retention_set_ms` (the retention.ms in force, the time that is set; absent when none or when the verdict is unknown), `retention_kept_ms` (the median real duration over the partitions that have one) and `retention_fill` (the highest fill of its partitions, 1 being `retention.bytes`), each absent when not known, and `near_max` set when the mean size of a message is at least half of `max.message.bytes` (`max_message_bytes` then gives it, so that the screen says how near it is); at a date in the past these are all absent. `rate` is what is produced into a topic (live, that of the last two readings of the offsets; `rate_over` is `flux` when the server has not two readings yet and it is that of the window of the flow, so that it holds on the readings that window has), `read` what its `readers`, the groups that read it, read of it, added up, both in msg/s; `read` is absent when no group reads it. `team` is the team that owns the topic, `tags` those of its entry in the catalogue; both are left out when empty. `family` is the family that the rules of the cluster give its name. Live only, from the series of the offsets, `last_write` is when an end offset of the topic last rose (Unix ms, to 15 s over the last 3 hours, to 5 minutes before), absent when unknown (an end missing from the last reading, or data that cover less than one reading); `last_write_open` set says the data show no write, `last_write` being then the start of the data and the write older; `never_written` set says every end is 0. `mean_size` is the mean size of a message in bytes (what a replica holds over the messages of the log, at the last reading) and `purge_rate` what retention purges in msg/s over 24 hours; both are absent when unknown and for a topic whose `cleanup.policy` contains `compact`. `bytes_rate` is `rate` times `mean_size`, in bytes/s, an estimate (Kafka measures bytes by broker and not by topic); it is absent when either is, and while the rate is not measured yet (the collector has fewer than two readings of the topic, so its `rate` is then a 0 that means nothing), and 0 for a topic that is not written to. `sort=last_write` and `sort=bytes_rate` order on that value alone, the topics without one coming last, ascending or descending. Live, `silent` set says the topic is usually written to and has gone silent, and is named by the problem `producer_silent` (a mean of `alerts.producer_silent.min_rate` messages per minute over 7 days of data, and no write for longer than its silence); absent otherwise, and whenever the problem is not judged (last write unknown or without a sure date, collection late, detector off). `lag` is the sum of the lags the groups gave on the topic; `lag_unreadable` set says that a group did not give its lag on it (a share group whose broker did not say), so `lag` is the sum of the others. Live, `usual` (schema TopicUsual) says what the topic usually produces at this hour of the day, from a reading of the last 7 days that the server keeps for half an hour and makes in the background; it is left out until the first reading is there, and for a topic that has no series. `critical` is set on a topic that an operator marked critical (`PUT /api/v1/clusters/{id}/topics/{name}/critical`), and left out otherwise; the marks are as they are now, whatever `at`. With `activity=true` and live, `activity` (`last_write`, `observed_since`) says what Koncierge has seen of the writes into the topic, kept without a limit; `last_write` is the date of the last rise of an end offset (Unix ms), exact even past the data of the series, and `last_write_open` is then not set when a date was kept for a write older than them; `observed_since` is when Koncierge began to watch the cluster, and a topic without `last_write` has none seen since that date, not necessarily never. Live, `newest` (`at`, `clock`, `read_at`, `pending`) is the latest date of the messages of the topic, from the largest timestamps that the collector reads in the background (never when a page opens), given only where `last_write` is open or unknown and the topic was written; it is a date of messages, not of a write, and a message dated in the future is not counted in it. `clock` is `message.timestamp.type` in force (CreateTime or LogAppendTime), absent when not read; `pending` says partitions were not read yet. `future` (`partitions`, `until`, `limit_ms`, `retention_ms`, `retention_bytes`, `clock`) names the partitions that hold a message dated beyond `alerts.future_timestamp.ahead` from its reading, with the limits in force (the broker's included, `message.timestamp.after.max.ms`, `retention.ms`, `retention.bytes`, -1 for none, absent when not read) and the clock of the topic; `until` (Unix ms, the latest such date plus `retention.ms`) is given only when the topic deletes by age, with a limit that was read and its data in the brokers' logs. `last_read` (Unix ms, live or at the date of the view) is when a group last moved its position on the topic, dated to 5 minutes from the series of the commits over 15 days; `last_read_open` says none is in the data (`last_read` is then their start, the read being older), `last_read_gone` that the group that read last no longer exists; the three are absent for a topic that no group reads and when the data cover too little (a share group has no position). Live, `messages_approx` is the ends minus the starts added up, as in the detail (absent when a partition lacks one). With `sort=last_write`, a row whose last write is open sorts on the older of it and `newest.at`, and a row without a last write on `newest.at`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - $ref: "#/components/schemas/Page"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}:
+    get:
+      summary: One topic with its partitions
+      description: Partitions with leader, replicas, ISR, offsets and sizes; the groups reading the topic. Live, each partition also carries `last_write`, `last_write_open` and `never_written` as the list of topics does, from its own series only (the last 3 hours), and, from the leader of the partition, `producers` and `open_txn_offset`. `producers` is the number of idempotent or transactional producers (Kafka tells no other) whose last write is within the last 15 minutes, absent when the leader did not answer (the other partitions of the topic stay); `open_txn_offset` is the offset where the oldest transaction still open on the partition began, whatever its age, absent when none is open. Both are live only and come from the cache of the flow (a minute). Its `summary` carries the `bytes_rate` of the list (the `rate` of the summary times the mean size of a message, live only, absent for a compacted topic or an unknown mean size; `compacted` says which), the `team` that owns it and, from the catalogue, its `description` and `tags`, each left out when empty; the catalogue is as it is now, whatever `at`. It carries `critical` and, with `activity=true` and live, `activity` as the list does. Live, each partition also carries `newest` (`at`, `offset`, `read_at`, `future`), its largest timestamp and the position of that message, absent when not read or when the partition has none; `future` is set when it is dated beyond `alerts.future_timestamp.ahead` from the reading. The summary carries `newest` and `future` as the list does, and the answer carries `tour` (`read`, `total`, `eta` in ms) while the first reading of the largest timestamps goes on, in partitions.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+        - $ref: "#/components/parameters/At"
+        - name: activity
+          in: query
+          description: "`true` adds, live, the object `activity` to the summary (what Koncierge has seen of the writes into the topic, kept without a limit)."
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The topic.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopicDetail"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/config:
+    get:
+      summary: Whole configuration of a topic, as it is now
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      responses:
+        "200":
+          description: |
+            The entries, those set on the topic first. When the cluster does not answer within 5 s or refuses
+            DescribeConfigs the answer is still 200: `reason` says why and the entries are what the collection
+            knows, dated `stale_at`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Config"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/catalog:
+    put:
+      summary: Replace the description and the tags of a topic
+      description: |
+        The caller must be an operator of the cluster (403); with no role on it, 404. The
+        change is audited as `catalog.update`, with the entry before and after. The
+        description holds at most 2000 characters. Tags are lower case, made of `a-z`,
+        `0-9`, `.`, `_` and `-`, at most 32 characters each and 20 in all; they are
+        sorted and kept once. An entry that holds nothing is removed, which clears one
+        whose topic is gone; a topic that does not exist takes no new entry (404).
+      tags: [catalog]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: {type: string}
+                tags:
+                  type: array
+                  items: {type: string}
+      responses:
+        "200":
+          description: The entry as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogEntry"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/critical:
+    get:
+      summary: The topics and the groups marked critical
+      description: |
+        The marks that operators put on the topics and the groups of a cluster, topics then groups, by name, with `orphan` set on those whose object is gone. A mark is as it is now, whatever `at`. It says nothing to Kafka: it only puts the object first in the next actions of Koncierge.
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: kind
+          in: query
+          description: Keep the marks of one kind.
+          schema:
+            type: string
+            enum: [topic, group]
+        - name: orphan
+          in: query
+          description: Keep the marks whose object is gone.
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: One page of marks.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CriticalMark"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/critical:
+    put:
+      summary: Mark a topic critical, or remove the mark
+      description: |
+        The caller must be an operator of the cluster (403); with no role on it, 404. Nothing is written to Kafka, so there is neither plan nor approval; the change is audited as `critical.update` (the kind and the new state). A mark that is already as asked changes nothing and writes no line of audit; a mark that is there keeps its author and its date. Removing the mark is always allowed, which clears one whose topic is gone; a topic that does not exist takes no mark (404).
+      tags: [topics]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CriticalRequest"
+      responses:
+        "200":
+          description: The mark as it is now (`critical` false when there is none).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CriticalMark"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ProfileDay:
+      type: object
+      required: [day, start, messages, complete]
+      properties:
+        day: {type: string, description: "YYYY-MM-DD, in the zone asked."}
+        start: {type: integer, format: int64, description: "Its midnight, epoch seconds."}
+        messages: {type: integer, format: int64, description: "The messages written that day; for the day in progress, up to the last slot."}
+        complete: {type: boolean}
+        open: {type: boolean, description: "The day in progress."}
+    PartitioningRow:
+      type: object
+      properties:
+        topic: {type: string}
+        partitions: {type: integer}
+        team: {type: string}
+        reasons:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [rate, size, consumers, over]}
+              partition: {type: integer}
+              group: {type: string}
+              value: {type: number}
+              threshold: {type: number}
+        shares:
+          type: object
+          properties:
+            replicas: {type: number}
+            writes: {type: number}
+        proposal: {$ref: "#/components/schemas/PartitioningProposal"}
+        no_proposal:
+          type: string
+          enum: [group_not_reading, enough, not_fewer]
+    PartitioningProposal:
+      type: object
+      description: "`add` adds partitions, `new_topic` makes a new topic (compacted topic), `copy` copies to fewer partitions then switches over. The warnings are `compacted`, `copartitioned` (a Streams group reads this topic and another of the same number of partitions, named in `copartitioned`) and `max_partitions`."
+      properties:
+        kind: {type: string, enum: [add, new_topic, copy]}
+        partitions: {type: integer}
+        terms:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [rate, size, group, members]}
+              value: {type: integer}
+        warnings:
+          type: array
+          items: {type: string}
+        copartitioned:
+          type: array
+          items: {type: string}
+    HeavyPartitions:
+      type: array
+      description: Fifty at most, the heaviest first.
+      items:
+        type: object
+        properties:
+          topic: {type: string}
+          partition: {type: integer}
+          value: {type: number}
+          leader: {type: integer}
+          team: {type: string}
+          single: {type: boolean}
+    CriticalRequest:
+      type: object
+      required: [critical]
+      properties:
+        critical: {type: boolean, description: "true to mark the object critical, false to remove the mark."}
+    CriticalMark:
+      type: object
+      required: [kind, name, critical]
+      properties:
+        kind: {type: string, enum: [topic, group]}
+        name: {type: string}
+        critical: {type: boolean, description: "Always true in a list; false in the answer of a removal."}
+        author: {type: string, description: Who put the mark. Left out when there is none.}
+        updated: {type: integer, format: int64, description: "When it was put, Unix ms. Left out when there is none."}
+        orphan: {type: boolean, description: "The object is gone: its mark stays until someone removes it."}
+    CatalogEntry:
+      type: object
+      required: [topic, description, tags]
+      properties:
+        topic: {type: string}
+        description: {type: string}
+        tags:
+          type: array
+          items: {type: string}
+        author:
+          type: string
+          description: Who saved it last; absent for a topic without entry.
+        updated:
+          type: integer
+          format: int64
+          description: When, epoch milliseconds.
+        orphan:
+          type: boolean
+          description: Its topic is gone. Absent otherwise.
+    PartitionState:
+      type: object
+      properties:
+        from: {type: integer, format: int64}
+        to:
+          type: integer
+          format: int64
+          description: Absent while it lasts at the last capture.
+        leader:
+          type: integer
+          description: -1 when offline.
+        replicas: {type: array, items: {type: integer}}
+        isr: {type: array, items: {type: integer}}
+        adding: {type: array, items: {type: integer}}
+        removing: {type: array, items: {type: integer}}
+    TopicDetail:
+      allOf:
+        - $ref: "#/components/schemas/Dated"
+        - type: object
+          properties:
+            offsets_at:
+              type: integer
+              description: When the offsets of the partitions were read, Unix ms; they are read apart from the topology, which `at` dates. Left out at a date in the past, where they come from the stored series.
+            summary: {type: object, description: "The topic as a list gives it, With `declared_by`, the name of the Connect cluster that declares the topic as one of its internal topics (absent for any other topic), with its `usual` (schema TopicUsual) live. Live, it also gives `messages_approx` (the ends minus the starts of the partitions added up: offsets, so more than the messages of a compacted topic), `policy` (cleanup.policy, delete by default) and the last write of the topic."}
+            undescribable:
+              type: boolean
+              description: "Present and true when Koncierge can no longer describe the topic: the right Describe was lost, or the topic was deleted (Kafka answers the same code for both). The topic is then known by its name only (`summary` holds its `name` and `err`, `partitions` and `groups` are empty); a cause is never concluded."
+            retention:
+              $ref: "#/components/schemas/EffectiveRetention"
+            id: {type: string}
+            config:
+              type: object
+              additionalProperties: {type: string}
+            partitions:
+              type: array
+              description: "Each partition carries `preferred` (the first replica) only when it has a leader that is another, and, live, `rule` (`rack`, `host` or `lost`) when it breaks the rule of the racks, as `rule_broken` of the distribution says. Each partition carries `elr` and `last_known_elr` (broker ids, Kafka 4.x, KIP-966) only when they were read: for the topics that have a partition offline or under their min ISR, live, when `eligible.leader.replicas.version` is finalized. `[]` is a list that was read and is empty; absent, it was not read (Kafka 3.9, a healthy topic, a past date)."
+              items: {type: object}
+            groups:
+              type: array
+              items: {type: string}
+    EffectiveRetention:
+      type: object
+      description: |
+        Which of the two limits (time, size) decides now and how long a message really stays, computed on the collection
+        (the series of 24 h, the sizes of the replicas, the last offsets), live only and absent when the series cannot be read.
+        The verdict of a partition is `size` (its size reached retention.bytes), `time` (the start of its log moved over 24 h,
+        under the size limit), `size_soon` (the size limit will be reached before the time set), `not_yet`, `unlimited`,
+        `compacted` or `unknown` with a reason (`no_config`: the configuration of the topic was not read; `no_size`; `no_history`; `no_rate`: the size
+        limit is reached, which the fill says, but no write is measured, so the time a message stays is not known). The verdict of the topic is the one that
+        touches most partitions, the unknown ones counted apart. The marks of the ends only control it (`age_min_ms`,
+        `age_max_ms`, given when closed), they never decide.
+      required: [verdict, set_ms, set_bytes, counts, partitions]
+      properties:
+        verdict: {type: string}
+        set_ms: {type: integer, format: int64, description: "retention.ms in force: 0 is a value (nothing is kept), -1 is none; -1 too when the configuration was not read (no_config)"}
+        set_bytes: {type: integer, format: int64, description: retention.bytes in force, -1 for none or not read}
+        counts:
+          type: object
+          additionalProperties: {type: integer}
+        unknown:
+          type: object
+          additionalProperties: {type: integer}
+        shortest_ms: {type: integer, format: int64}
+        median_ms: {type: integer, format: int64}
+        longest_ms: {type: integer, format: int64}
+        fill_max: {type: number, description: "The highest size over retention.bytes of the partitions (1 is the limit; up to one segment above is normal). Absent without a limit and with tiered storage (remote_storage)."}
+        remote_storage: {type: boolean}
+        proposal:
+          type: object
+          description: The retention.bytes that would keep the time set on the busiest partition, and the disk it adds on every replica.
+          properties:
+            retention_bytes: {type: integer, format: int64}
+            extra_bytes: {type: integer, format: int64}
+        partitions:
+          type: array
+          items:
+            type: object
+            properties:
+              partition: {type: integer}
+              verdict: {type: string}
+              reason: {type: string}
+              size: {type: integer, format: int64}
+              fill: {type: number}
+              kept_ms: {type: integer, format: int64}
+              reached_in_ms: {type: integer, format: int64}
+              write_bytes: {type: number}
+              age_min_ms: {type: integer, format: int64}
+              age_max_ms: {type: integer, format: int64}
+    Config:
+      type: object
+      required: [items]
+      properties:
+        stale_at:
+          type: integer
+          format: int64
+          description: When the entries were last read from the cluster (ms); only when `reason` is set, and absent when they never were.
+        reason:
+          type: string
+          enum: [unreachable, denied]
+          description: Why the cluster could not be read now.
+        right:
+          type: string
+          description: The right the principal of Koncierge lacks, when `reason` is `denied` (DescribeConfigs).
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              key: {type: string}
+              value: {type: string}
+              source: {type: string}
+              sensitive: {type: boolean}
+              type:
+                type: string
+                description: The type Kafka gives the entry (STRING, INT, LONG, BOOLEAN, LIST, CLASS, DOUBLE, SHORT, PASSWORD); absent when it does not say.
+              readable:
+                $ref: "#/components/schemas/ConfigReadable"
+              synonyms:
+                type: array
+                description: The chain from what applies to what would apply without it, as Kafka gives it.
+                items: {$ref: "#/components/schemas/ConfigSynonym"}
+              default:
+                $ref: "#/components/schemas/ConfigSynonym"
+              inherited:
+                $ref: "#/components/schemas/ConfigSynonym"
+    ConfigSynonym:
+      type: object
+      description: One link of the chain of a configuration entry; the name is the one Kafka reads it under (the broker's name for a topic setting), in its unit.
+      properties:
+        name: {type: string}
+        value: {type: string}
+        source: {type: string}
+        readable:
+          $ref: "#/components/schemas/ConfigReadable"
+    ConfigReadable:
+      type: object
+      required: [kind]
+      description: The form of a value to show, with no language, computed by the server. Absent for a sensitive value.
+      properties:
+        kind:
+          type: string
+          enum: [duration, bytes, ratio, count, bool, enum, list, text]
+        value:
+          type: number
+          description: In milliseconds (duration), bytes (bytes) or percent (ratio); the number itself for a count.
+        code:
+          type: string
+          description: A special value (unlimited, same_as_retention, derived, never_forced), true or false for a bool, the value itself for an enum.
+        items:
+          type: array
+          items: {type: string}

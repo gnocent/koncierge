@@ -1,0 +1,43 @@
+# What the v15 adds to the mini-bench of the ecosystem (compose.yaml, which this file is used
+# with: docker compose -f compose.yaml -f compose-v15.yaml ...):
+#   karapace-eco  Karapace 6.2.4 (Aiven), a Schema Registry compatible with the one of Confluent, on
+#                 the same Kafka (kafka-eco), in a topic of its own (_schemas_karapace: the registry
+#                 of Confluent, which stays up for its console producers and consumers, has _schemas).
+# up.sh starts it when KC_REGISTRY=karapace; the recipe (recette/pass-eco.sh) then reads and writes
+# the schemas through it instead of through registry-eco. Host port, on 127.0.0.1 only:
+#   Karapace        http://127.0.0.1:28584
+# The tools of the registry (kafka-avro-console-producer...) keep running in registry-eco, on the
+# network of the bench, and are given http://karapace-eco:8081.
+name: koncierge-eco
+
+services:
+  karapace-eco:
+    image: ${KC_KARAPACE_IMAGE:-ghcr.io/aiven-open/karapace:6.2.4}
+    container_name: karapace-eco
+    pull_policy: never
+    depends_on:
+      kafka-eco:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:28584:8081"
+    command: ["python3", "-m", "karapace"]
+    environment:
+      KARAPACE_ADVERTISED_HOSTNAME: karapace-eco
+      KARAPACE_ADVERTISED_PORT: "8081"
+      KARAPACE_BOOTSTRAP_URI: kafka-eco:9092
+      KARAPACE_HOST: 0.0.0.0
+      KARAPACE_PORT: "8081"
+      KARAPACE_CLIENT_ID: karapace-eco
+      KARAPACE_GROUP_ID: karapace-eco
+      KARAPACE_MASTER_ELIGIBILITY: "true"
+      KARAPACE_TOPIC_NAME: _schemas_karapace
+      KARAPACE_REPLICATION_FACTOR: "1"
+      KARAPACE_COMPATIBILITY: BACKWARD
+      KARAPACE_LOG_LEVEL: INFO
+    # Healthy once a master is elected: before that the reads answer and every write is a 500 "Error while
+    # forwarding the request to the master".
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import json,sys,urllib.request; sys.exit(0 if json.load(urllib.request.urlopen('http://localhost:8081/master_available', timeout=2)).get('master_available') else 1)\""]
+      interval: 3s
+      timeout: 3s
+      retries: 60

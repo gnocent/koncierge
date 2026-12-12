@@ -1,0 +1,3 @@
+org.apache.kafka.connect.errors.ConnectException: Tolerance exceeded in error handler
+Caused by: org.apache.kafka.connect.errors.DataException: Struct schemas do not match.
+	at org.apache.kafka.connect.data.Struct.put(Struct.java:300)

@@ -1,0 +1,1794 @@
+paths:
+  /healthz:
+    get:
+      summary: Liveness
+      tags: [system]
+      responses:
+        "200":
+          description: The process is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/v1/openapi.yaml:
+    get:
+      summary: This document
+      tags: [system]
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/yaml:
+              schema:
+                type: string
+  /api/v1/session:
+    get:
+      summary: Current session
+      description: The UI starts here. Never 401; `authenticated` tells.
+      tags: [auth]
+      responses:
+        "200":
+          description: The authentication mode and the caller, if any.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/login:
+    post:
+      summary: Log in
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+      responses:
+        "200":
+          description: Session opened; the cookie is set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+        "400":
+          description: Bad body, or authentication is disabled (`no_auth`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Invalid credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: Too many attempts; retry later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: The directory or the authentication is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/logout:
+    post:
+      summary: Log out
+      tags: [auth]
+      security:
+        - session: []
+      responses:
+        "204":
+          description: Session closed; the cookie is cleared.
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/prefs:
+    get:
+      summary: Preferences of the account
+      tags: [me]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The stored preferences (empty fields when unset).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Prefs"
+        "401":
+          $ref: "#/components/responses/Error"
+    put:
+      summary: Store the preferences of the account
+      description: In mode `none` nothing is stored (204 anyway).
+      tags: [me]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Prefs"
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/password:
+    put:
+      summary: Change the password of a local account
+      description: The other sessions of the account end.
+      tags: [me]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordChange"
+      responses:
+        "204":
+          description: Changed.
+        "400":
+          description: Bad body, too short, or not a local account (`not_local`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          description: Wrong current password (`invalid_credentials`), CSRF or cross-site.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/assistant/chat:
+    post:
+      summary: Ask the assistant of the chat panel
+      description: >-
+        When `assistant.url` is set. The browser sends the whole conversation
+        (it keeps it in its tab; nothing is stored); the server asks the
+        OpenAI-compatible endpoint, runs the tools it calls with the rights
+        of the caller (each call to the journal, `assistant.tool` via panel),
+        at most 8 rounds within 2 minutes, and returns the answer. The
+        topology, names, configurations and figures go to the endpoint;
+        message contents never do.
+      tags: [assistant]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  description: The conversation, the last message from the user.
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role:
+                        type: string
+                        enum: [user, assistant]
+                      content:
+                        type: string
+                        maxLength: 4000
+                page:
+                  type: string
+                  description: The address the person is looking at.
+                tz:
+                  type: string
+                  description: Name of the time zone of the browser.
+                offset:
+                  type: integer
+                  description: Offset of the browser east of UTC, in minutes.
+                lang:
+                  type: string
+                  enum: [fr, en]
+                model:
+                  type: string
+                  description: The name of a model of the session's assistant.models; the default when left out.
+                stream:
+                  type: boolean
+                  description: The answer as it is made, one JSON event per line (application/x-ndjson) - round, text, call, step, done (with the answer), error.
+      responses:
+        "200":
+          description: The answer, and the tools called to give it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reply, steps, rounds, model, usage]
+                properties:
+                  reply:
+                    type: string
+                    description: Markdown, with the links of the screens.
+                  navigate:
+                    type: string
+                    description: The screen the answer opens, when the model opened one (open_screen).
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [tool, ok]
+                      properties:
+                        tool: {type: string}
+                        args: {type: object}
+                        ok: {type: boolean}
+                        error: {type: string}
+                  charts:
+                    type: array
+                    description: >-
+                      The charts of the answer, with the values the server read (the model writes
+                      none): the tools that read a series or a ranking deposit them and give the
+                      model a short id, which it places alone on a line of `reply` as
+                      `[[graphique:<id>]]`. The streamed `step` event carries the `chart` its tool
+                      deposited; `done` carries the charts of the answer.
+                    items:
+                      type: object
+                      required: [id, type, measure, cluster, unit, at]
+                      properties:
+                        id: {type: string, description: The id written in the marker.}
+                        type:
+                          type: string
+                          enum: [line, bars]
+                          description: A curve (points) or horizontal bars (items).
+                        measure:
+                          type: string
+                          description: >-
+                            What is drawn: a measure of the history tool (group_lag, group_topic_lag, group_delay,
+                            group_read, topic_size, topic_rate, broker_disk, broker_leaders), activity_topics,
+                            activity_groups, topics_size, topics_partitions, brokers_leaders, brokers_replicas,
+                            brokers_disk.
+                        object: {type: string, description: The group, the topic or the broker of a curve.}
+                        cluster: {type: string}
+                        unit:
+                          type: string
+                          enum: [messages, messages/s, bytes, seconds, partitions, replicas, percent]
+                        state:
+                          type: string
+                          enum: [single, zero]
+                          description: One point only, or every value at zero; absent otherwise.
+                        from: {type: integer, format: int64, description: Start of the window read, epoch milliseconds; absent for a list, which has no window.}
+                        to: {type: integer, format: int64, description: End of the window read, epoch milliseconds; absent for a list.}
+                        at: {type: integer, format: int64, description: Instant of the reading, epoch milliseconds.}
+                        link: {type: string, description: The screen of the curve.}
+                        points:
+                          type: array
+                          description: A curve, 120 at most, oldest first.
+                          items:
+                            type: object
+                            required: [t, v]
+                            properties:
+                              t: {type: integer, format: int64, description: Epoch milliseconds.}
+                              v: {type: number}
+                        series:
+                          type: array
+                          description: >-
+                            A compared curve: two to four series of one unit on one axis, `points` then absent. A descriptor
+                            with `points` only is the curve of one measure. `measure`, `object` and `cluster` are set only
+                            when every series has the same, and `link` when they share one.
+                          minItems: 2
+                          maxItems: 4
+                          items:
+                            type: object
+                            required: [cluster, object, measure]
+                            properties:
+                              label:
+                                type: string
+                                description: What tells the series from the others (object, topic, cluster, measure); absent when only the shift differs.
+                              cluster: {type: string}
+                              object: {type: string}
+                              topic: {type: string, description: The topic of a measure of a group on one of its topics.}
+                              measure: {type: string}
+                              shift_ms: {type: integer, format: int64, description: How far back the series was read, in milliseconds; absent for the reference. Its instants are brought forward by the shift.}
+                              state:
+                                type: string
+                                enum: [single, zero, missing]
+                                description: One point only, every value at zero, or nothing stored over the window; absent otherwise.
+                              link: {type: string}
+                              gap_pct:
+                                type: number
+                                description: >-
+                                  For a series read further back than the first one, on the same object: how far above (below,
+                                  when negative) it the first series is at its last point, in percent, worked out by the server.
+                              points:
+                                type: array
+                                description: 120 at most, oldest first.
+                                items:
+                                  type: object
+                                  required: [t, v]
+                                  properties:
+                                    t: {type: integer, format: int64, description: Epoch milliseconds.}
+                                    v: {type: number}
+                        items:
+                          type: array
+                          description: A ranking, the biggest first, 10 at most.
+                          items:
+                            type: object
+                            required: [label, value]
+                            properties:
+                              label: {type: string, description: The name of the object (a broker id for the brokers).}
+                              value: {type: number}
+                              link: {type: string}
+                        total: {type: integer, description: The objects of the ranking, when it keeps only the first ones.}
+                  charts_omitted:
+                    type: integer
+                    description: The charts the model placed beyond the three an answer shows, left out.
+                  rounds: {type: integer}
+                  model: {type: string}
+                  label: {type: string}
+                  usage:
+                    type: object
+                    properties:
+                      prompt_tokens: {type: integer}
+                      completion_tokens: {type: integer}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "502":
+          description: The LLM endpoint failed (`llm_failed`), with its reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/assistant/plans/{id}:
+    get:
+      summary: A plan prepared by the assistant
+      description: >-
+        The body of an action that a plan tool of the assistant prepared (by
+        its preview, nothing ran), for the form of the page to fill. Only for
+        the person who asked for it, for an hour.
+      tags: [assistant]
+      security:
+        - session: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cluster, kind, body]
+                properties:
+                  cluster: {type: string}
+                  kind: {type: string}
+                  body:
+                    type: object
+                    description: The body of the action, as /actions/plan takes it.
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          description: No such plan, gone after an hour, or another person's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /mcp:
+    post:
+      summary: MCP server (Streamable HTTP, JSON-RPC 2.0)
+      description: >-
+        The catalogue of question tools of the assistant, for an outside
+        assistant, when `assistant.mcp` is on. Each POST carries one JSON-RPC
+        message (or a batch, protocol 2025-03-26) and gets its answer as JSON:
+        `initialize`, `ping`, `tools/list`, `tools/call`; a notification gets
+        202. No session, no stream from the server. The tools read with the
+        rights of the owner of the personal token; none executes anything;
+        each call goes to the journal (`assistant.tool`). In mode none no
+        token is needed. With a platform secret (`kcp_...`, directory mode
+        only) the person the shared agent asks for is named in the header
+        `X-Koncierge-On-Behalf-Of`, once, and nowhere else (a name in the
+        arguments of a tool is ignored): the tools read with the rights of that
+        person, at most a reader, never exempted from the masking, and the tools
+        that prepare a plan are not offered. A personal token that names a
+        person is refused (403 `person_not_allowed`). 401: unknown or revoked
+        secret, or a platform secret outside the directory mode; 400
+        `person_required`; 403 `person_refused` (the person is unknown, turned
+        off, or in none of the groups the access represents: one message for
+        all; each is audited, `platform.refused_person`, once per access and person in a few minutes);
+        429 `throttled` (a person who is refused again and again, 10 times in a minute, is answered so
+        for herself alone, for a delay that doubles from 2 seconds up to 5 minutes, and the other people
+        are served; when 30 distinct people are refused within 10 minutes with one secret, one line
+        `platform.enumeration` is audited and, for a delay that doubles from 1 minute up to 5, the people
+        not served lately are answered so too, while one served lately never is; the directory not
+        answering is not a refusal).
+      tags: [assistant]
+      security:
+        - bearer: []
+      parameters:
+        - name: X-Koncierge-On-Behalf-Of
+          in: header
+          description: The account name of the person, for a platform secret only.
+          schema:
+            type: string
+        - name: MCP-Protocol-Version
+          in: header
+          schema:
+            type: string
+            enum: ["2025-06-18", "2025-03-26"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              description: A JSON-RPC 2.0 message, or an array of them.
+      responses:
+        "200":
+          description: The JSON-RPC answer, or the array of answers of a batch.
+          content:
+            application/json:
+              schema:
+                type: object
+        "202":
+          description: Only notifications or responses were sent.
+        "400":
+          description: Unsupported MCP-Protocol-Version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: No valid personal token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: A page of another site (Origin).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: A message of more than 1 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: A platform secret that has too many refusals of people (`throttled`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      summary: No stream from the MCP server
+      description: Answers 405; the server streams nothing.
+      tags: [assistant]
+      responses:
+        "405":
+          description: POST only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/me/tokens:
+    get:
+      summary: Personal tokens of the caller
+      description: >-
+        The tokens that an assistant presents to `/mcp` (`Authorization:
+        Bearer`), with the rights of their account. Only when the MCP server is
+        on (`assistant.mcp`); empty in mode none, where it needs no token.
+      tags: [me]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The tokens, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Token"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create a personal token
+      description: >-
+        The token is in the answer this once; only its hash is stored. It lives
+        90 days, carries the role of the account at each call, and serves
+        `/mcp` only.
+      tags: [me]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: What the person calls it, such as the assistant that uses it.
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenCreated"
+        "400":
+          description: Bad name, or mode none (`no_auth`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Twenty tokens already (`too_many_tokens`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/me/tokens/{id}:
+    delete:
+      summary: Revoke a personal token
+      tags: [me]
+      security:
+        - session: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "204":
+          description: Revoked.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          description: No such token of the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/platform-accesses:
+    get:
+      summary: Platform accesses
+      description: >-
+        The accesses that shared agents present to `/mcp`, newest first, without
+        their secrets. For the super administrators only (404 for anybody else,
+        as for a route that is not there); directory mode only (409 `not_ldap`).
+      tags: [me]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The accesses.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlatformAccess"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create a platform access
+      description: >-
+        An access for a shared agent, which names on each request the person it
+        asks for. The secret is in the answer this once; only its hash is
+        stored. The person must be in one of `groups`; her rights are then all
+        her own, at most a reader. The secret works from `allowed_ips` only: from
+        any other address it is refused (401) like a secret nobody knows, and the
+        refusal is audited. The address is the one of the connection: Koncierge
+        reads no forwarding header, so behind a reverse proxy it is the proxy's.
+      tags: [me]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, groups, allowed_ips]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._-]+$"
+                  description: Unique; letters, digits, `.`, `_` and `-` only (400 otherwise).
+                groups:
+                  type: array
+                  minItems: 1
+                  description: The directory groups (DNs) that the access may represent.
+                  items:
+                    type: string
+                allowed_ips:
+                  type: array
+                  minItems: 1
+                  maxItems: 64
+                  description: >-
+                    The addresses and CIDR prefixes (IPv4 or IPv6) that the secret may be
+                    presented from; a prefix of no bit (`0.0.0.0/0`, `::/0`) is refused.
+                    Kept in their canonical spelling.
+                  items:
+                    type: string
+                    examples: ["10.1.2.3", "172.16.0.0/12", "2001:db8::/32"]
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformCreated"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Not directory mode (`not_ldap`), or the name is taken (`exists`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/platform-accesses/{id}:
+    delete:
+      summary: Revoke a platform access
+      description: Its secret opens nothing from then on.
+      tags: [me]
+      security:
+        - session: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "204":
+          description: Revoked.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/audit:
+    get:
+      summary: Audit trail
+      description: >-
+        Latest actions first. Whoever is operator on the clusters that have no role
+        of their own for them reads it all, but the entries of the clusters where
+        it is not operator; whoever operates only some clusters reads their entries,
+        not those that have no cluster (logins, tokens, accounts); anyone else, 403. The
+        entries of the accounts (`user.add`, `user.role`) list the roles on clusters in
+        their details: only the clusters on which the caller has a role are listed. With `platform`, a
+        session of a super administrator is let in whoever she operates (403 otherwise, as without it), and also reads the lines of
+        the door of that access.
+      tags: [audit]
+      security:
+        - session: []
+      parameters:
+        - name: cluster
+          in: query
+          description: Only what happened on this cluster; for its operators (403 for a reader of it, 404 without a role on it). Repeatable, and each one is checked the same way.
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: platform
+          in: query
+          description: >-
+            Only what concerns this platform access (its name): the lines of its door (`platform.*`, whose target is its name)
+            and the entries written for a person it spoke for (the `platform` key of their details). For an operator it is one
+            more condition on what the caller reads anyway: it shows nothing that the journal without it does not, and the
+            entries written for a person stay in the clusters the caller operates. One exception, the only one: a session
+            of a super administrator (not a token, not a call in process of the assistant or the MCP server, not a person an
+            agent speaks for) is let in on this route with `platform` whatever the clusters she operates, and reads the lines of
+            the door of that access (`platform.create`, `platform.revoke`, `platform.refused_address`,
+            `platform.refused_person`, `platform.enumeration`) beyond her scope, and no other line of the journal. Without
+            `platform`, or with `cluster`, nothing changes. An access is named with 1 to 64 of `A-Z a-z 0-9 . _ -`, so that
+            the target of its lines can never be taken for that of a cluster (`prod/...`).
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: before
+          in: query
+          description: Id of the last entry of the previous page.
+          schema:
+            type: integer
+            format: int64
+        - name: show
+          in: query
+          description: >-
+            The nature of the entries: `all` (default), `actions` (gestures: what Koncierge did), `reads` (readings of messages and
+            calls of an assistant tool), `denied` (refusals) or `changes` (no gesture: only the changes that the collection saw).
+          schema:
+            type: string
+            enum: [all, actions, reads, changes, denied]
+        - name: kind
+          in: query
+          description: Only these families of actions. Repeatable.
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [topics, groups, acl, connect, schemas, messages, moves, approvals, platform]
+          style: form
+          explode: true
+        - name: actor
+          in: query
+          description: Only the entries of this account. `unknown` keeps none of the entries of the journal (an unknown author is a change that no gesture explains).
+          schema:
+            type: string
+        - name: object
+          in: query
+          description: Only the entries on this object (the name that follows the cluster in the target, or the start of it up to a slash).
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: Only the entries whose account, action, target or details contain this text, whatever the case (200 characters at most). The search reads the journal by slices and stops on its budget (see `scan.stopped`).
+          schema:
+            type: string
+            maxLength: 200
+        - name: changes
+          in: query
+          description: >-
+            With `1`, the page also holds the changes that the collection saw on the clusters the caller operates (nature `change`,
+            action `change.<type of event>`, `id` 0, a `change_id` and a `cursor`), merged by date with the gestures. Never with
+            `platform` (a change has no access), `actor` (what a person did is under his gestures), or a `show` other than `all`
+            and `changes`. `show=changes` or `actor=unknown` leaves out the gestures.
+          schema:
+            type: integer
+            enum: [0, 1]
+        - name: cbefore
+          in: query
+          description: The `cursor` of the last change of the previous page, as `before` is for the gestures. The two cursors are independent. 400 when it is not one.
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Only the entries from this date (epoch milliseconds, included).
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: Only the entries up to this date (epoch milliseconds, included). 400 when before `from`.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The entries, with their `nature` and `family`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEntry"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/audit/mine:
+    get:
+      summary: My actions
+      description: >-
+        The entries of the caller and those that name them as the requester (a request that someone else refused, with its
+        reason), on the clusters where they have a role and outside any cluster, newest first; for every account, a reader
+        included. A failed login is not one of them (its account is the name that was typed). The filters of the audit trail
+        apply but `actor`, `cluster` limits to clusters the caller has a role on, and `changes` is not read. `scan.stopped` is
+        served as there.
+      tags: [audit]
+      security:
+        - session: []
+      parameters:
+        - name: via
+          in: query
+          description: >-
+            One way in, exclusive: `ui` (the screen), `assistant` (the panel and the MCP server, personal tokens included),
+            `platform` (what a shared platform access did in the name of the person).
+          schema:
+            type: string
+            enum: [ui, assistant, platform]
+        - name: show
+          in: query
+          schema:
+            type: string
+            enum: [all, actions, reads, changes, denied]
+        - name: kind
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [topics, groups, acl, connect, schemas, messages, moves, approvals, platform]
+          style: form
+          explode: true
+        - name: object
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: from
+          in: query
+          description: Epoch milliseconds, included.
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: Epoch milliseconds, included.
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: before
+          in: query
+          description: Id of the last entry of the previous page.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The entries, with their `nature` and `family`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEntry"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/audit/summary:
+    get:
+      summary: Counts of the audit trail
+      description: >-
+        What the strip of time and the bars of the page need: the counts of the entries that the same filters list (by
+        nature, family, author, cluster and column of time), the retention of the journal and of the changes of each
+        cluster. The period is bound to the last 30 days (`clamped` says a longer one was cut). Same rights as the list;
+        `mine=1` counts "My actions" for any account. A text search (`q`) or the changes that no gesture explains
+        (`actor=unknown`) count nothing: `counts` is false and `no_counts` says why. A cluster whose changes cannot be
+        counted is in `missing`.
+      tags: [audit]
+      security:
+        - session: []
+      parameters:
+        - {name: cluster, in: query, schema: {type: array, items: {type: string}}, style: form, explode: true}
+        - {name: show, in: query, schema: {type: string, enum: [all, actions, reads, changes, denied]}}
+        - {name: kind, in: query, schema: {type: array, items: {type: string}}, style: form, explode: true}
+        - {name: object, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string, maxLength: 200}}
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: changes, in: query, schema: {type: boolean}}
+        - {name: mine, in: query, schema: {type: boolean}}
+        - {name: via, in: query, schema: {type: string, enum: [ui, assistant, platform]}}
+        - {name: from, in: query, description: Epoch milliseconds, schema: {type: integer, format: int64}}
+        - {name: to, in: query, description: Epoch milliseconds, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The counts and the retention.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, days, clamped, counts, total, natures, families, actors, clusters, width, columns, retention]
+                properties:
+                  from: {type: integer, format: int64}
+                  to: {type: integer, format: int64}
+                  days: {type: integer}
+                  clamped: {type: boolean}
+                  counts: {type: boolean}
+                  no_counts: {type: string, enum: [text, unknown]}
+                  total: {type: integer}
+                  natures: {type: object, additionalProperties: {type: integer}}
+                  families: {type: object, additionalProperties: {type: integer}}
+                  actors: {type: array, items: {$ref: "#/components/schemas/AuditSummaryCount"}}
+                  clusters: {type: array, items: {$ref: "#/components/schemas/AuditSummaryCount"}}
+                  width: {type: integer, format: int64, description: Width of a column, in milliseconds.}
+                  columns:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        start: {type: integer, format: int64}
+                        total: {type: integer}
+                        natures: {type: object, additionalProperties: {type: integer}}
+                        families: {type: object, additionalProperties: {type: integer}}
+                  retention:
+                    type: object
+                    properties:
+                      gestures:
+                        type: object
+                        properties:
+                          days: {type: integer}
+                          oldest: {type: integer, format: int64}
+                      changes:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            cluster: {type: string}
+                            days: {type: integer}
+                            oldest: {type: integer, format: int64}
+                            last_capture: {type: integer, format: int64}
+                            reachable: {type: boolean}
+                  missing: {type: array, items: {type: string}}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /metrics:
+    get:
+      summary: Metrics of Koncierge itself, in the text format of Prometheus
+      description: Without a session, for a scraper. It names the clusters and nothing of their contents.
+      tags: [system]
+      responses:
+        "200":
+          description: The metrics.
+          content:
+            text/plain:
+              schema: {type: string}
+  /api/v1/koncierge/health:
+    get:
+      summary: Health of Koncierge
+      description: >-
+        Whether Koncierge manages to watch, never whether a cluster is well. The state of each source of each
+        cluster where the caller has a role (metadata, offsets, log of the metadata, agents, Connect, registry),
+        the verdict computed over those clusters and the resources, the kinds of errors of the collection (their
+        URLs reduced to scheme and host) and the resources of the process. Read from memory, with no call to a
+        cluster; everything is "since the start" of the server.
+      tags: [koncierge]
+      responses:
+        "200":
+          description: The health.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KonciergeHealth"
+  /api/v1/koncierge/health/curve:
+    get:
+      summary: Age of a source over the last hour
+      description: >-
+        The age of the last reading that came of one source of one cluster, sampled every 5 s over the last hour, with
+        the two limits of the source. Held in memory only: lost at a restart, and `started_at` says since when it is
+        known. 404 for a cluster that does not exist and for one where the caller has no role.
+      tags: [koncierge]
+      parameters:
+        - name: cluster
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: source
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/KonciergeSource"
+      responses:
+        "200":
+          description: The curve.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KonciergeCurve"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/koncierge/rights:
+    get:
+      summary: Rights of Koncierge
+      description: >-
+        What the account of Koncierge may do on each cluster where the caller has a role, function by function (the 32 things Koncierge
+        does, in the order of the screens): each is `complete`, `degraded` (a right is missing, or held for some of the objects seen),
+        `closed` (every right is missing), `unknown` (a right cannot be established; none is missing), `off` (a service that the
+        cluster does not use) or `shut` (a gesture that the configuration of the cluster closed on purpose: counted apart, never a
+        degradation, its rights are not among those that are missing and no line of `kafka-acls.sh` is given for it). A super
+        administrator sees every cluster; anyone else, and every call of a tool, those where the caller has a role. The state comes from what the brokers say that the account may do (the operations authorized, asked
+        once an hour and when a super administrator rechecks) and from the refusals that the collection met. A right that Koncierge
+        cannot establish (a simulated cluster, a broker that reports nothing, a group outside the sample of 200, a topic that is not
+        described) is `unknown`, never `missing`. Nothing is tried and no ACL is read. Read from memory, with no call to a cluster.
+        No secret and no connection identifier. The lines of `kafka-acls.sh` to copy name the account of Koncierge by a placeholder.
+      tags: [koncierge]
+      responses:
+        "200":
+          description: The rights.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KonciergeRights"
+  /api/v1/koncierge/rights/refresh:
+    post:
+      summary: Recheck the rights now
+      description: >-
+        For the super administrators. Asks the brokers of one cluster what the account may do, now (a reading that does not wait for
+        the hour), and tells the collection to ask again at its next cycle for the objects that it stopped asking for because they
+        were refused. At most once a minute for a cluster (429, code `throttled`); while a reading of that cluster is running, 429 too (code `busy`).
+        A reading that the caller abandons (the connection is closed) leaves nothing. A cluster that cannot be asked (a simulator) has only its collection
+        told. Journaled (`koncierge.rights.refresh`).
+      tags: [koncierge]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cluster]
+              additionalProperties: false
+              properties:
+                cluster:
+                  type: string
+      responses:
+        "200":
+          description: The rights of that cluster after the reading.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KonciergeRights"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/koncierge/diagnostic:
+    get:
+      summary: Diagnostic bundle of Koncierge
+      description: >-
+        For the super administrators. Without `download`, the preview of the bundle: its files with what each holds (the content is
+        shown, cut at 64 KiB) and what stays in clear. With `download=1`, the zip itself, journaled as the export of the settings is;
+        it holds no secret and no message (the configuration is read from the decoded structure by a list of authorizations, the
+        addresses of the error texts are reduced to their host). Never sent anywhere. `left` names the files that are unchecked.
+        The preview carries an `id` and keeps its bundle for ten minutes: `download=1&id=` serves that very file (404 once it is
+        gone: preview again); `download=1` alone builds a new one.
+      tags: [koncierge]
+      parameters:
+        - name: download
+          in: query
+          schema:
+            type: string
+            enum: ["1"]
+        - name: id
+          in: query
+          description: The `id` of a preview, with `download=1`.
+          schema:
+            type: string
+        - name: left
+          in: query
+          description: Comma-separated names of the files to leave out (not LISEZ-MOI.txt).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The preview (JSON), or the zip with `download=1`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KonciergeDiagnostic"
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, version, uptime]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+        uptime:
+          type: string
+          description: Go duration, e.g. 1h2m3s.
+    SessionInfo:
+      type: object
+      required: [mode, authenticated, version]
+      properties:
+        mode:
+          type: string
+          enum: [none, local, ldap]
+          description: Authentication mode; `none` deserves a warning banner.
+        authenticated:
+          type: boolean
+        user:
+          type: string
+        role:
+          type: string
+          enum: [reader, operator]
+          description: The role on the clusters that have none of their own for the caller; absent when it has none there.
+        unmasked:
+          type: boolean
+          description: >-
+            The caller reads the masked fields of messages in the clear: it is named in
+            `masking.exempt.users`, or, in mode `ldap`, it is in a group of `masking.exempt.groups` at
+            the last check of the directory. Never in mode `none`, nor without a session.
+        csrf:
+          type: string
+          description: Value of `X-CSRF-Token` for state-changing requests (absent in mode none).
+        super:
+          type: boolean
+          description: >-
+            The caller is a super administrator (its account is named in `auth.super_admins`, and
+            nothing else makes one): the entry of the settings shows. Never in mode `none`, nor without a session.
+        rescue:
+          type: boolean
+          description: >-
+            The rescue account is open on this server: it runs in mode `ldap` and was started with
+            `KONCIERGE_BOOTSTRAP_PASSWORD` in its environment, so that the local account `admin` signs
+            in without the directory. The screen shows a banner (rescue account open: restart without
+            the variable once the directory is repaired). Told to a super administrator and to the
+            session of the rescue account only; false otherwise, and without a session.
+        prefs:
+          $ref: "#/components/schemas/Prefs"
+        version:
+          type: string
+        assistant:
+          type: object
+          description: Absent when the assistant is off, and for a caller without a session.
+          required: [panel, mcp]
+          properties:
+            panel:
+              type: boolean
+              description: The chat panel is on.
+            mcp:
+              type: boolean
+              description: The MCP server is on, with the personal tokens.
+            models:
+              type: array
+              description: The models the person may choose in the panel, the default first.
+              items:
+                type: object
+                required: [name, label]
+                properties:
+                  name: {type: string}
+                  label: {type: string}
+    Token:
+      type: object
+      required: [id, name, created_ms, last_used_ms, expires_ms]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        created_ms:
+          type: integer
+          format: int64
+        last_used_ms:
+          type: integer
+          format: int64
+          description: 0 when never used.
+        expires_ms:
+          type: integer
+          format: int64
+    TokenCreated:
+      allOf:
+        - $ref: "#/components/schemas/Token"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: The token, shown this once; it starts with `kc_`.
+    PlatformAccess:
+      type: object
+      required: [id, name, groups, allowed_ips, created_ms, created_by, last_used_ms]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        groups:
+          type: array
+          items:
+            type: string
+        allowed_ips:
+          type: array
+          description: The addresses and CIDR prefixes the secret may be presented from.
+          items:
+            type: string
+        created_ms:
+          type: integer
+          format: int64
+        created_by:
+          type: string
+        last_used_ms:
+          type: integer
+          format: int64
+          description: 0 when never used.
+    PlatformCreated:
+      allOf:
+        - $ref: "#/components/schemas/PlatformAccess"
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: The secret, shown this once; it starts with `kcp_`.
+    Login:
+      type: object
+      required: [name, password]
+      properties:
+        name:
+          type: string
+        password:
+          type: string
+          format: password
+    Prefs:
+      type: object
+      properties:
+        lang:
+          type: string
+          enum: [fr, en]
+        theme:
+          type: string
+          enum: [light, dark, auto]
+    PasswordChange:
+      type: object
+      required: [old, new]
+      properties:
+        old:
+          type: string
+          format: password
+        new:
+          type: string
+          format: password
+          minLength: 12
+    AuditSummaryCount:
+      type: object
+      required: [name, count]
+      properties:
+        name: {type: string}
+        count: {type: integer}
+    AuditEntry:
+      type: object
+      required: [id, ts, actor, action]
+      properties:
+        id:
+          type: integer
+          format: int64
+        ts:
+          type: integer
+          format: int64
+          description: Epoch milliseconds.
+        actor:
+          type: string
+        action:
+          type: string
+          description: Dotted name, e.g. login, user.password, topic.create.
+        target:
+          type: string
+        details:
+          description: >-
+            Free JSON (parameters, before/after values). For the element `scan.stopped`, which says that a search used its
+            budget before it found a whole page (never written in the base): `before`, `cbefore` (where to go on) and
+            `scanned_to` (epoch milliseconds, the oldest entry read). For the element `scan.missing` (a page that asked for the
+            changes, never written in the base): `clusters`, those whose history could not be read, so that their changes are
+            missing from the page.
+        nature:
+          type: string
+          enum: [gesture, read, denied, change]
+          description: What sort of entry it is, decided by the server. Absent from the routes that do not filter.
+        family:
+          type: string
+          enum: [topics, groups, acl, connect, schemas, messages, moves, approvals, platform]
+          description: The part of Kafka or of Koncierge it is about; absent when it belongs to none.
+        change_id:
+          type: string
+          description: Only for a change, `<cluster>/<week>/<id>` (the id of an event is only unique in the file of its week).
+        cursor:
+          type: string
+          description: Only for a change, its place in the list, what `cbefore` takes to go on after it.
+        gesture:
+          type: integer
+          format: int64
+          description: >-
+            Only for a change that Koncierge made, the id of the entry of the journal of the gesture that explains it (a
+            correlation of cluster, object, kind and dates, not a proof).
+        job:
+          type: integer
+          format: int64
+          description: >-
+            Only for a change of replicas (`change.replicas_changed`) that a job of moves of Koncierge explains: its number. The
+            partition is one that the job sent, and the life of the job, widened by 2 minutes before and by a capture interval
+            and a minute after, overlaps the interval of the change. A correlation, not a proof. A change of replicas without it
+            was moved outside Koncierge as far as Koncierge knows (Kafka does not say who).
+        job_kind:
+          type: string
+          description: The kind of that job (`placement.rebalance`, `placement.drain`...).
+        job_target:
+          type: string
+          description: The target of that job.
+        job_actor:
+          type: string
+          description: Who launched that job.
+        job_away:
+          type: array
+          items: {type: integer, format: int32}
+          description: For a removal of leaders (`placement.leaders`), the brokers it takes them from; left out for any other job.
+    KonciergeHealth:
+      type: object
+      required: [at, started_at, verdict, clusters, resources, errors]
+      properties:
+        at:
+          type: integer
+          format: int64
+          description: Date of the sampling that is read (epoch milliseconds).
+        started_at:
+          type: integer
+          format: int64
+          description: Date the memory of the errors and of the curves began (epoch milliseconds).
+        verdict:
+          $ref: "#/components/schemas/KonciergeVerdict"
+        clusters:
+          type: array
+          items:
+            $ref: "#/components/schemas/KonciergeCluster"
+        resources:
+          $ref: "#/components/schemas/KonciergeResources"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/KonciergeErrorGroup"
+    KonciergeVerdict:
+      type: object
+      required: [level, code, phrase]
+      properties:
+        level:
+          $ref: "#/components/schemas/KonciergeLevel"
+        code:
+          type: string
+          description: ok, resources, main_<state> (red), source_<state> (orange).
+        phrase:
+          type: string
+          description: The sentence in English, for the tools; the interface words it from the code.
+        cluster:
+          type: string
+        source:
+          $ref: "#/components/schemas/KonciergeSource"
+    KonciergeLevel:
+      type: string
+      enum: [none, ok, warn, bad]
+    KonciergeSource:
+      type: string
+      enum: [metadata, offsets, metalog, agents, connect, registry]
+    KonciergeCluster:
+      type: object
+      required: [id, name, level, cells]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        sim:
+          type: boolean
+        lost:
+          type: boolean
+          description: The cluster changed or did not start.
+        level:
+          $ref: "#/components/schemas/KonciergeLevel"
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/KonciergeCell"
+    KonciergeCell:
+      type: object
+      required: [source, state, level, age_ms]
+      properties:
+        source:
+          $ref: "#/components/schemas/KonciergeSource"
+        state:
+          type: string
+          enum: [ok, late, partial, denied, failing, never, lost, off, sim]
+        level:
+          $ref: "#/components/schemas/KonciergeLevel"
+        cause:
+          type: string
+          enum: [broker_mute, source_denied, server_down]
+        age_ms:
+          type: integer
+          format: int64
+          description: Age of the last reading that came; -1 when none.
+        every_ms:
+          type: integer
+          format: int64
+          description: The rhythm; absent for a source read when a page asks.
+        paced_ms:
+          type: integer
+          format: int64
+          description: The wait in force when the collection slowed down by itself.
+        failures:
+          type: integer
+          format: int64
+        right:
+          $ref: "#/components/schemas/KonciergeRight"
+        rights:
+          type: array
+          items:
+            $ref: "#/components/schemas/KonciergeRight"
+        muted:
+          type: array
+          description: Brokers that do not answer while the rest does.
+          items:
+            type: integer
+            format: int32
+        silent:
+          type: integer
+        total:
+          type: integer
+        err:
+          type: string
+          description: Last error, its URLs not scrubbed here (the source of the cell does not carry any).
+        last_at_ms:
+          type: integer
+          format: int64
+        last_ok_at_ms:
+          type: integer
+          format: int64
+    KonciergeRight:
+      type: object
+      required: [operation, resource]
+      properties:
+        operation:
+          type: string
+        resource:
+          type: string
+    KonciergeErrorGroup:
+      type: object
+      required: [cluster, source, motif, sample, count, first_at, last_at]
+      properties:
+        cluster:
+          type: string
+        source:
+          $ref: "#/components/schemas/KonciergeSource"
+        motif:
+          type: string
+        sample:
+          type: string
+        count:
+          type: integer
+          format: int64
+        first_at:
+          type: integer
+          format: int64
+        last_at:
+          type: integer
+          format: int64
+    KonciergeResources:
+      type: object
+      properties:
+        at:
+          type: integer
+          format: int64
+          description: 0 when nothing was measured yet.
+        heap_bytes:
+          type: integer
+          format: int64
+        sys_bytes:
+          type: integer
+          format: int64
+        goroutines:
+          type: integer
+        volume_known:
+          type: boolean
+        volume_total:
+          type: integer
+          format: int64
+        volume_free:
+          type: integer
+          format: int64
+        used_ratio:
+          type: number
+        meta_bytes:
+          type: integer
+          format: int64
+        per_day_bytes:
+          type: integer
+          format: int64
+        growth_7d_bytes:
+          type: integer
+          format: int64
+        projection_days:
+          type: number
+          description: Days the free room lasts at the pace of the history; -1 when not known.
+        level:
+          $ref: "#/components/schemas/KonciergeLevel"
+        reasons:
+          type: array
+          items:
+            type: string
+        clusters:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              week_bytes:
+                type: integer
+                format: int64
+              marks_bytes:
+                type: integer
+                format: int64
+              per_day_bytes:
+                type: integer
+                format: int64
+              store_error:
+                type: string
+              disk_full:
+                type: boolean
+    KonciergeRights:
+      type: object
+      required: [at, every_s, clusters]
+      properties:
+        at:
+          type: integer
+          format: int64
+        every_s:
+          type: integer
+          description: How often the brokers are asked (3600), besides "recheck now".
+        clusters:
+          type: array
+          items:
+            $ref: "#/components/schemas/KonciergeClusterRights"
+    KonciergeClusterRights:
+      type: object
+      required: [id, name, actions, read_at, readable, groups_asked, groups_total, topics, counts, functions, missing, copy]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        sim:
+          type: boolean
+        actions:
+          type: boolean
+          description: The gestures are open on this cluster (its configuration).
+        read_at:
+          type: integer
+          format: int64
+          description: Date of the last reading of the authorized operations (0 when never).
+        err:
+          type: string
+          description: Why the last attempt failed, or why the reading kept is partial (URLs reduced to their host).
+        err_kind:
+          type: string
+          enum: [timeout, partial]
+          description: What kind of failure `err` is. With `partial` the last complete reading stays, and the next try comes in five minutes.
+        readable:
+          type: boolean
+          description: False when the brokers cannot be asked at all (a simulator that does not answer, a cluster that did not start).
+        next_at:
+          type: integer
+          format: int64
+        refresh_at:
+          type: integer
+          format: int64
+          description: When "recheck now" is allowed again.
+        groups_asked:
+          type: integer
+          description: The groups whose authorized operations were asked (a sample of 200 at most).
+        groups_total:
+          type: integer
+          description: The groups that the collection describes.
+        topics:
+          type: integer
+          description: The topics that the brokers reported with their operations.
+        counts:
+          type: object
+          required: [complete, degraded, closed, unknown, shut]
+          properties:
+            complete:
+              type: integer
+            degraded:
+              type: integer
+            closed:
+              type: integer
+            unknown:
+              type: integer
+            shut:
+              type: integer
+              description: The gestures that the configuration closed on purpose.
+        functions:
+          type: array
+          items:
+            type: object
+            required: [id, group, state, needs]
+            properties:
+              id:
+                type: string
+              group:
+                type: string
+                enum: [read, write, service]
+              state:
+                type: string
+                enum: [complete, degraded, closed, unknown, off, shut]
+              needs:
+                type: array
+                items:
+                  type: object
+                  required: [operation, resource, state]
+                  properties:
+                    operation:
+                      type: string
+                    resource:
+                      type: string
+                    name:
+                      type: string
+                    state:
+                      type: string
+                      enum: [granted, missing, partial, unknown]
+                    evidence:
+                      type: string
+                      enum: [authorized, refused]
+                    have:
+                      type: integer
+                    of:
+                      type: integer
+              copy:
+                type: array
+                items:
+                  type: string
+        missing:
+          type: array
+          description: The rights that are missing or held in part, each once.
+          items:
+            type: object
+            required: [operation, resource]
+            properties:
+              operation:
+                type: string
+              resource:
+                type: string
+              name:
+                type: string
+        copy:
+          type: array
+          description: The lines of kafka-acls.sh that grant all of them; the account of Koncierge is a placeholder.
+          items:
+            type: string
+    KonciergeCurve:
+      type: object
+      required: [cluster, source, started_at, warn_after_ms, bad_after_ms, points]
+      properties:
+        cluster:
+          type: string
+        source:
+          $ref: "#/components/schemas/KonciergeSource"
+        started_at:
+          type: integer
+          format: int64
+        warn_after_ms:
+          type: integer
+          format: int64
+        bad_after_ms:
+          type: integer
+          format: int64
+        points:
+          type: array
+          items:
+            type: object
+            required: [at, age_ms]
+            properties:
+              at:
+                type: integer
+                format: int64
+              age_ms:
+                type: integer
+                format: int64
+    KonciergeDiagnostic:
+      type: object
+      required: [id, name, clear, files, left, size, zipped]
+      properties:
+        id:
+          type: string
+          description: The bundle that the preview shows; `download=1&id=` serves it.
+        name:
+          type: string
+        clear:
+          type: string
+          description: What stays in clear in the bundle.
+        files:
+          type: array
+          items:
+            type: object
+            required: [name, summary, size, content]
+            properties:
+              name:
+                type: string
+              summary:
+                type: string
+              size:
+                type: integer
+              content:
+                type: string
+              truncated:
+                type: boolean
+        left:
+          type: array
+          items:
+            type: string
+        size:
+          type: integer
+        zipped:
+          type: integer

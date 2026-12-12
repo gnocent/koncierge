@@ -1,0 +1,126 @@
+[
+  {
+    "id": "equipes",
+    "titre": "org.teams",
+    "route": "org",
+    "quand": {
+      "tab": "teams"
+    },
+    "chemin": "/c/:cluster/org",
+    "requete": {
+      "tab": "teams"
+    },
+    "parent": null,
+    "menu": true,
+    "si": "teams",
+    "testid": "org-tab-teams",
+    "picto": "team",
+    "compteur": null,
+    "mcp": [
+      "teams"
+    ],
+    "volets": [],
+    "redirige": [
+      {
+        "route": "org",
+        "quand": {
+          "tab": "teams",
+          "as": "list"
+        },
+        "vers": {
+          "tab": "teams",
+          "as": "objects"
+        }
+      }
+    ]
+  },
+  {
+    "id": "securite",
+    "titre": "tab.security",
+    "route": "security",
+    "quand": {},
+    "chemin": "/c/:cluster/security",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-security",
+    "picto": "shield",
+    "compteur": null,
+    "mcp": [
+      "acls",
+      "accounts",
+      "quotas"
+    ],
+    "volets": [
+      "acls",
+      "users",
+      "quotas"
+    ],
+    "redirige": [
+      {
+        "route": "security",
+        "quand": {
+          "tab": "principal",
+          "present": "principal"
+        },
+        "vers": {
+          "open": "p:{principal}"
+        }
+      },
+      {
+        "route": "security",
+        "quand": {
+          "tab": "principal"
+        },
+        "vers": {
+          "open": "who"
+        }
+      },
+      {
+        "route": "security",
+        "quand": {
+          "tab": "quotas",
+          "as": "table"
+        },
+        "vers": {
+          "tab": "quotas"
+        }
+      },
+      {
+        "route": "security",
+        "quand": {
+          "tab": "quotas",
+          "as": "draw"
+        },
+        "vers": {
+          "tab": "quotas"
+        }
+      }
+    ]
+  },
+  {
+    "id": "fiches",
+    "titre": "org.notes",
+    "route": "org",
+    "quand": {
+      "tab": "notes"
+    },
+    "chemin": "/c/:cluster/org",
+    "requete": {
+      "tab": "notes"
+    },
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "org-tab-notes",
+    "picto": "note",
+    "compteur": null,
+    "mcp": [
+      "note",
+      "notes"
+    ],
+    "volets": [],
+    "redirige": []
+  }
+]

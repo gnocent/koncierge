@@ -1,0 +1,43 @@
+# Démo de la v15, sans Kafka, sans Docker : trois clusters simulés pour juger à
+# l'œil les ajouts de cette version. Ce qui a changé : les consommateurs à
+# affectation manuelle (assign(), Flink, Spark) ne sont plus dits arrêtés tant
+# que leurs positions avancent (badge, bandeaux, « Partitions commitées »,
+# blocs Coordination et Activité de la liste, avertissement d'un
+# repositionnement) ; les deux grandeurs du retard sont nommées (« Âge du plus
+# ancien non lu », « Rattrapage estimé ») ; un cluster à contrôleurs KRaft
+# dédiés ne montre plus de broker perdu.
+# À regarder : la liste qu'imprime recette/demo-v15.sh à la fin.
+# Depuis le dépôt, après make build : recette/demo-v15.sh, qui crée le compte,
+# lance Koncierge et imprime l'adresse et le mot de passe
+# (http://localhost:8100).
+server:
+  listen: 0.0.0.0:8100
+  data_dir: /tmp/koncierge-demo-v15
+# Le compte local est créé par le script avant le démarrage.
+auth:
+  mode: local
+clusters:
+  # Quatre consommateurs à affectation manuelle, jugés sur le flux de
+  # __consumer_offsets : ledger-sink actif, nightly-export qui s'arrête après
+  # 3 minutes, fraud-feed dont une partition ne commite plus, legacy-loader
+  # jamais vu avancer. Ouvert aux actions pour voir l'aperçu d'un
+  # repositionnement (rien n'est exécuté par le script).
+  - id: manuel
+    name: Manuel
+    sim: manual
+    sim_replay: 15m
+    sim_speed: 30
+    collect: {consumer_offsets: true}
+    actions: {enabled: true}
+  # Les mêmes, sans le flux : jugés sur les positions relevées toutes les 15 s ;
+  # un groupe arrêté y est « arrêté ou bloqué, indiscernable ».
+  - id: sans-flux
+    name: Sans flux
+    sim: manual
+    sim_replay: 15m
+    sim_speed: 30
+  # Trois contrôleurs KRaft dédiés (3000 à 3002), qui ne sont pas des brokers :
+  # aucun broker perdu sur l'accueil ni sur la carte.
+  - id: controleurs
+    name: Contrôleurs dédiés
+    sim: controllers

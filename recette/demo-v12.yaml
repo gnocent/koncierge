@@ -1,0 +1,67 @@
+# Démo de la v12, sans Kafka, sans Docker : trois clusters simulés pour juger à
+# l'œil les trois choses visibles de cette version de consolidation. Ce qui a
+# changé : une vue passée dit périmé le broker que la collecte avait écarté à
+# cette date (tuile hachurée, badge, bandeau, problème broker_mute), comme le
+# direct l'avait montré ; un seuil de alerts.rules qui retombe garde, pendant
+# sa durée, la dernière valeur qui franchissait (et non une valeur sous le
+# seuil) ; le filtre health de la liste des topics retient par inclusion les
+# topics qui ont une partition hors ligne ou sous le minimum d'ISR.
+# À regarder : le cluster meta (son broker 3 est muet de 03:00 à 04:00 de
+# l'historique écrit d'avance, rien de périmé dans son direct), le cluster
+# regle (le groupe analytics est en retard puis rattrapé), le cluster panne
+# (un broker est arrêté, une partition de legacy.audit est hors ligne).
+# Ce que la démo ne montre pas : le plafond du flux d'offsets (il faut un
+# Kafka réel qui dépasse 20 000 commits par seconde), la relecture de
+# l'annuaire LDAP (il faut un annuaire), les courbes figées d'une date de la
+# tranche en cours (une fenêtre de quelques minutes) ni le plan_move de
+# plusieurs topics et l'export CSV, couverts par Playwright.
+# Depuis le dépôt, après make build : recette/demo-v12.sh, qui lance Koncierge,
+# attend les faits, les imprime puis imprime les liens directs
+# (http://localhost:8099).
+server:
+  listen: 0.0.0.0:8099
+  data_dir: /tmp/koncierge-demo-v12
+# Sans authentification, tout le monde est operator (bandeau d'avertissement).
+auth:
+  mode: none
+  # La démo est regardée depuis un autre poste : l'écoute hors de la machine est voulue.
+  allow_unauthenticated_network: true
+alerts:
+  rules:
+    # Le groupe analytics, arrêté, a 1 998 messages de retard jusqu'à la douzième
+    # minute du scénario, où il est rattrapé (5 à 10 minutes après le démarrage). Le
+    # seuil est franchi après les 4 minutes du `for`, comptées en temps réel, puis le
+    # problème garde son objet pendant les 4 minutes qui suivent le retour sous le
+    # seuil, avec la dernière valeur qui franchissait.
+    - name: analytics-en-retard
+      metric: group.lag_messages
+      op: ">"
+      value: 1000
+      for: 4m
+      severity: warn
+      clusters: [regle]
+      match: "^analytics$"
+clusters:
+  # Le petit cluster et trois topics d'un domaine paiements, dont l'historique
+  # (dix-huit minutes de captures) est écrit avant le démarrage par
+  # web/e2e/seed : le broker 3 y est muet sur les captures 6 et 7 (03:00 à
+  # 04:00 de l'historique), et ne l'est pas dans le direct.
+  - id: meta
+    name: Broker muet au passé (v12)
+    sim: meta
+  # Le scénario de demo rejoué sur 2 à 7 minutes (le rejeu finit sur une tranche
+  # de 5 minutes), puis en temps réel : le groupe analytics est rattrapé à la
+  # douzième minute du scénario, de 5 à 10 minutes après le démarrage.
+  - id: regle
+    name: Seuil qui retombe (v12)
+    sim: demo
+    sim_replay: 2m
+  # showcase2 rejoué sur 91 à 96 minutes : le broker 4 s'arrête à la 90e minute et
+  # revient à la 125e, soit de 29 à 34 minutes d'arrêt après le rejeu, qui dure
+  # une demi-minute. Une partition de legacy.audit (une seule copie, sur ce
+  # broker) est hors ligne.
+  - id: panne
+    name: Broker arrêté (v12)
+    sim: showcase2
+    sim_replay: 91m
+    sim_speed: 180

@@ -1,0 +1,71 @@
+# Démo de la v10, sans Kafka, sans Docker, sans clé OpenRouter : quatre clusters
+# simulés pour juger l'axe de temps et le curseur de reset, les seuils tracés sur
+# les courbes, l'export d'une image, une fiche citée par l'assistant, la
+# projection « plein dans N jours », le plafond CPU et réseau du rééquilibrage, le
+# déplacement de partitions de deux topics, les listes filtrées et leur export.
+# Dans WSL, depuis le dépôt : make build, puis recette/demo-v10.sh, qui prépare
+# les séries, démarre un faux point d'accès pour l'assistant et Koncierge, attend
+# le rejeu, crée une fiche, imprime les faits derrière chaque lien puis les liens
+# directs. Puis http://127.0.0.1:8099 (pas 8090 : un serveur de l'utilisateur peut
+# y tourner).
+server:
+  listen: 127.0.0.1:8099
+  data_dir: /tmp/koncierge-demo-v10
+# Sans authentification, tout le monde est operator (bandeau d'avertissement) :
+# la fiche s'écrit et les aperçus s'ouvrent sans compte ni mot de passe.
+auth:
+  mode: none
+alerts:
+  # Une règle franchie devient une alerte au premier relevé.
+  min_duration: 1ns
+  # Trois seuils libres du cluster seuils. cpu-hot et fs-90 sont franchis tout de
+  # suite (les threads du broker 4 sont saturés, un disque de kafka-b est presque
+  # plein). late-click ne tient jamais (une durée d'un jour) : son trait se lit sur
+  # les courbes du groupe clickstream-agg, sans problème.
+  rules:
+    - {name: cpu-hot, metric: broker.process_cpu, op: ">", value: 0.4, severity: severe, clusters: [seuils]}
+    - {name: fs-90, metric: host.fs_used_ratio, op: ">", value: 0.9, clusters: [seuils]}
+    - {name: late-click, metric: group.lag_seconds, op: ">", value: 600, for: 24h, severity: severe, match: "^click", clusters: [seuils]}
+# L'assistant parle à un faux point d'accès (web/e2e/fake-llm.mjs) lancé par le
+# script sur ce port : il répond par mots-clés, sans modèle ni clé.
+assistant:
+  url: http://127.0.0.1:18097/v1
+  model: fake
+  label: Faux modèle
+clusters:
+  # Le petit cluster du banc, qui rejoue ses 6 premières heures (à 720 fois la
+  # vitesse du temps réel : 30 secondes) pour que l'axe de temps ait une journée
+  # de lecture à montrer. Le topic clickstream est produit sans arrêt, lu par le
+  # groupe clickstream-agg qui prend du retard : c'est le groupe du formulaire
+  # de reset. Ouvert aux actions : les aperçus sont des plans, rien n'est exécuté
+  # tant qu'on ne confirme pas, et le simulateur n'a aucun Kafka derrière lui.
+  - id: retard
+    name: Groupe en retard (axe de temps, reset, listes)
+    sim: small
+    sim_replay: 6h
+    sim_speed: 720
+    actions: {enabled: true}
+  # Un topic de 1 200 partitions (wide.events) dont web/e2e/seed écrit une journée
+  # de lectures des fins de partitions avant le démarrage : l'axe s'ouvre sur 24 h.
+  - id: timeline
+    name: Un jour de 1 200 partitions (axe de temps)
+    sim: timeline
+  # Le cluster des agents en difficulté (voir demo-v9.yaml), qui rejoue 30 minutes
+  # pour que ses courbes aient un passé, avec les trois seuils ci-dessus. Le CPU
+  # du broker 4 dépasse 40 % : un plafond de CPU plus bas l'écarte des
+  # destinations du rééquilibrage, à l'aperçu. Ouvert aux actions.
+  - id: seuils
+    name: Seuils et plafonds (agents)
+    sim: agents
+    sim_replay: 30m
+    sim_speed: 180
+    metrics: {sim: true, source: jolokia}
+    hosts: {sim: true}
+    actions: {enabled: true}
+  # Le même, sans rejeu, dont les disques ont trois jours de lectures écrites par
+  # web/e2e/seed : ils se remplissent, la projection dit dans combien de jours.
+  - id: saturation
+    name: Disques qui se remplissent (projection)
+    sim: agents
+    metrics: {sim: true, source: jolokia}
+    hosts: {sim: true}

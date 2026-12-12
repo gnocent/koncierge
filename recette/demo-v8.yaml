@@ -1,0 +1,37 @@
+# Démo de la v8, sans Kafka ni registre ni Connect réels : deux clusters simulés,
+# dont un déclare un Schema Registry et un Kafka Connect simulés dans le
+# processus, pour juger la lisibilité de l'écran Schémas et de la différence de
+# deux versions, d'un message décodé (Avro et Protobuf), de l'écran Connect (un
+# connecteur en échec, une configuration aux secrets masqués) et de l'aperçu d'un
+# rejeu. Dans WSL, depuis le dépôt : make build, puis recette/demo-v8.sh, qui
+# démarre Koncierge, prépare le topic cible du rejeu et imprime les liens directs.
+# Pas d'assistant ici : ce qu'il lit de l'écosystème est couvert par ses tests.
+# Pas de rejeu du temps (sim_replay) : les clusters démarrent en quelques
+# secondes. Puis http://127.0.0.1:8090.
+server:
+  listen: 127.0.0.1:8090
+  data_dir: /tmp/koncierge-demo-v8
+# Sans authentification, tout est ouvert : lecture, messages et actions.
+auth:
+  mode: none
+clusters:
+  # Le cluster de l'écosystème. Le registre simulé a 8 subjects nommés d'après les
+  # topics du preset small : orders-value a deux versions (la seconde ajoute le
+  # champ channel), payments-value est du Protobuf qui référence common-money,
+  # clickstream-value du JSON Schema, audit-log-value a un niveau de compatibilité
+  # à lui (FULL). Ses messages orders (Avro), payments (Protobuf) et clickstream
+  # (JSON Schema) sont écrits au format du registre. Le Connect simulé a quatre
+  # connecteurs : orders-source (un mot de passe dans sa configuration, masqué),
+  # warehouse-sink (relu par le groupe connect-warehouse-sink), clickstream-archive
+  # (en pause) et audit-sink, dont la tâche 1 est en échec avec une trace Java.
+  - id: atelier
+    name: Atelier (registre et Connect)
+    sim: small
+    actions: {enabled: true}
+    schema_registry: {sim: true}
+    connect: [{name: main, sim: true}]
+  # Le même preset sans les nouvelles sections : rien ne change, ni onglet
+  # Schémas ni écran Connect, et les messages restent en JSON.
+  - id: banc
+    name: Banc (sans registre ni Connect)
+    sim: small

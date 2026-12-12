@@ -1,0 +1,286 @@
+[
+  {
+    "id": "flux",
+    "titre": "tab.flow",
+    "route": "flow",
+    "quand": {},
+    "chemin": "/c/:cluster/flow",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-flow",
+    "picto": "flow",
+    "compteur": null,
+    "mcp": [
+      "flow"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "groupes",
+    "titre": "org.groups",
+    "route": "org",
+    "quand": {
+      "tab": "groups"
+    },
+    "chemin": "/c/:cluster/org",
+    "requete": {
+      "tab": "groups"
+    },
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "org-tab-groups",
+    "picto": "people",
+    "compteur": null,
+    "mcp": [
+      "groups"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "streams",
+    "titre": "tab.streams",
+    "route": "streams",
+    "quand": {},
+    "chemin": "/c/:cluster/streams",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-streams",
+    "picto": "streams",
+    "compteur": null,
+    "mcp": [
+      "streams"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "connect",
+    "titre": "tab.connect",
+    "route": "connect",
+    "quand": {},
+    "chemin": "/c/:cluster/connect",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": "connect",
+    "testid": "tab-connect",
+    "picto": "plug",
+    "compteur": null,
+    "mcp": [
+      "connect"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "connecteur",
+    "titre": "tab.connect",
+    "route": "connector",
+    "quand": {},
+    "chemin": "/c/:cluster/connect/:connect/:connector",
+    "requete": {},
+    "parent": "connect",
+    "menu": false,
+    "si": "connect",
+    "testid": null,
+    "picto": "plug",
+    "compteur": null,
+    "mcp": [
+      "connector"
+    ],
+    "volets": [
+      "summary",
+      "flow",
+      "config",
+      "history"
+    ],
+    "redirige": [
+      {
+        "route": "connect",
+        "quand": {
+          "present": "connector"
+        }
+      }
+    ]
+  },
+  {
+    "id": "groupe",
+    "titre": "compose.kind.group",
+    "route": "group",
+    "quand": {},
+    "chemin": "/c/:cluster/g/:group",
+    "requete": {},
+    "parent": "groupes",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "group",
+    "compteur": null,
+    "mcp": [
+      "group"
+    ],
+    "volets": [
+      "flow",
+      "topics",
+      "members",
+      "access",
+      "activity"
+    ],
+    "redirige": [
+      {
+        "route": "group",
+        "quand": {
+          "view": "retention",
+          "absent": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "retention"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "rebalances",
+          "absent": "topic"
+        },
+        "vers": {
+          "view": "activity"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "history",
+          "absent": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "curves"
+        }
+      }
+    ]
+  },
+  {
+    "id": "croisement",
+    "titre": "compose.kind.group",
+    "route": "group",
+    "quand": {
+      "present": "topic"
+    },
+    "chemin": "/c/:cluster/g/:group/t/:topic",
+    "requete": {},
+    "parent": "groupes",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "group",
+    "compteur": null,
+    "mcp": [],
+    "sans_mcp": "ouvert par ses deux objets, le groupe et le topic",
+    "volets": [
+      "flow",
+      "topics",
+      "members",
+      "access",
+      "activity"
+    ],
+    "redirige": [
+      {
+        "route": "group",
+        "quand": {
+          "view": "partitions",
+          "present": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "messages"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "flow",
+          "present": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "flow"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "timeline",
+          "present": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "time"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "retention",
+          "present": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "retention"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "history",
+          "present": "topic"
+        },
+        "vers": {
+          "view": "topics",
+          "sub": "curves"
+        }
+      },
+      {
+        "route": "group",
+        "quand": {
+          "view": "rebalances",
+          "present": "topic"
+        },
+        "vers": {
+          "view": "activity"
+        }
+      }
+    ]
+  },
+  {
+    "id": "stream",
+    "titre": "tab.streams",
+    "route": "stream",
+    "quand": {},
+    "chemin": "/c/:cluster/streams/:app",
+    "requete": {},
+    "parent": "streams",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "flows",
+    "compteur": null,
+    "mcp": [
+      "stream"
+    ],
+    "volets": [
+      "summary",
+      "members",
+      "activity"
+    ],
+    "redirige": []
+  }
+]

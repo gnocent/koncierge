@@ -1,0 +1,1007 @@
+// Package alerts follows the problems of the diagnosis over time and notifies
+// the ones that last: an alert is a problem already diagnosed, a minimal
+// duration and a channel, not a language of rules. One alert stands for one
+// problem of the home screen, a lost machine being one line and not thousands.
+package alerts
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"koncierge/internal/clock"
+	"koncierge/internal/config"
+	"koncierge/internal/diag"
+	"koncierge/internal/model"
+	"koncierge/internal/store"
+)
+
+// Phases of a notification.
+const (
+	PhaseStart = "start"
+	PhaseEnd   = "end"
+	// PhaseComment follows a start: the assistant's comment on the alert.
+	PhaseComment = "comment"
+	// PhaseEvent is the notification of an event of the journal that a rule of alerts.events
+	// watches: sent once, with no alert behind it, so no end and no comment (events.go).
+	PhaseEvent = "event"
+)
+
+// Channels of a notification.
+const (
+	ChannelWebhook = "webhook"
+	ChannelMail    = "mail"
+)
+
+const (
+	// system is the author of what the engine writes in the journal.
+	system = "koncierge"
+	// pollEvery is how often the outbox is read.
+	pollEvery = 5 * time.Second
+	// maxTries gives up on a notification after about a day of a channel down.
+	maxTries = 30
+	// duePage is how many notifications are sent at a time.
+	duePage = 100
+	// bypassEvery spaces what is sent without the database.
+	bypassEvery = time.Hour
+	// episodeKeep is how long a closed episode stays in the database, and pruneEvery how often the
+	// older ones are forgotten.
+	episodeKeep = 365 * 24 * time.Hour
+	pruneEvery  = 24 * time.Hour
+)
+
+// retryDelay spaces the tries of a channel that does not answer.
+func retryDelay(tries int) time.Duration {
+	return min(time.Hour, 30*time.Second<<min(tries, 7))
+}
+
+// WasLinked names the root that a released alert coincided with, and says whether that root is over.
+type WasLinked struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Subject string `json:"subject,omitempty"`
+	Ended   bool   `json:"ended"`
+}
+
+// Notification is what a channel receives.
+type Notification struct {
+	Cluster  string   `json:"cluster"`
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Severity string   `json:"severity"`
+	Subject  string   `json:"subject,omitempty"`
+	Phase    string   `json:"phase"`
+	Since    int64    `json:"since"`
+	At       int64    `json:"at"`
+	Total    int      `json:"total"`
+	Items    []string `json:"items,omitempty"`
+	// Episode is the number of the opening of the alert that the phase is about (a-<n> on the page).
+	Episode int64 `json:"episode,omitempty"`
+	// Link is the address of the page that the message is about (alerts.notify.public_url and a path);
+	// absent when no public address is set.
+	Link string `json:"link,omitempty"`
+	// Alerts are those that a reminder names (remind.go); its Total is their number.
+	Alerts []ReminderAlert `json:"alerts,omitempty"`
+	// WasLinked is on the start of a linked alert that was held back and is released: the root it coincided with.
+	WasLinked *WasLinked `json:"was_linked,omitempty"`
+	// Approval is what a message of phase approval says of a request (approvals.go).
+	Approval *ApprovalInfo `json:"approval,omitempty"`
+	// gate is the severity that the least severity of a channel is judged on, when it is not Severity: the
+	// worst that the alert ever told, for its end and its comment. Used when the message is queued only.
+	gate string
+	// Diagnosis is joined to a start, when it could be made in time; Comment
+	// is what a comment phase says.
+	Diagnosis *Diagnosis `json:"diagnosis,omitempty"`
+	Comment   *Comment   `json:"comment,omitempty"`
+
+	// The notification of a phase event (events.go): ID is event:<rule>, Subject the rule, Since
+	// the date of the first event (ms), Total their number and Items the first objects.
+	Rule       string   `json:"rule,omitempty"`
+	EventTypes []string `json:"event_types,omitempty"`
+	Last       int64    `json:"last,omitempty"` // the date of the last event
+	By         string   `json:"by,omitempty"`   // koncierge or outside, when the events agree on it
+	Lang       string   `json:"lang,omitempty"` // the language of the line, en or fr
+
+	// Digest is what a digest says (digest.go).
+	Digest *Digest `json:"digest,omitempty"`
+}
+
+// Headline is the line of a notification, for people: what, where, how many.
+func (n Notification) Headline() string {
+	if n.Phase == PhaseDigest {
+		return n.digestHeadline()
+	}
+	if n.Phase == PhaseEvent {
+		return n.eventLine()
+	}
+	if n.Phase == PhaseReminder {
+		return n.reminderHeadline()
+	}
+	if n.Phase == PhaseTrial {
+		return trialHeadline(n.At)
+	}
+	if n.Phase == PhaseApproval && n.Approval != nil {
+		return n.Approval.line()
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[%s] %s: %s", n.Severity, n.Cluster, n.Kind)
+	if n.Subject != "" {
+		b.WriteString(" " + n.Subject)
+	}
+	if n.Phase == PhaseEnd {
+		b.WriteString(" is over")
+	}
+	if len(n.Items) > 0 {
+		fmt.Fprintf(&b, " (%s", strings.Join(n.Items, ", "))
+		if n.Total > len(n.Items) {
+			fmt.Fprintf(&b, " and %d more", n.Total-len(n.Items))
+		}
+		b.WriteString(")")
+	}
+	if n.Phase == PhaseComment {
+		b.WriteString(", assistant comment")
+	}
+	return b.String()
+}
+
+// Text is the headline, then what follows it: the diagnosis of a start, one
+// line and a line for each figure, or the comment of the assistant.
+func (n Notification) Text() string {
+	var b strings.Builder
+	b.WriteString(n.body())
+	if n.Link != "" {
+		b.WriteString("\n" + n.Link)
+	}
+	return b.String()
+}
+
+// body is the text of a notification before its link.
+func (n Notification) body() string {
+	var b strings.Builder
+	b.WriteString(n.Headline())
+	if n.Phase == PhaseDigest {
+		b.WriteString(n.digestBody())
+	}
+	if n.Phase == PhaseReminder {
+		b.WriteString(n.reminderBody())
+	}
+	if n.Phase == PhaseApproval {
+		if more := strings.TrimPrefix(n.approvalText(), n.Headline()); more != "" {
+			b.WriteString(more)
+		}
+	}
+	if c := n.Comment; n.Phase == PhaseComment && c != nil {
+		fmt.Fprintf(&b, "\nAssistant · %s: %s", c.Model, c.Text)
+	}
+	if w := n.WasLinked; w != nil && n.Phase == PhaseStart {
+		fmt.Fprintf(&b, "\nCoincided with %s", strings.TrimSpace(w.Kind+" "+w.Subject))
+		if w.Ended {
+			b.WriteString(", which is over")
+		}
+	}
+	if d := n.Diagnosis; d != nil && n.Phase == PhaseStart {
+		if d.Summary != "" {
+			b.WriteString("\n" + d.Summary)
+		}
+		for _, f := range d.Facts {
+			fmt.Fprintf(&b, "\n- %s: %s", f.Label, f.Value)
+		}
+	}
+	return b.String()
+}
+
+// Engine follows the problems and sends what they call for.
+type Engine struct {
+	cfg  config.Alerts
+	st   *store.Store
+	clk  clock.Clock
+	log  *slog.Logger
+	send map[string]func(context.Context, Notification) error
+
+	// team is what the teams of the configuration give: replaced as a whole by SetTeams, which may be
+	// called while the engine runs (see teamSet).
+	team atomic.Pointer[teamSet]
+	// minDuration is alerts.min_duration in ms, which SetMinDuration may change while the engine runs.
+	minDuration atomic.Int64
+	// notify is alerts.notify, which SetNotify may replace while the engine runs (notify.go).
+	notify atomic.Pointer[notifySet]
+
+	lang      string    // the language of the lines of the events, en (or none) or fr
+	diagnoser Diagnoser // nil: alerts carry no diagnosis
+	comments  *commenting
+
+	// cutHolder is what is cut by environment and by rule (cut.go).
+	cutHolder
+
+	// expectedHolder is what an operation declared on a cluster expects (expected.go).
+	expectedHolder
+
+	mu       sync.Mutex
+	bypassed map[string]time.Time // last Bypass by cluster
+}
+
+// New builds an engine; nothing is sent until Run.
+func New(cfg config.Alerts, st *store.Store, clk clock.Clock, log *slog.Logger) *Engine {
+	e := &Engine{cfg: cfg, st: st, clk: clk, log: log, send: map[string]func(context.Context, Notification) error{}, bypassed: map[string]time.Time{}}
+	e.minDuration.Store(cfg.MinDuration.Milliseconds())
+	e.cuts.Store(&cutSet{shipped: slices.Clone(cfg.Shipped)})
+	e.SetNotify(cfg.Notify)
+	if cfg.Webhook.URL != "" {
+		e.send[ChannelWebhook] = e.webhook
+	}
+	if cfg.Mail.Addr != "" {
+		e.send[ChannelMail] = e.mail
+	}
+	return e
+}
+
+// global lists the channels of alerts, which every notification goes to.
+func (e *Engine) global() []string {
+	out := make([]string, 0, len(e.send))
+	for _, ch := range []string{ChannelWebhook, ChannelMail} {
+		if e.send[ch] != nil {
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
+// teamSet is the teams of the engine and what goes with them: the channels they name, which send. It is
+// never changed once it is published: SetTeams replaces it whole, so that a delivery that is under way
+// reads one set or the other, never a mixture.
+type teamSet struct {
+	teams    *model.Teams // nil: no team
+	channels []string     // the channels of the teams, in the order of the file
+	send     map[string]func(context.Context, Notification) error
+	dest     map[string]string            // where each channel goes, with no secret (Engine.Destination)
+	files    map[string]map[string]string // the header files of the webhook of each team: name to path (Engine.HeaderFiles)
+	to       map[string][]string          // the recipients of the mail channel of each team (Engine.MailRecipients)
+}
+
+// teamsNow is the teams in force.
+func (e *Engine) teamsNow() *teamSet {
+	if ts := e.team.Load(); ts != nil {
+		return ts
+	}
+	return &teamSet{}
+}
+
+// sender gives what sends on a channel: a global one, or that of a team; nil for a channel that is not
+// (or no longer) configured.
+func (e *Engine) sender(ch string) func(context.Context, Notification) error {
+	if f := e.send[ch]; f != nil {
+		return f
+	}
+	return e.teamsNow().send[ch]
+}
+
+// Channels lists the channels configured: the global ones, then those of the
+// teams, named team:<team>:webhook and team:<team>:mail.
+func (e *Engine) Channels() []string {
+	return append(e.global(), e.teamsNow().channels...)
+}
+
+// SetTeams has the alerts that touch the topics or the groups of a team go to
+// its channels too, on top of the global ones. It may be called while the engine
+// runs: the next delivery and the next alert read the new teams.
+// A team's channel is named by the team, so that what waits in the outbox
+// finds it again after a restart; one that left the configuration is dropped
+// with its notifications, as a global channel is.
+func (e *Engine) SetTeams(cfg []config.Team) {
+	ts := &teamSet{teams: model.NewTeams(cfg), send: map[string]func(context.Context, Notification) error{}, dest: map[string]string{}, files: map[string]map[string]string{}, to: map[string][]string{}}
+	for _, tm := range cfg {
+		if tm.Webhook.URL != "" {
+			ch := TeamChannel(tm.Name, ChannelWebhook)
+			ts.send[ch] = func(ctx context.Context, n Notification) error {
+				return e.postTyped(ctx, ch, tm.Webhook.URL, tm.Webhook.Headers, n)
+			}
+			ts.dest[ch] = hostOf(tm.Webhook.URL)
+			ts.files[ch] = tm.Webhook.HeaderFiles
+			ts.channels = append(ts.channels, ch)
+		}
+		// The relay is global: a team only names who it writes to.
+		if len(tm.Mail.To) > 0 && e.cfg.Mail.Addr != "" {
+			ch := TeamChannel(tm.Name, ChannelMail)
+			ts.send[ch] = func(ctx context.Context, n Notification) error { return e.sendMail(ctx, tm.Mail.To, n) }
+			ts.dest[ch] = strings.Join(tm.Mail.To, ", ")
+			ts.to[ch] = append([]string(nil), tm.Mail.To...)
+			ts.channels = append(ts.channels, ch)
+		}
+	}
+	e.team.Store(ts)
+}
+
+// SetMinDuration changes how long a problem lasts before it is notified (alerts.min_duration), while the
+// engine runs.
+func (e *Engine) SetMinDuration(d time.Duration) { e.minDuration.Store(d.Milliseconds()) }
+
+// MinDuration is how long a problem lasts before it is an alert (alerts.min_duration).
+func (e *Engine) MinDuration() time.Duration {
+	return time.Duration(e.minDuration.Load()) * time.Millisecond
+}
+
+// Destination says where a channel goes, with no secret: the host of a webhook (never its path or its
+// query, which hold the token), the recipients of a mail. Empty for a channel that is not configured.
+func (e *Engine) Destination(channel string) string {
+	switch channel {
+	case ChannelWebhook:
+		if e.send[ChannelWebhook] != nil {
+			return hostOf(e.cfg.Webhook.URL)
+		}
+	case ChannelMail:
+		if e.send[ChannelMail] != nil {
+			return strings.Join(e.cfg.Mail.To, ", ")
+		}
+	}
+	return e.teamsNow().dest[channel]
+}
+
+// HeaderFiles gives the headers that a webhook channel sends, by name, with the path of the file that holds
+// each value (never the value). Nothing for a channel that has none.
+func (e *Engine) HeaderFiles(channel string) map[string]string {
+	if channel == ChannelWebhook {
+		return e.cfg.Webhook.HeaderFiles
+	}
+	return e.teamsNow().files[channel]
+}
+
+// hostOf is the host (and port) of an address, "" when it has none.
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+// TeamChannel names the channel of a team: kind is ChannelWebhook or ChannelMail.
+func TeamChannel(team, kind string) string { return "team:" + team + ":" + kind }
+
+// owners names the teams that own an object of a kind of alert.
+func (ts *teamSet) owners(kind string, items []string) map[string]bool {
+	owned := map[string]bool{}
+	for _, name := range items {
+		switch diag.ItemsOf(kind) {
+		case diag.ItemsTopics:
+			owned[ts.teams.Topic(name)] = true
+		case diag.ItemsGroups:
+			owned[ts.teams.Group(name)] = true
+		}
+	}
+	return owned
+}
+
+// hear gives the teams that heard an alert once its objects are told: those
+// that heard it before, and those that own one of its objects. Owning are the
+// teams that the diagnosis found among all of them, the list of the alert being cut.
+func (e *Engine) hear(a *store.Alert, owning []string) []string {
+	ts := e.teamsNow()
+	if len(ts.channels) == 0 {
+		return a.Told.Teams
+	}
+	owned := ts.owners(a.Kind, a.Items)
+	for _, name := range owning {
+		owned[name] = true
+	}
+	out := slices.Clone(a.Told.Teams)
+	for _, name := range ts.teams.Names() {
+		if owned[name] && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// channelsFor lists the channels a notification goes to: the global ones, and
+// those of each team that owns an object it is about or that heard the start of
+// its alert, in the order of the file. A team that heard a start hears its end,
+// even when the objects it owns are no longer among those the alert shows.
+func (e *Engine) channelsFor(n Notification, heard []string) []string {
+	out := e.global()
+	ts := e.teamsNow()
+	if len(ts.channels) > 0 {
+		out = e.withTeams(out, ts, n, heard)
+	}
+	// A channel hears what is as severe as its least severity: the start by the severity of the alert,
+	// what follows it by the worst that was told.
+	gate := cmp.Or(n.gate, n.Severity)
+	return slices.DeleteFunc(out, func(ch string) bool { return !e.hears(ch, gate) })
+}
+
+// withTeams adds the channels of the teams that hear a notification to the global ones.
+func (e *Engine) withTeams(out []string, ts *teamSet, n Notification, heard []string) []string {
+	owned := ts.owners(n.Kind, n.Items)
+	for _, name := range heard {
+		owned[name] = true
+	}
+	for _, name := range ts.teams.Names() {
+		if !owned[name] {
+			continue
+		}
+		for _, kind := range []string{ChannelWebhook, ChannelMail} {
+			if ch := TeamChannel(name, kind); ts.send[ch] != nil {
+				out = append(out, ch)
+			}
+		}
+	}
+	return out
+}
+
+// silenced says whether a silence covers an issue: all of the cluster, its
+// kind, its subject, or each of its objects.
+func silenced(silences []store.Silence, kind, subject string, items []string, total int) bool {
+	objects := map[string]bool{}
+	for _, s := range silences {
+		if s.Object == "" || s.Object == kind || (subject != "" && s.Object == subject) {
+			return true
+		}
+		objects[s.Object] = true
+	}
+	if len(items) == 0 || len(items) < total {
+		return false
+	}
+	for _, name := range items {
+		if !objects[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// Silenced says whether a silence covers an alert: the page marks those that are.
+func Silenced(silences []store.Silence, kind, subject string, items []string, total int) bool {
+	return silenced(silences, kind, subject, items, total)
+}
+
+func itemNames(iss *diag.Issue) []string {
+	out := make([]string, len(iss.Items))
+	for i := range iss.Items {
+		out[i] = iss.Items[i].Name
+	}
+	return out
+}
+
+// grew says whether an alert shows more than was told: a higher severity or one
+// more object. A list cut short shows its biggest objects, not the newest: only
+// its total can tell.
+func grew(a *store.Alert) bool {
+	if diag.Worse(a.Severity, a.Told.Severity) || a.Total > a.Told.Total {
+		return true
+	}
+	if a.Total > len(a.Items) {
+		return false
+	}
+	for _, name := range a.Items {
+		if !slices.Contains(a.Told.Items, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// maxTold bounds the objects remembered as told: an alert that lasts on a
+// cluster that moves would otherwise keep every object it ever showed.
+const maxTold = 200
+
+// told adds what an alert shows to what was told. Nothing leaves it while the
+// alert lasts, but the oldest past maxTold: an object going on and off does not
+// ring at each return.
+func told(a *store.Alert) store.Told {
+	t := store.Told{Severity: a.Told.Severity, Total: max(a.Total, a.Told.Total), Items: slices.Clone(a.Told.Items), Teams: slices.Clone(a.Told.Teams)}
+	if t.Severity == "" || diag.Worse(a.Severity, t.Severity) {
+		t.Severity = a.Severity
+	}
+	for _, name := range a.Items {
+		if !slices.Contains(t.Items, name) {
+			t.Items = append(t.Items, name)
+		}
+	}
+	if extra := len(t.Items) - maxTold; extra > 0 {
+		t.Items = slices.Delete(t.Items, 0, extra)
+	}
+	return t
+}
+
+// waitOf is how long a problem of a kind must last to be notified, and be gone to be told over:
+// the minimal duration of the alerts, except for a threshold of the operators (rule_crossed),
+// whose rule has a duration of its own, both ways, that the minimal one would be added to.
+func (e *Engine) waitOf(kind string) int64 {
+	if kind == diag.KindRuleCrossed {
+		return 0
+	}
+	return e.minDuration.Load()
+}
+
+// Notified lists the alerts of a kind that a cluster has and whose start was sent: the ones whose
+// end is still to tell. A restart reads them back, where the engine holds nothing in memory.
+func (e *Engine) Notified(ctx context.Context, cluster, kind string) ([]store.Alert, error) {
+	known, err := e.st.Alerts(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(known, func(a store.Alert) bool { return a.Kind != kind || a.Notified == 0 }), nil
+}
+
+// Observe compares the problems of a cluster with the alerts it has: one
+// that has lasted is notified, one that grew and stayed so is notified again,
+// one gone for as long has its end notified. All wait, so that a problem going
+// on and off does not ring at each capture.
+// Without complete, what is not listed is unknown: it stays as it is.
+func (e *Engine) Observe(ctx context.Context, cluster string, issues []diag.Issue, complete bool) error {
+	now := e.clk.Now().UnixMilli()
+	waitOf := e.waitOf
+	known, err := e.st.Alerts(ctx, cluster)
+	if err != nil {
+		return err
+	}
+	silences, err := e.st.Silences(ctx, cluster, now)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]*store.Alert, len(known))
+	for i := range known {
+		byID[known[i].ID] = &known[i]
+	}
+	seen := make(map[string]bool, len(issues))
+	// The diagnoses of one reading share a time: the alerts after it leave bare.
+	dctx, stop := context.WithTimeout(ctx, diagnoseRound)
+	defer stop()
+	for _, i := range rounds(issues) {
+		iss := &issues[i]
+		// A rule that a hot change took out (or cut here) after the pass that made this problem is not followed in
+		// the set in force now: its start would announce a rule that no longer exists. Its alert, if any, goes in the
+		// loop below, without a word.
+		if slices.Contains(e.cfg.Exclude, iss.Kind) || e.cutKind(cluster, iss.Kind) || e.ruleDropped(cluster, iss) {
+			continue
+		}
+		seen[iss.ID] = true
+		a := byID[iss.ID]
+		if a == nil {
+			a = &store.Alert{Cluster: cluster, ID: iss.ID, Kind: iss.Kind, Since: now}
+			byID[a.ID] = a
+		}
+		// The instant of a return, however short the absence, judged against the window of the root whenever it is released.
+		if a.Gone != 0 && a.Notified != 0 && a.Link.Root != "" {
+			a.Link.At = now
+		}
+		a.Severity, a.Subject, a.Items, a.Total, a.Gone = iss.Severity, iss.Subject, itemNames(iss), iss.Total, 0
+		since := a.Since
+		if a.Notified != 0 {
+			switch {
+			case !grew(a):
+				a.Worse = 0
+			case a.Worse == 0:
+				a.Worse = now
+			}
+			since = a.Worse
+		}
+		// What ties it to a root is judged when it opens, or when it grows: nothing is held back yet. An alert sent before its root
+		// was announced (the root waits longer) is marked as soon as the root is, if it opened in the window: sent stays sent (D14).
+		if diag.ClassOf(iss.Kind) != diag.LinkRoot && (a.Notified == 0 || a.Link.Root == "") {
+			if a.Link, err = e.link(ctx, iss, a, since, byID, seen); err != nil {
+				return err
+			}
+			if a.Link.Root == "" && a.Notified != 0 && since != a.Since {
+				if a.Link, err = e.link(ctx, iss, a, a.Since, byID, seen); err != nil {
+					return err
+				}
+			}
+		}
+		// An alert that an operation declared on the cluster expects keeps its episode and its line, and sends nothing: only one that
+		// nobody heard of is expected, so that who heard a start hears its end (expected.go).
+		expected := a.Notified == 0 && e.expects(cluster, iss, issues)
+		confirmed := since != 0 && now-since >= waitOf(iss.Kind) && !silenced(silences, a.Kind, a.Subject, a.Items, a.Total) && !expected
+		first := a.Notified == 0
+		// An alert that lasted has an episode, under a silence as well: a silence quiets the channels,
+		// not the page. Played at each cycle, it also gives one to an alert that an older version opened.
+		var episode int64
+		if a.Since != 0 && now-a.Since >= waitOf(iss.Kind) {
+			if episode, err = e.st.EnsureEpisode(ctx, *a); err != nil {
+				return err
+			}
+		}
+		if confirmed {
+			// A diagnosis that did not come does not take the place of the one an
+			// earlier start had, and is not sent: the figures of that one are old.
+			var fresh *Diagnosis
+			if d := e.diagnose(dctx, cluster, iss); d != nil {
+				if !d.Unavailable {
+					fresh = d
+				}
+				if fresh != nil || a.Diagnosis == nil {
+					a.Diagnosis = d
+				}
+			}
+			n, heard := e.announce(a, PhaseStart, now, fresh, iss.Teams)
+			n.Episode = episode
+			toldBefore := a.Told
+			toldSeverity := a.Told.Severity
+			a.Notified, a.Told, a.Worse = now, told(a), 0
+			a.Told.Teams = e.hear(a, iss.Teams)
+			// The alert is written with its message, or neither is: a stop between
+			// the two would send the start again.
+			channels, payload, err := e.outbox(n, heard)
+			if diag.ClassOf(iss.Kind) == diag.LinkRoot {
+				inherit(a, iss, byID, seen)
+				rootStart(a, iss, channels)
+			}
+			// The first start of a linked alert is held back from the channels where its root's start stands; a growth
+			// too, from the channels of the root its new objects touch. A start queued on a channel frees it.
+			if err == nil {
+				channels, err = e.holdStart(ctx, iss, a, first, &growth{at: since, told: toldSeverity, before: toldBefore}, channels, byID, seen, silences)
+			}
+			if err == nil {
+				err = e.st.NotifyAlert(ctx, *a, channels, payload, n.At)
+			}
+			if err != nil {
+				return err
+			}
+		} else if err := e.st.PutAlert(ctx, *a); err != nil {
+			return err
+		}
+		// The comment is asked once, for the alert as it opens, once its row holds
+		// the diagnosis it is about.
+		if confirmed && first {
+			e.askComment(ctx, a)
+		}
+	}
+	if !complete {
+		return e.release(ctx, cluster, now, silences)
+	}
+	byIssue := make(map[string]*diag.Issue, len(issues))
+	for i := range issues {
+		byIssue[issues[i].ID] = &issues[i]
+	}
+	e.forgetExpected(cluster, seen)
+	if err := e.succeed(ctx, cluster, now, issues, byID, seen, silences); err != nil {
+		return err
+	}
+	for i := range known {
+		a := &known[i]
+		if seen[a.ID] {
+			continue
+		}
+		switch {
+		case e.cutAlert(*a): // its problem is cut here: it goes without a word, its end included
+			_, err = e.st.RetireAlert(ctx, cluster, a.ID)
+		case a.Notified == 0: // nobody heard of it
+			err = e.st.DeleteAlert(ctx, cluster, a.ID)
+		case a.Gone == 0 && waitOf(a.Kind) > 0:
+			a.Gone = now
+			err = e.st.PutAlert(ctx, *a)
+		case now-a.Gone >= waitOf(a.Kind) && !silenced(silences, a.Kind, a.Subject, a.Items, a.Total):
+			// Under a silence the end waits for its date: who heard the start hears it.
+			err = e.end(ctx, a, now)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return e.releaseSeen(ctx, cluster, now, silences, byIssue)
+}
+
+// rounds gives the order in which the problems of a reading are seen: the roots first (a lost rack, machine or broker, a broker
+// set aside), then the rest, each in the order it came. A root that comes after other problems (broker_fenced is a warning)
+// is seen, and its channels fixed, before the problems that coincide with it.
+func rounds(issues []diag.Issue) []int {
+	order := make([]int, 0, len(issues))
+	for i := range issues {
+		if diag.ClassOf(issues[i].Kind) == diag.LinkRoot {
+			order = append(order, i)
+		}
+	}
+	for i := range issues {
+		if diag.ClassOf(issues[i].Kind) != diag.LinkRoot {
+			order = append(order, i)
+		}
+	}
+	return order
+}
+
+// Bypass sends a problem at once, without the database: on a full disk the
+// outbox cannot hold it, and that is when it matters. Once per bypassEvery and
+// cluster, kept in memory, since nothing else can be written.
+func (e *Engine) Bypass(ctx context.Context, cluster string, iss diag.Issue) {
+	now := e.clk.Now()
+	e.mu.Lock()
+	if last, ok := e.bypassed[cluster]; ok && now.Sub(last) < bypassEvery {
+		e.mu.Unlock()
+		return
+	}
+	e.bypassed[cluster] = now
+	e.mu.Unlock()
+	n := Notification{Cluster: cluster, ID: iss.ID, Kind: iss.Kind, Severity: iss.Severity, Subject: iss.Subject, Phase: PhaseStart, Since: now.UnixMilli(), At: now.UnixMilli(), Total: iss.Total}
+	n.Link = e.linkOf(n)
+	for _, ch := range e.global() {
+		if err := e.send[ch](ctx, n); err != nil {
+			e.log.Warn("alerts: not sent", "channel", ch, "alert", n.ID, "err", err)
+		}
+	}
+}
+
+// announce gives the notification of a phase of an alert, and the teams that hear it
+// on top of those of the objects it shows. Journaled with the alert (Store.NotifyAlert,
+// NotifyEnd) and queued on every channel, it is what the export reads, so a phase is
+// kept when no channel is configured; the outbox forgets a notification once it is sent.
+func (e *Engine) announce(a *store.Alert, phase string, now int64, d *Diagnosis, owning []string) (Notification, []string) {
+	n := Notification{Cluster: a.Cluster, ID: a.ID, Kind: a.Kind, Severity: a.Severity, Subject: a.Subject, Phase: phase, Since: a.Since, At: now, Total: a.Total, Items: a.Items}
+	n.Diagnosis = d
+	// A start goes to the teams of the objects it shows, and to those that the
+	// diagnosis found among all of them; what follows it goes to every team that
+	// heard it.
+	if phase == PhaseStart {
+		return n, owning
+	}
+	// What follows a start is told to the channels that the worst severity already told passes: a severity
+	// that the alert showed since, and that no message said, opens nothing for a channel that heard no start.
+	n.gate = a.Told.Severity
+	return n, a.Told.Teams
+}
+
+// worstOf gives the worse of two severities; an empty one is no severity.
+func worstOf(a, b string) string {
+	if a == "" || (b != "" && diag.Worse(b, a)) {
+		return b
+	}
+	return a
+}
+
+// end tells the end of an alert and forgets it, in one transaction.
+func (e *Engine) end(ctx context.Context, a *store.Alert, now int64) error {
+	n, heard := e.announce(a, PhaseEnd, now, nil, nil)
+	n.Episode, _ = e.st.EpisodeOf(ctx, a.Cluster, a.ID)
+	channels, payload, err := e.outbox(n, heard)
+	if err != nil {
+		return err
+	}
+	// A channel that heard no start of it (Held) hears no end.
+	channels = withoutHeld(channels, a.Link.Held)
+	return e.st.NotifyEnd(ctx, a.Cluster, a.ID, channels, payload, n.At)
+}
+
+// outbox gives the channels that a notification goes to and its payload: the teams
+// that heard the start of its alert, on top of those it is about, hear it too.
+func (e *Engine) outbox(n Notification, heard []string) (channels []string, payload []byte, err error) {
+	n.Link = e.linkOf(n)
+	payload, err = json.Marshal(n)
+	if err != nil {
+		return nil, nil, err
+	}
+	return e.channelsFor(n, heard), payload, nil
+}
+
+// queue journals a notification and has every channel send it.
+func (e *Engine) queue(ctx context.Context, n Notification, heard []string) error {
+	channels, payload, err := e.outbox(n, heard)
+	if err != nil {
+		return err
+	}
+	return e.st.Notify(ctx, n.Cluster, channels, payload, n.At)
+}
+
+// Run sends what is due until ctx ends. What waits stays in the database: a
+// restart picks it up.
+func (e *Engine) Run(ctx context.Context) {
+	// The comments being written when the last process stopped will never be, even
+	// when this one writes none.
+	if err := e.st.ClearPendingComments(ctx); err != nil {
+		e.log.Error("alerts: comments", "err", err)
+	}
+	if e.comments != nil {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			e.writeComments(ctx)
+		}()
+		defer func() { <-done }()
+	}
+	var pruned time.Time
+	nextRemind := e.clk.Now().Add(remindEvery) // the first look is a minute after the start, after a cycle of the follow-up
+	for {
+		e.Deliver(ctx)
+		if now := e.clk.Now(); !now.Before(nextRemind) {
+			nextRemind = now.Add(remindEvery)
+			e.Remind(ctx)
+		}
+		if now := e.clk.Now(); now.Sub(pruned) >= pruneEvery {
+			pruned = now
+			if _, err := e.st.PruneEpisodes(ctx, now.Add(-episodeKeep).UnixMilli()); err != nil {
+				e.log.Error("alerts: episodes", "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-e.clk.After(pollEvery):
+		}
+	}
+}
+
+// unreachable says that a channel did not answer, past its timeout or before
+// a connection: its next tries in the round would only wait as long.
+func unreachable(err error) bool {
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne)
+}
+
+// recordDelivery notes what a send of a message of an episode came to, for the page: a message with no
+// episode (an event) is not noted. It never fails the send.
+func (e *Engine) recordDelivery(ctx context.Context, n Notification, channel string, at int64, class string) {
+	for _, id := range n.episodes() {
+		if err := e.st.RecordDelivery(ctx, id, channel, at, class); err != nil {
+			e.log.Error("alerts: delivery", "channel", channel, "err", err)
+		}
+	}
+}
+
+// episodes lists the episodes a notification is about: its own, or those that a reminder names.
+func (n Notification) episodes() []int64 {
+	if d := n.Digest; d != nil && n.Phase == PhaseDigest {
+		var out []int64
+		for _, a := range d.List {
+			if a.Episode != 0 {
+				out = append(out, a.Episode)
+			}
+		}
+		return out
+	}
+	if n.Episode != 0 {
+		return []int64{n.Episode}
+	}
+	var out []int64
+	for _, a := range n.Alerts {
+		out = append(out, a.Episode)
+	}
+	return out
+}
+
+// clearGivenUp clears the failure marked on the episodes that a reminder named when it was queued and no
+// longer names when it leaves (all of them when nothing is left to say).
+func (e *Engine) clearGivenUp(ctx context.Context, channel string, queued []int64, now Notification, ok bool) {
+	var dropped []int64
+	still := now.episodes()
+	for _, id := range queued {
+		if !ok || !slices.Contains(still, id) {
+			dropped = append(dropped, id)
+		}
+	}
+	if err := e.st.ClearDeliveryErrors(ctx, channel, dropped); err != nil {
+		e.log.Error("alerts: delivery", "channel", channel, "err", err)
+	}
+}
+
+// recordReminders notes that a reminder reached a channel, for each alert it named.
+func (e *Engine) recordReminders(ctx context.Context, n Notification, channel string, at int64) {
+	if err := e.st.RecordReminders(ctx, channel, n.episodes(), at); err != nil {
+		e.log.Error("alerts: delivery", "channel", channel, "err", err)
+	}
+}
+
+// Deliver sends what is due once. A channel down keeps its notification for
+// later and says so in the journal, at the first failure and at the last; one
+// that does not answer is not tried again in the round. A permanent failure
+// is said and not tried again.
+func (e *Engine) Deliver(ctx context.Context) {
+	now := e.clk.Now()
+	if err := e.st.ReplaceCapped(ctx, now.UnixMilli()); err != nil { // a severe start does not wait behind a start kept by the cap
+		e.log.Error("alerts: cap", "err", err)
+	}
+	noDigest := e.takeDigests(ctx, now)
+	due, err := e.st.Due(ctx, now.UnixMilli(), duePage)
+	if err != nil {
+		e.log.Error("alerts: outbox", "err", err)
+		return
+	}
+	held := map[string]bool{} // what failed in this round holds what follows it
+	down := map[string]bool{} // channels that did not answer: each try would wait sendTimeout
+	for _, o := range due {
+		var n Notification
+		if err := json.Unmarshal(o.Payload, &n); err != nil {
+			e.log.Error("alerts: payload", "id", o.ID, "err", err)
+			e.st.Sent(ctx, o.ID)
+			continue
+		}
+		send := e.sender(o.Channel)
+		if send == nil { // the channel left the configuration
+			e.st.Sent(ctx, o.ID)
+			continue
+		}
+		if n.Phase == PhaseDigest && (n.Digest == nil || len(n.Digest.List) == 0 && len(n.Digest.Events) == 0) {
+			e.st.Sent(ctx, o.ID) // it tells nothing (what was kept was reminders): nothing leaves
+			continue
+		}
+		if noDigest[[2]string{o.Channel, n.Cluster}] {
+			continue // its digest could not be made: the lines kept do not leave alone, nor what follows them
+		}
+		target := n.Cluster + "/" + n.ID
+		if held[o.Channel+"/"+target] || down[o.Channel] {
+			continue
+		}
+		if n.Phase == PhaseDigest {
+			fresh, err := e.refreshDigest(ctx, n, o.Channel)
+			if err != nil { // what is true now is unknown: it is tried again soon, the channel did not fail
+				e.log.Error("alerts: digest", "channel", o.Channel, "err", err)
+				e.st.Postpone(ctx, o.ID, o.Tries, now.Add(retryDelay(0)).UnixMilli())
+				continue
+			}
+			n = fresh
+		}
+		if n.Phase == PhaseReminder {
+			// A reminder says what is true when it leaves, not when it was queued: what was taken, closed or
+			// silenced since is out of it, and with nothing left it does not leave.
+			queued := n.episodes()
+			fresh, ok, err := e.refreshReminder(ctx, n, o.Channel, now.UnixMilli())
+			if err != nil {
+				// What is true now is unknown: nothing leaves on what was true when it was queued. It is tried
+				// again soon, with its tries unchanged (the channel did not fail).
+				e.log.Error("alerts: reminders", "channel", o.Channel, "err", err)
+				e.st.Postpone(ctx, o.ID, o.Tries, now.Add(retryDelay(0)).UnixMilli())
+				continue
+			}
+			n = fresh
+			// What the reminder no longer names keeps no failure of it: the page must not say a channel fails
+			// for an alert that is no longer to be told.
+			e.clearGivenUp(ctx, o.Channel, queued, n, ok)
+			if !ok {
+				e.st.Sent(ctx, o.ID)
+				continue
+			}
+		}
+		if e.capped(ctx, o, n, now) {
+			held[o.Channel+"/"+target] = true // what follows it in this round waits for it
+			continue
+		}
+		details := map[string]any{"channel": o.Channel, "phase": n.Phase, "kind": n.Kind, "severity": n.Severity}
+		if err := send(ctx, n); err != nil {
+			held[o.Channel+"/"+target] = true
+			down[o.Channel] = unreachable(err)
+			e.log.Warn("alerts: not sent", "channel", o.Channel, "alert", n.ID, "tries", o.Tries+1, "err", err)
+			details["error"] = err.Error() // the audit trail keeps the error as it was; the page says its class
+			details["reason"] = classify(err)
+			details["tries"] = o.Tries + 1
+			giveUp := o.Tries+1 >= maxTries || errors.Is(err, errPermanent)
+			switch {
+			case n.Phase != PhaseDigest:
+				e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), classify(err))
+			case giveUp: // a digest that waits for a new try notes nothing (it names alerts it may never tell); given up, it says so
+				e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), classify(err))
+			default: // the state of the channel says it fails while the digest waits
+				if err := e.st.FailedTry(ctx, o.ID, now.UnixMilli(), classify(err)); err != nil {
+					e.log.Error("alerts: delivery", "channel", o.Channel, "err", err)
+				}
+			}
+			permanent := errors.Is(err, errPermanent)
+			if o.Tries == 0 || o.Tries+1 >= maxTries || permanent {
+				e.st.Audit(ctx, system, "alert.failed", target, details)
+			}
+			if o.Tries+1 >= maxTries || permanent {
+				e.st.Sent(ctx, o.ID)
+				continue
+			}
+			e.st.Postpone(ctx, o.ID, o.Tries+1, now.Add(retryDelay(o.Tries)).UnixMilli())
+			continue
+		}
+		e.countSent(ctx, o.Channel, now, n)
+		if n.Phase == PhaseReminder {
+			// No line of the trail for a reminder that went (the failures are), and no event: the count of the
+			// alerts it named is its record.
+			e.recordReminders(ctx, n, o.Channel, now.UnixMilli())
+		} else {
+			e.st.Audit(ctx, system, "alert.sent", target, details)
+			e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), "")
+		}
+		if err := e.st.Sent(ctx, o.ID); err != nil {
+			e.log.Error("alerts: outbox", "id", o.ID, "err", err)
+		}
+	}
+}

@@ -1,0 +1,179 @@
+[
+  {
+    "id": "familles",
+    "titre": "org.families",
+    "route": "org",
+    "quand": {},
+    "chemin": "/c/:cluster/org",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-org",
+    "picto": "folder",
+    "compteur": null,
+    "mcp": [
+      "families"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "topics",
+    "titre": "org.topics",
+    "route": "org",
+    "quand": {
+      "tab": "topics"
+    },
+    "chemin": "/c/:cluster/org",
+    "requete": {
+      "tab": "topics"
+    },
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "org-tab-topics",
+    "picto": "cylinder",
+    "compteur": null,
+    "mcp": [
+      "topics"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "messages",
+    "titre": "tab.messages",
+    "route": "messages",
+    "quand": {},
+    "chemin": "/c/:cluster/messages",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": null,
+    "testid": "tab-messages",
+    "picto": "messages",
+    "compteur": null,
+    "mcp": [
+      "messages"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "schemas",
+    "titre": "tab.schemas",
+    "route": "schemas",
+    "quand": {},
+    "chemin": "/c/:cluster/schemas",
+    "requete": {},
+    "parent": null,
+    "menu": true,
+    "si": "schema_registry",
+    "testid": "tab-schemas",
+    "picto": "schema",
+    "compteur": null,
+    "mcp": [
+      "schemas"
+    ],
+    "volets": [],
+    "redirige": []
+  },
+  {
+    "id": "topic",
+    "titre": "compose.kind.topic",
+    "route": "topic",
+    "quand": {},
+    "chemin": "/c/:cluster/t/:topic",
+    "requete": {},
+    "parent": "topics",
+    "menu": false,
+    "si": null,
+    "testid": null,
+    "picto": "topic",
+    "compteur": null,
+    "mcp": [
+      "topic"
+    ],
+    "volets": [
+      "summary",
+      "messages",
+      "partitions",
+      "consumers",
+      "config",
+      "activity"
+    ],
+    "redirige": [
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "placement"
+        },
+        "vers": {
+          "tab": "partitions"
+        }
+      },
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "history",
+          "view": "changes"
+        },
+        "vers": {
+          "tab": "activity",
+          "view": "changes"
+        }
+      },
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "history"
+        },
+        "vers": {
+          "tab": "activity",
+          "view": "history"
+        }
+      },
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "curves"
+        },
+        "vers": {
+          "tab": "activity",
+          "view": "curves"
+        }
+      },
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "schemas"
+        },
+        "vers": {
+          "tab": "config",
+          "view": "schemas"
+        }
+      },
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "access"
+        },
+        "vers": {
+          "tab": "config",
+          "view": "access"
+        }
+      },
+      {
+        "route": "topic",
+        "quand": {
+          "tab": "masking"
+        },
+        "vers": {
+          "tab": "config",
+          "view": "masking"
+        }
+      }
+    ]
+  }
+]

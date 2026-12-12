@@ -1,0 +1,391 @@
+paths:
+  /api/v1/clusters/{id}/schemas/refresh:
+    post:
+      summary: Read the Schema Registry again now
+      description: |
+        Makes a pass of the collection over the registry at once (the list of the subjects, the levels, the details that
+        are due) and has the reader of its topic look again; the answer comes when the pass is done. It reads the registry
+        and writes nothing to it, so a reader may ask. One call per ten seconds and per cluster: a second one within them
+        answers 429 `throttled` with `retry_after_ms`. A cluster that declares no registry answers 404 `no_schema_registry`.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: "The pass is done (it may have failed: `stale_since` and `stale_reason` say it)."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SchemaCollected"
+                  - type: object
+                    required: [done_at]
+                    properties:
+                      done_at:
+                        type: integer
+                        format: int64
+                        description: When the pass was done (ms).
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: A pass was made less than ten seconds ago.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code, retry_after_ms]
+                properties:
+                  error: {type: string}
+                  code: {type: string, enum: [throttled]}
+                  retry_after_ms:
+                    type: integer
+                    format: int64
+        "502":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schemas/{subject}/history:
+    get:
+      summary: What happened to a subject of the Schema Registry
+      description: |
+        The versions registered and deleted (softly, or for good), the levels set on the subject, each with its date and how well
+        the date is known: `exact` (the topic of the registry, or a gesture of Koncierge), `bounded` (between two readings of
+        Koncierge: `lo_ms` to `at_ms`, or before `at_ms`), `unknown` (the version was there before Koncierge began to follow the
+        registry, `since_ms`). `source` says where the date comes from. A gesture of Koncierge carries its author (`actor`, and
+        `approver` and `approval_id` when it was approved); an operator also gets `journal`, the target to look for in the journal
+        of the gestures, a reader does not. `levels` lays out the level in time (one stretch with `known: false` before the first
+        date that is known), `global` the changes of the global level and of the mode.
+
+        `topic` says where the reading of the topic of the registry stands: off (no topic is set), starting, reading (`next` of `end`),
+        live (`read_to` is the date of the last record read), denied (with the lines of kafka-acls that grant what it asks: Kafka
+        gives the same refusal whether the topic exists or not), absent (the cluster says the topic does not exist: the account may describe it),
+        failing (`failing_since` is when the cluster stopped answering). Nothing is asked of the registry or of the cluster.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/SchemaSubject"
+      responses:
+        "200":
+          description: The history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaHistory"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schema-ids/{schema}:
+    get:
+      summary: Ask the registry for a schema by its identifier
+      description: |
+        Asks the Schema Registry, on the click of "Ask the registry" in the search (5 seconds at most), for the schema that carries the
+        identifier and the subjects and versions it is registered under (none when the registry is older than that route). The one read
+        of this kind: what the search finds while typing comes from the collection alone. 404 when the registry has no such schema.
+        This route is not under `/schemas/`: that tree holds the routes of a subject.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: schema
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: The schema and where it is registered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, type, subjects]
+                properties:
+                  id: {type: integer}
+                  type: {type: string, enum: [AVRO, JSON, PROTOBUF]}
+                  subjects:
+                    type: array
+                    items:
+                      type: object
+                      required: [subject, version]
+                      properties:
+                        subject: {type: string}
+                        version: {type: integer}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schemas/{subject}/usage:
+    get:
+      summary: Who uses a subject of the Schema Registry
+      description: |
+        The topics of the cluster that the name of the subject ties it to (`<topic>-key|value`, or `<topic>-<full name of the record>`),
+        with what is produced into each and the groups that read it, and the schemas that refer to the subject. From the collection alone:
+        nothing is asked of the registry or of the cluster. A subject whose name holds no topic has none (`no_topic`): the serializer may
+        name it by the record, which only the messages tell.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/SchemaSubject"
+      responses:
+        "200":
+          description: The usage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaUsage"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schemas/{subject}/diff:
+    get:
+      summary: What changed in the content of a subject between two versions
+      description: |
+        The fields added, removed or changed between two versions (`from`, `to`; by default the last version and the one before it),
+        for Avro, JSON Schema and Protobuf; for Avro only, the verdict by level of compatibility from the rules of the Avro specification.
+        The two texts come from the memory of the texts; one that was never read is asked of the registry, 5 seconds at most (the one
+        exception of this lot, as for the version): with the registry stopped and a text never read, the answer is a 502 of this route.
+        A text that is not a schema of its format answers `comparable: false`.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/SchemaSubject"
+        - name: from
+          in: query
+          schema: {type: integer, minimum: 1}
+        - name: to
+          in: query
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: The difference.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaDiff"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    SchemaCollected:
+      type: object
+      description: How fresh what the screens of the Schema Registry show is. The registry is read by the collection, not when the screen is drawn.
+      properties:
+        reading:
+          type: boolean
+          description: The registry was never read; the first pass is under way. Absent otherwise.
+        read_at:
+          type: integer
+          format: int64
+          description: When what is shown was read (ms).
+        stale_since:
+          type: integer
+          format: int64
+          description: "When the readings began to fail (ms): what is shown is the last that was read. Absent when they go through."
+        stale_reason:
+          type: string
+          enum: [unreachable, refused, error]
+          description: Why they fail, classed. Absent when they go through.
+    SchemaHistory:
+      type: object
+      required: [subject, changes, levels, global, topic]
+      allOf:
+        - $ref: "#/components/schemas/SchemaCollected"
+      properties:
+        subject: {type: string}
+        since_ms:
+          type: integer
+          format: int64
+          description: When Koncierge began to follow the registry (ms).
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchemaHistoryChange"
+        levels:
+          type: array
+          items:
+            type: object
+            required: [from_ms, known]
+            properties:
+              from_ms: {type: integer, format: int64}
+              to_ms: {type: integer, format: int64, description: Absent for the stretch that is still on.}
+              level: {type: string}
+              own: {type: boolean, description: The level is the one set on the subject, not the global one.}
+              known: {type: boolean}
+        global:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchemaHistoryChange"
+        topic:
+          type: object
+          required: [state, next, end, start, foreign, waiting]
+          properties:
+            state: {type: string, enum: [off, starting, reading, live, denied, absent, failing]}
+            topic: {type: string}
+            host: {type: string, description: The cluster that holds the topic.}
+            read_to: {type: integer, format: int64}
+            next: {type: integer, format: int64}
+            end: {type: integer, format: int64}
+            start: {type: integer, format: int64}
+            error: {type: string}
+            denied_since: {type: integer, format: int64}
+            failing_since: {type: integer, format: int64, description: When the cluster that holds the topic stopped answering, for a reading that is failing.}
+            copy:
+              type: array
+              items: {type: string}
+            foreign: {type: integer, description: The records that match no version of this registry.}
+            skipped:
+              type: object
+              additionalProperties: {type: integer}
+            waiting: {type: integer, description: The records that wait for the registry to be read about their subject.}
+    SchemaHistoryChange:
+      type: object
+      required: [kind, precision, source]
+      properties:
+        kind: {type: string, enum: [registered, soft_deleted, hard_deleted, level, mode]}
+        version: {type: integer}
+        schema_id: {type: integer}
+        value: {type: string, description: The level or the mode set; for a level, absent means that the subject follows the global one.}
+        at_ms: {type: integer, format: int64, description: The date, or its high bound.}
+        lo_ms: {type: integer, format: int64, description: The low bound of a bounded date.}
+        precision: {type: string, enum: [exact, bounded, unknown]}
+        source: {type: string, enum: [topic, gesture, registry, seen, before]}
+        actor: {type: string}
+        approver: {type: string}
+        approval_id: {type: integer, format: int64}
+        journal: {type: string, description: The target to look for in the journal of the gestures; operators only.}
+        summary:
+          type: object
+          description: What changed in the content of a version against the one before it.
+          properties:
+            fields: {type: integer}
+            added: {type: integer}
+            removed: {type: integer}
+            changed: {type: integer}
+            added_names: {type: array, items: {type: string}}
+            removed_names: {type: array, items: {type: string}}
+            changed_names: {type: array, items: {type: string}}
+    SchemaUsage:
+      type: object
+      required: [subject, topics, references, referenced_by, references_scope]
+      allOf:
+        - $ref: "#/components/schemas/SchemaCollected"
+      properties:
+        subject: {type: string}
+        at: {type: integer, format: int64, description: The reading of the cluster that the topics and the groups come from (ms); absent when it was not read.}
+        topics:
+          type: array
+          items:
+            type: object
+            required: [name, match, readers]
+            properties:
+              name: {type: string}
+              match: {type: string, enum: [topic_name, topic_record], description: "How the name of the subject ties it to the topic: `<topic>-key|value`, or `<topic>-<full name>`."}
+              role: {type: string, enum: [key, value]}
+              rate: {type: number, description: What is produced into the topic, in messages per second; absent when not known.}
+              last_write: {type: integer, format: int64}
+              never: {type: boolean, description: No message was ever written.}
+              readers:
+                type: array
+                description: The groups that read the topic, what is wrong first.
+                items:
+                  type: object
+        no_topic:
+          type: string
+          enum: [record_name, topic_absent, cluster_not_read]
+          description: Why there is no topic. `record_name`, a subject whose name holds no topic, can only be tied to one by the messages, which are not read here.
+        references:
+          type: array
+          description: What the last version of the subject refers to.
+          items: {$ref: "#/components/schemas/SchemaUsageRef"}
+        referenced_by:
+          type: array
+          description: The schemas that refer to the subject (their last version).
+          items: {$ref: "#/components/schemas/SchemaUsageRef"}
+        references_scope:
+          type: string
+          enum: [latest]
+          description: Only the last version of each subject is looked at.
+    SchemaUsageRef:
+      type: object
+      required: [subject, version]
+      properties:
+        subject: {type: string}
+        version: {type: integer}
+        name: {type: string}
+    SchemaDiff:
+      type: object
+      required: [subject, from, to, type, comparable, judged]
+      properties:
+        subject: {type: string}
+        from: {type: integer}
+        to: {type: integer}
+        type: {type: string, enum: [AVRO, PROTOBUF, JSON]}
+        comparable:
+          type: boolean
+          description: False when a text could not be read as a schema of its format (`reason`); nothing else is then given.
+        reason: {type: string, enum: [unreadable, format]}
+        judged:
+          type: boolean
+          description: The result carries a verdict by level. Only Avro has one, from the rules of its specification; for the others the registry decides (the test of compatibility).
+        format: {type: string}
+        fields_old: {type: integer}
+        fields_new: {type: integer}
+        changes:
+          type: array
+          items:
+            type: object
+            required: [path, kind]
+            properties:
+              path: {type: string, description: The field with its parents.}
+              kind: {type: string, description: "field_added, field_removed, type_changed, default_added, default_removed, symbols_added, symbols_removed, required_added, required_removed, name_changed, number_reused."}
+              old: {type: string}
+              new: {type: string}
+        summary:
+          type: object
+        verdict:
+          type: object
+          description: BACKWARD (the newer schema reads the data written with the older), FORWARD (the older reads the newer) and FULL, with what breaks.
+          properties:
+            backward: {type: boolean}
+            forward: {type: boolean}
+            full: {type: boolean}
+            partial: {type: boolean}
+            breaks:
+              type: array
+              items:
+                type: object
+                properties:
+                  path: {type: string}
+                  why: {type: string}

@@ -1,0 +1,82 @@
+# Démo de la v7, sans Kafka : quatre clusters simulés qui ont un autorisateur,
+# ses ACL, ses comptes SCRAM et ses quotas, trois équipes qui se partagent leurs
+# topics, leurs groupes et leurs principaux, pour juger la lisibilité de l'écran
+# Sécurité, de l'aperçu d'une ACL et de la vue par équipe. Pas de rejeu : les
+# clusters démarrent en quelques secondes (les incidents des showcases viennent
+# après 90 minutes). Dans WSL, depuis le dépôt : make build, puis
+# recette/demo-v7.sh, qui lit la clé dans ~/.config/koncierge/openrouter.key
+# (sans elle, le serveur MCP seul), démarre Koncierge et joue par l'API une
+# recette producteur, un quota, trois entrées de catalogue et une copie de
+# topic : le journal et l'écran Sécurité ont du contenu. Puis
+# http://127.0.0.1:8090.
+server:
+  listen: 127.0.0.1:8090
+  data_dir: /tmp/koncierge-demo-v7
+auth:
+  mode: none
+# Trois équipes, sur tous les clusters. Un motif est une expression régulière
+# cherchée dans le nom ; la première équipe qui correspond, dans cet ordre, a
+# l'objet (ads-billing va à paiements, pas à commerce). Ce qu'aucune ne
+# réclame est « sans équipe » : les domaines hr et mobile, audit-log, les
+# principaux d'applications (app-N, feed-N, contractor) et quelques groupes.
+teams:
+  - name: paiements
+    topics: ['^(payments|billing|checkout|fraud)(\.|$)']
+    groups: ['^(ledger|invoice|fraud|payments|billing)', '^checkout\.', '-billing$']
+    principals: ['^User:(payments|billing|checkout|fraud)-']
+  - name: commerce
+    topics: ['^(sales|logistics|catalog|search|web|ads|orders|clickstream)(\.|$)']
+    groups: ['^(tracking|analytics|web|ads|clickstream)-', '^(sales|logistics|catalog|search)\.']
+    principals: ['^User:(sales|logistics|catalog|search|web|ads|orders|clickstream)-']
+  - name: plateforme
+    topics: ['^(iot|telemetry|media|legacy)\.', '^(hot-events|legacy-events)$']
+    groups: ['^(telemetry|archive)-', '^(iot|telemetry|media)\.']
+    principals: ['^User:(iot|telemetry|media|hot-events|legacy-events)-', '^User:(ops|batch)$']
+# L'assistant ne sert pas ici aux commentaires d'alertes : le panneau et le
+# serveur MCP lisent les droits, les quotas et les équipes, et préparent des
+# plans d'ACL que la personne confirme.
+assistant:
+  mcp: true
+  language: fr
+  alert_comments: 0
+  url: https://openrouter.ai/api/v1
+  model: google/gemma-4-31b-it
+  label: Gemma 4 31B
+  api_key_file: KEYFILE
+  models:
+    # deux modèles qui raisonnent avant de répondre, lents sur OpenRouter
+    - name: qwen/qwen3.8-27b
+      label: Qwen 3.8 27B
+      timeout: 5m
+    - name: meta/muse-glimmer-30b
+      label: Muse Glimmer 30B
+      timeout: 5m
+    - name: anthropic/claude-haiku-5.5
+      label: Claude Haiku 5.5
+clusters:
+  # Le simulateur ne se connecte à rien : sasl ne dit ici que qui est Koncierge
+  # (un super user des brokers simulés), pour que l'aperçu d'une ACL applique
+  # sa protection au lieu d'avertir qu'il ignore ce compte.
+  - id: zones
+    name: Zones cloud (2 racks)
+    sim: showcase2
+    sasl: {mechanism: SCRAM-SHA-512, username: koncierge}
+    actions: {enabled: true, security: true}
+  - id: datacenters
+    name: Trois datacenters (3 racks)
+    sim: showcase3
+    sasl: {mechanism: SCRAM-SHA-512, username: koncierge}
+    actions: {enabled: true, security: true}
+  # Ouvert aux actions mais pas à la sécurité : l'écran Sécurité y reste en
+  # lecture seule, sans bouton de changement.
+  - id: salle
+    name: Salle de 5 racks
+    sim: showcase5
+    sasl: {mechanism: SCRAM-SHA-512, username: koncierge}
+    actions: {enabled: true}
+  # Le petit cluster du banc, 12 brokers : peu d'ACL, faciles à lire une à une.
+  - id: atelier
+    name: Atelier (12 brokers)
+    sim: small
+    sasl: {mechanism: SCRAM-SHA-512, username: koncierge}
+    actions: {enabled: true, security: true}

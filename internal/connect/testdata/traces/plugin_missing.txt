@@ -1,0 +1,2 @@
+org.apache.kafka.connect.errors.ConnectException: Failed to find any class that implements Connector and which name matches com.acme.MissingConnector
+Caused by: java.lang.ClassNotFoundException: com.acme.MissingConnector

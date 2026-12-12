@@ -1,0 +1,80 @@
+paths:
+  /api/v1/search:
+    get:
+      summary: Find a broker, a machine, a topic or a group
+      description: |
+        A part of the name, ignoring case, in the latest reading of every cluster or of the one asked; the names starting with the text come first.
+        A number, `id 1042` or `#1042` also finds, in the collection of each Schema Registry (nothing is asked of it), the subjects whose
+        last version carries that identifier (kind `schema`: `value` is the subject, with `version` and `schema_id`).
+      tags: [flow]
+      security:
+        - session: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string}
+        - name: cluster
+          in: query
+          schema: {type: string}
+      responses:
+        "200":
+          description: The results.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cluster: {type: string}
+                        kind:
+                          type: string
+                          enum: [broker, machine, topic, group, schema]
+                        value: {type: string}
+                        label: {type: string}
+                        version: {type: integer, description: "Kind schema: the last version of the subject."}
+                        schema_id: {type: integer, description: "Kind schema: the identifier asked for."}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Human-readable message.
+        code:
+          type: string
+          description: Stable code, see the introduction.
+    Dated:
+      type: object
+      required: [at, live]
+      properties:
+        at:
+          type: integer
+          format: int64
+          description: Date of the state, epoch milliseconds.
+        live:
+          type: boolean
+          description: True when the state is the latest reading rather than a stored one.
+    Page:
+      type: object
+      required: [total, offset, items]
+      properties:
+        total:
+          type: integer
+        offset:
+          type: integer
+        items:
+          type: array
+          items:
+            type: object

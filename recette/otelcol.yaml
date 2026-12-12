@@ -1,0 +1,75 @@
+# Collector of recette/pass-export.sh: the contrib distribution, an OTLP/HTTP
+# receiver for Koncierge, and three ways out for what it receives: a file (the
+# names and the values as they arrived, which the script reads), the debug
+# exporter (the log of the collector) and Elasticsearch, into the data streams
+# metrics-koncierge.otel-recette and logs-koncierge.otel-recette, which the
+# built-in OTel templates of Elasticsearch shape (OTel mapping mode).
+# ES_URL, ES_USER, ES_PASSWORD and OTLP_TOKEN come from the environment of the
+# container. The lines tagged [tls] are those of the secure variant (HTTPS with
+# a CA of the run, and a bearer token that the receiver demands); the script
+# drops them in the other. Not meant to be run by hand.
+extensions:                                  # [tls]
+  bearertokenauth/server:                    # [tls]
+    scheme: Bearer                           # [tls]
+    token: ${env:OTLP_TOKEN}                 # [tls]
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        tls:                                 # [tls]
+          cert_file: /certs/otlp.crt         # [tls]
+          key_file: /certs/otlp.key          # [tls]
+        auth:                                # [tls]
+          authenticator: bearertokenauth/server  # [tls]
+
+processors:
+  batch:
+    timeout: 1s
+  # Routes to the data streams of this recette instead of generic.otel-default.
+  resource/route:
+    attributes:
+      - {key: data_stream.dataset, value: koncierge, action: upsert}
+      - {key: data_stream.namespace, value: recette, action: upsert}
+
+exporters:
+  file/metrics:
+    path: /out/metrics.jsonl
+  file/logs:
+    path: /out/logs.jsonl
+  debug:
+    verbosity: basic
+  elasticsearch:
+    endpoints: ["${env:ES_URL}"]
+    user: ${env:ES_USER}
+    password: ${env:ES_PASSWORD}
+    # The collector is not what is under test: it does not check the certificate
+    # of the node, which only has its own CA. Koncierge does check it.
+    tls:
+      insecure_skip_verify: true
+    mapping:
+      allowed_modes: [otel]
+    # A queue, so that a node that is away never makes the collector refuse what
+    # Koncierge sends: the two targets of Koncierge stay independent.
+    sending_queue:
+      enabled: true
+      queue_size: 1000
+    retry:
+      enabled: true
+      max_retries: 5
+
+service:
+  extensions: [bearertokenauth/server]       # [tls]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [resource/route, batch]
+      exporters: [file/metrics, debug, elasticsearch]
+    logs:
+      receivers: [otlp]
+      processors: [resource/route, batch]
+      exporters: [file/logs, debug, elasticsearch]

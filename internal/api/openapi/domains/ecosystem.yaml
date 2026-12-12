@@ -1,0 +1,2046 @@
+paths:
+  /api/v1/clusters/{id}/schemas:
+    get:
+      summary: The subjects of the Schema Registry of a cluster
+      description: |
+        A page of the subjects of the registry that the cluster declares (`schema_registry`
+        in its configuration; the default context only), sorted by name, each with the type
+        of its last version, its number and identifier, and the compatibility level that
+        applies to it. `q` keeps the subjects whose name holds the text, whatever the case.
+        A page holds at most 500 subjects: the registry is asked about each one of them.
+        `global_level` is the level of the registry and `mode` its mode, when it says it.
+        What is shown is what the collection read: the registry is read once a minute, a
+        hundred subjects in detail at a time, and again at once for a subject that a gesture
+        of Koncierge changed; no request reaches the registry when the page is asked for.
+        A subject listed whose detail is not read yet is `unread`; `listed` and `detail_known`
+        say how far the reading is. A registry never read answers `reading: true` and no item.
+
+        A registry that stopped answering leaves what was read: `stale_since` is when the
+        reading began to fail and `stale_reason` why (`unreachable`, `refused`, `error`).
+        A cluster that declares no registry answers 404 `no_schema_registry`. A registry
+        that was never read and that nobody answers for is a 502 `schema_registry_unreachable`,
+        with the reason of each address; one that answers with an error is a 502
+        `schema_registry_error`.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: q
+          in: query
+          description: Text found in the name of the subject.
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 200}
+        - name: offset
+          in: query
+          schema: {type: integer}
+        - name: type
+          in: query
+          description: Keeps the subjects whose last version is of one of these types (repeatable). A subject whose detail is not read yet passes no type filter.
+          schema: {type: string, enum: [AVRO, PROTOBUF, JSON]}
+        - name: level
+          in: query
+          description: Keeps the subjects whose level is of one of these families (repeatable; the _TRANSITIVE variant counts with its family). A subject whose detail is not read yet passes no level filter.
+          schema: {type: string, enum: [BACKWARD, FORWARD, FULL, NONE]}
+        - name: only
+          in: query
+          description: "Keeps the subjects that have every one of these (repeatable): own (a level set on the subject itself), no_topic (no topic of the cluster ties it to), deleted, changed (last changed in the period of changed_since)."
+          schema: {type: string, enum: [own, no_topic, deleted, changed]}
+        - name: sort
+          in: query
+          description: "name (the default), versions (most versions first), changed (latest change first, a date not known last); a tie goes by name."
+          schema: {type: string, enum: [name, versions, changed], default: name}
+        - name: changed_since
+          in: query
+          description: Start of the period of the changes (ms); the last day when it is not given.
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - $ref: "#/components/schemas/SchemaCollected"
+                  - type: object
+                    properties:
+                      listed:
+                        type: integer
+                        description: How many subjects the registry has.
+                      detail_known:
+                        type: integer
+                        description: How many of them the collection has read the detail of.
+                      summary:
+                        type: object
+                        description: The whole registry, whatever the filters; changed, unsigned, registered and new are of the period (changed_since).
+                        properties:
+                          versions: {type: integer, description: The sum of the versions the registry holds.}
+                          inherited: {type: integer, description: The subjects that follow the global level.}
+                          no_control: {type: integer, description: The subjects whose level is NONE.}
+                          changed: {type: integer, description: The subjects changed in the period.}
+                          unsigned: {type: integer, description: Those among the changed subjects whose change has no author.}
+                          registered: {type: integer, description: How many versions were registered in the period.}
+                          new: {type: integer, description: How many subjects the collection first saw in the period, once the following had begun.}
+                      levels:
+                        type: object
+                        additionalProperties: {type: integer}
+                        description: The listed subjects by family of level; the ones whose detail is not read are not counted.
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SchemaListItem"
+                      global_level:
+                        type: string
+                        description: The compatibility level of the registry (BACKWARD, FULL...).
+                      contexts:
+                        type: array
+                        items: {type: string}
+                        description: The contexts of the registry, the default one `.` first, read with its collection; absent for a registry that has none (Karapace). The same schema identifier is another schema in each; a reading of messages follows one with `schema_context`.
+                      mode:
+                        type: string
+                        description: READWRITE, READONLY or IMPORT; absent when the registry does not say.
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schemas/{subject}:
+    get:
+      summary: A subject of the Schema Registry
+      description: |
+        Its versions (numbers, the oldest first), its last version with the schemas it
+        refers to, and its compatibility level: the one set on the subject itself, the
+        global one, and the one that applies, as the collection read them (`read_at`; `unread`
+        for a subject whose detail is not read yet). 404 for a subject that the registry does not
+        have; the errors and the freshness are those of the list.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/SchemaSubject"
+      responses:
+        "200":
+          description: The subject.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaSubject"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schemas/{subject}/versions/{version}:
+    get:
+      summary: One version of a subject
+      description: |
+        The schema as the registry holds it (`schema`) and laid out for reading
+        (`formatted`): Avro and JSON Schema indented, in the order of the keys of the
+        schema; a Protobuf definition as it was written. `version` is a number or `latest`.
+        The text of a version is the one thing that is asked of the registry when the page is
+        asked for (5 seconds at most), and what was read is kept (2,000 texts, 32 MiB).
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/SchemaSubject"
+        - name: version
+          in: path
+          required: true
+          description: A version number (1 and more) or `latest`.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaVersion"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/schemas/{subject}/compatibility:
+    post:
+      summary: Test a schema against a subject
+      description: |
+        Asks the registry whether a schema, which the body gives and which is not registered,
+        is compatible with the last version of the subject, or with `version`, at the level
+        that applies to the subject. It reads and writes nothing: the versions of the subject
+        and the subjects of the registry are the same after as before, whatever the answer. It
+        is open to every role that reads the cluster, and does not need `actions.enabled`.
+
+        `compatible` is the answer of the registry; when it is false, `messages` holds its
+        reasons, one for each incompatibility (field, location, kind), and `level` the level
+        that applied. A subject that the registry does not have has nothing to be compatible
+        with: the answer is `compatible` true with `note` set to `new_subject`, and the schema
+        is not looked at, not even for its syntax. A schema that the registry refuses to read
+        is a 422 `invalid_schema` with its message; a `version` that the subject does not have
+        is a 404.
+
+        A Protobuf schema that imports another one needs it in `references`, as in
+        the registry's own API.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/SchemaSubject"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchemaCompatibilityRequest"
+      responses:
+        "200":
+          description: The answer of the registry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaCompatibility"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/topics/{name}/schemas:
+    get:
+      summary: The subjects of a topic
+      description: |
+        The subjects `<topic>-key` and `<topic>-value` that the registry has, the names that
+        the usual strategy of the serializers gives, each with its last version and its level.
+        A schema registered under another name is not found from here. A topic that has no
+        subject answers an empty list; the topic itself is not looked up. Read from the
+        collection of the registry, like the list.
+      tags: [schemas]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/TopicName"
+      responses:
+        "200":
+          description: The subjects, the key before the value.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SchemaCollected"
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          allOf:
+                            - type: object
+                              required: [role]
+                              properties:
+                                role:
+                                  type: string
+                                  enum: [key, value]
+                            - $ref: "#/components/schemas/SchemaListItem"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect:
+    get:
+      summary: The Kafka Connect clusters of a cluster and their connectors
+      description: |
+        The Kafka Connect clusters that the cluster declares (`connect` in its configuration),
+        each with its version and whether it answered the last time it was asked, and a page of
+        their connectors: name, Connect cluster, `type` (source or sink), class, `state` of the
+        connector itself, its tasks counted by state, the topics it works on (at most 50, with
+        their total) and, for a sink, the consumer group `connect-<name>` when the cluster has it.
+
+        Connect is read every 30 seconds in the background, for the problems, the alerts and the
+        journal, and this route serves the last reading: it never asks Connect itself. A Connect
+        cluster never read says `reading` true (on the page when none was, on the cluster otherwise):
+        the first reading is under way. A Connect cluster that stopped answering shows the connectors
+        it had, with `reachable` false, the reason in `err` and its class in `reason`.
+
+        `q` keeps the connectors whose name or class holds the text, whatever the case; `state`
+        keeps those of one or several healths: FAILED (the connector or one of its tasks is in the
+        state FAILED), PAUSED, RUNNING (the connector and all its tasks) or OTHER (the connector or
+        a task unassigned, restarting, stopped); `connect` those
+        of one Connect cluster; `topic` those that work on a topic and `group` the sink that has
+        that consumer group, which is how a topic and a group lead to their connectors. `counts`
+        gives the connectors by health under every filter but `state`, and `ALL`. The connectors
+        are listed with those that failed first. The secrets of a configuration never leave
+        Koncierge: see the detail.
+
+        A cluster that declares no Connect answers 404 `no_connect`. A Connect cluster that was
+        read without success is a 200 like the others: its `reason` says why, with no connector.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: q
+          in: query
+          description: Text found in the name or the class of the connector.
+          schema: {type: string}
+        - name: state
+          in: query
+          description: One or several of FAILED, PAUSED, RUNNING, OTHER, comma-separated.
+          schema: {type: string}
+        - name: connect
+          in: query
+          description: Only the connectors of this Connect cluster.
+          schema: {type: string}
+        - name: topic
+          in: query
+          description: Only the connectors that work on this topic.
+          schema: {type: string}
+        - name: group
+          in: query
+          description: Only the sink whose consumer group is this one.
+          schema: {type: string}
+        - name: type
+          in: query
+          description: Only the sources, or only the sinks.
+          schema: {type: string, enum: [source, sink]}
+        - name: class
+          in: query
+          description: Only the connectors of this class (`connector.class`).
+          schema: {type: string}
+        - name: sort
+          in: query
+          description: "The order: `health` (what is wrong first, the default), `failed_tasks` (most failed tasks first), `failures` (most failures in 7 days first), `lag` (the largest lag of the group of a sink first) or `name`."
+          schema: {type: string, enum: [health, failed_tasks, failures, lag, name], default: health}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 10000, default: 200}
+        - name: offset
+          in: query
+          schema: {type: integer}
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    required: [clusters, counts]
+                    properties:
+                      reading:
+                        type: boolean
+                        description: None of the Connect clusters was ever read; the first reading is under way.
+                      clusters:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ConnectCluster"
+                      counts:
+                        type: object
+                        additionalProperties: {type: integer}
+                        description: The connectors by health (FAILED, PAUSED, RUNNING, OTHER) and `ALL`, under every filter but `state`.
+                      types:
+                        type: object
+                        additionalProperties: {type: integer}
+                        description: The connectors by type (source, sink), under every filter but `type`.
+                      classes:
+                        type: array
+                        description: The 7 most common classes, under every filter but `class`.
+                        items:
+                          type: object
+                          required: [class, n]
+                          properties:
+                            class: {type: string}
+                            n: {type: integer}
+                      other_classes: {type: integer, description: How many connectors are of the classes that `classes` does not name.}
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ConnectorItem"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect/{connect}/{connector}:
+    get:
+      summary: A connector of Kafka Connect
+      description: |
+        One connector as the last reading of its Connect cluster holds it (the route asks Connect
+        for nothing, `at` says when it was read; `reading` true: it was never read): its state and the trace of its
+        failure, its tasks with their worker, state and trace, its configuration and the topics it
+        works on (the ones its settings name and the ones Connect says it has worked on), and its
+        consumer group when it is a sink and the cluster has it.
+
+        The values of the configuration whose name holds `password`, `pwd`, `passwd`, `secret`, `token`,
+        `credential` or `jaas` (whatever the case) are masked (`********`), except a reference
+        to a configuration provider (`${file:...}`), which is shown as it is; so is the password
+        of an address with credentials in it. The traces are cleaned of the same secrets. The
+        masking is done where Connect is read: nothing else in Koncierge (the API, the journal,
+        the history, the alerts, the assistant) ever holds them.
+
+        404 for a Connect cluster the cluster does not declare or a connector Connect does not
+        have; 502 `connect_unreachable` or `connect_error` when Connect never answered. With
+        `settle=1`, which an operator sends after a gesture, the connector is read from Connect now
+        and the reading is made again when it differs: 403 for a reader.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: connect
+          in: path
+          required: true
+          description: The name of the Connect cluster, as the configuration gives it.
+          schema: {type: string}
+        - name: connector
+          in: path
+          required: true
+          description: The name of the connector, URL-encoded.
+          schema: {type: string}
+        - name: settle
+          in: query
+          description: "1: read the connector from Connect now (an operator's, to follow a gesture)."
+          schema: {type: string, enum: ["1"]}
+      responses:
+        "200":
+          description: The connector.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connector"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect/{connect}/{connector}/history:
+    get:
+      summary: The history of a connector of Kafka Connect
+      description: |
+        What happened to a connector over a window (7 days by default, 15 at most): its failures, with the start of
+        the trace and, for an operator or a reader of the cluster, the whole trace (4 KiB at most; the first 48 of the day);
+        its restarts, with who did them and how they ended; the changes of its configuration (the keys, with their values
+        before and after, a masked key being told as such and never compared); the changes of its state (a pause, a stop,
+        a worker that changed, the number of tasks); its creation and its removal. Each line says who made the change:
+        `koncierge` (a person, through Koncierge: `actor`), `outside` (nothing of Koncierge explains it), `none_seen` (a connector that
+        runs again with no gesture of Koncierge: nobody is named), `koncierge_unsure` (a write of Koncierge whose answer was lost, which
+        Connect may have applied: told "Koncierge (result unknown)") or `unknown` (the audit trail could not be read, or holds more entries
+        than are read in the window: `audit_readable` is then false).
+        The gestures of the audit trail on the connector that explain no change (one that Connect refused, `failed`) are lines
+        of their own. `audit_id`, the entry of the audit trail, is for an operator.
+
+        The result of a restart is `held` (nothing failed in the 30 minutes after it), `relapse` (it failed again, `after_ms` later),
+        `observing` (less than 30 minutes ago), `gesture_failed` (Connect refused the gesture) or `gesture_lost` (its answer was lost). A relapse is
+        the first failure of the task (of the connector, for a restart of the connector) in the 30 minutes after it.
+
+        Connect does not keep a history: this one is made by Koncierge from its readings, every 30 seconds, and does not hold what
+        happened before Koncierge began to read the Connect cluster. The route asks Connect for nothing.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: connect
+          in: path
+          required: true
+          description: The name of the Connect cluster, as the configuration gives it.
+          schema: {type: string}
+        - name: connector
+          in: path
+          required: true
+          description: The name of the connector, URL-encoded.
+          schema: {type: string}
+        - name: from
+          in: query
+          description: Start of the window (ms or RFC 3339); 7 days before `to` by default.
+          schema: {type: string}
+        - name: to
+          in: query
+          description: End of the window; now by default.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The history, newest line first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectHistory"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect/{connect}/{connector}/recurrence:
+    get:
+      summary: The recurrence of the failures of a connector of Kafka Connect
+      description: |
+        The failures of the journal over the last 13 weeks, by day of the week (1 Monday to 7 Sunday) and hour, in the zone of the
+        server (`zone`). Each cell carries its count, the number of different weeks, its 20 newest dates and the number of the others
+        (`more`). `strongest` is the cell with the most failures among those seen in 3 different weeks at least, null otherwise.
+        `kept_days` is how many days the journal covers (91 at most): a short one says the map is not yet a habit. `gaps` are the
+        periods with no reading: a cell that falls in one is never "no failure". `zone` is always a name of the IANA database (the cells are
+        computed in it). `dates` counts the failures by date of that zone, every one of them (not the 20 per cell), the dates with none left
+        out; `journal_from` and `journal_from_date` say where the journal begins: a day before it was not seen, a day from it with no
+        entry in `dates` had no failure. The route asks Connect for nothing.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: connect
+          in: path
+          required: true
+          schema: {type: string}
+        - name: connector
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: The recurrence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectRecurrence"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/streams:
+    get:
+      summary: The Kafka Streams applications deduced from the groups
+      description: |
+        The Kafka Streams applications of the cluster, deduced and never read in the applications:
+        a group is one when it declares the assignor `stream`, or when internal topics carry its name
+        (`<application.id>-<name>-changelog` and `-repartition`). Nothing is asked of Kafka for it:
+        the groups, the names of the topics and the positions of the groups are those the other views
+        hold, live or at a date (`at`), so that the answer at a date is deduced from what was stored.
+
+        `confidence` is `certain` when the group declares the assignor (`basis` `assignor`) or has
+        positions on a repartition topic of its own name (`commits`), `probable` when only the names
+        say it (`names`). `subtopologies` is a minimum: the repartition topics prove a chain of at
+        least that many. `sources` are the topics the group reads outside its internal topics;
+        `written` the topics written, only when a producer is attributed to the application, which
+        Koncierge never does for now (`written_seen` false). `lag` is the lag of the group on all its
+        topics, `lag_known` false when none could be told (a date without positions). `anomalies` are
+        the repartition topics of the application that another group reads.
+
+        The list is not paginated, sorted by name. A cluster without any application answers an empty
+        list.
+      tags: [streams]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+      responses:
+        "200":
+          description: The applications.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [at, live, pass_at, now_ms, computing, items, orphans]
+                properties:
+                  at: {type: integer, format: int64}
+                  live: {type: boolean}
+                  now_ms: {type: integer, format: int64, description: "The date of the server when it answered, Unix ms (its clock): the age of the pass is `now_ms - pass_at`, never the clock of the browser."}
+                  pass_at: {type: integer, format: int64, description: "When the background pass that the page holds ran, Unix ms (the lags, the checks, the abandoned topics date from it); 0 at a date of the past and before the first pass."}
+                  computing:
+                    type: boolean
+                    description: |
+                      Live and the first pass of the background calculation is not over: what it judges (abandoned
+                      topics, the count of before, the lags) is not there yet. Never true at a date.
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StreamItem"
+                  orphans:
+                    type: object
+                    nullable: true
+                    description: |
+                      What the applications left behind, from the background pass: internal topics judged abandoned,
+                      and topics with a generated name (`KSTREAM-` or `KTABLE-`) whose application has had no group
+                      for 7 days and nothing written for 7 days. `judged` false: the reading does not allow to say
+                      (coordinator silent, a reading of the period incomplete or refused, no Describe right on the
+                      cluster, less than 7 days of history); it is not "none". `last_write` is 0 when not known.
+                      Null at a date and while the first pass is not over. Nothing is deleted by this list.
+                    required: [judged, items, reason, history_days]
+                    properties:
+                      judged: {type: boolean}
+                      reason:
+                        type: string
+                        nullable: true
+                        enum: [short_history, partial, no_describe]
+                        description: |
+                          Why nothing is judged, null when `judged`: `short_history` (less than 7 days of captures),
+                          `partial` (a coordinator did not answer or a reading of the period is incomplete),
+                          `no_describe` (the account lacks Describe on the cluster, groups may be hidden).
+                      history_days:
+                        type: integer
+                        description: Whole days of captures read; meaningful for `short_history`.
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [topic, app, repartition, last_write, abandoned, partitions, bytes]
+                          properties:
+                            partitions: {type: integer, nullable: true, description: Partitions of the topic, null when the topology does not hold it.}
+                            bytes: {type: integer, format: int64, nullable: true, description: Size on one copy (the leader of each partition), null when a partition size is not known.}
+                            topic: {type: string}
+                            app: {type: string}
+                            repartition: {type: boolean}
+                            last_write: {type: integer, format: int64}
+                            abandoned: {type: boolean, description: Left by an old topology of an application that is there.}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/streams/{app}:
+    get:
+      summary: The topology of a Kafka Streams application
+      description: |
+        One application of the list with its whole topology, as deduced: the sub-topologies chained by
+        the repartition topics (the sub-topology `i` writes the repartition `i` and `i+1` reads it,
+        in the order of their names), the stores known by their changelog and the sub-topology that
+        holds each (`approx` when it is only supposed), the topics read from outside, and what is not
+        seen, as codes in `blind`: `stateless_nodes`, `stores_without_changelog`,
+        `subtopologies_minimum`, `written_unseen`, `structure_unknown` (no internal topic) and
+        `links_unproven` (a repartition without position: its reader is supposed) and
+        `chain_order` (two repartitions or more: which sub-topology writes or reads each one is the
+        order of their names, a position does not prove it).
+
+        The internal topics that the last pass judged abandoned (left by an old topology) are out of the list
+        and of the topology, in the live view only: at a date of the past nothing is judged, and while the first
+        pass is not over (`computing`) neither.
+
+        404 for a group that is not an application of the view, at a date too.
+      tags: [streams]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/At"
+        - name: app
+          in: path
+          required: true
+          description: The name of the application, which is its group, URL-encoded.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The application.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamApplication"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect-health:
+    get:
+      summary: The workers of the Kafka Connect clusters of a cluster
+      description: |
+        For each Connect cluster, its workers (the `worker_id` that its connectors and tasks name,
+        with the tasks of each by state and the connectors it holds or runs tasks of; a member of the group that runs nothing is listed too), the tasks that no worker runs,
+        and the group of the workers when the collection describes one whose members announce the
+        address of a worker: its leader, the code of an assignment given with an error and the wait
+        before the next rebalance (`delay_ms`, absent when no assignment says it). Two groups that
+        fit: `group` is null and `group_ambiguous` true. It serves the last reading of Connect and
+        never asks Connect itself. A cluster that declares no Connect answers 404 `no_connect`.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The workers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectHealth"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/connect-plugins:
+    get:
+      summary: The plugins of the Kafka Connect clusters side by side
+      description: |
+        The plugins that the Connect clusters of the clusters the caller operates can create, compared by class
+        from the background reading (no call to Connect): those whose versions differ, those that a Connect cluster
+        lacks, and how many are at one version everywhere. A version not said is never a difference. Operators only:
+        403 for whoever operates no cluster; a Connect cluster of a cluster the caller only reads is left out.
+      tags: [connect]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The comparison.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectPluginsCompare"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect-plugins/{connect}:
+    get:
+      summary: The plugins of a Kafka Connect cluster that can be created
+      description: |
+        The connector plugins of a Connect cluster (not its converters or transformations), by
+        class, each with its `type` (source or sink) and version: what the form that creates a
+        connector offers. Operators only, on a cluster open to actions. A cluster that declares no
+        Connect answers 404 `no_connect`; one whose Connect does not answer, 502 `connect_unreachable`.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: connect
+          in: path
+          required: true
+          description: The name of the Connect cluster, as the configuration gives it.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The plugins.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectPlugins"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/connect-plugins/{connect}/{class}/fields:
+    get:
+      summary: The settings of a Kafka Connect plugin
+      description: |
+        The settings that a plugin defines, in its order: name, type (`PASSWORD` for a secret),
+        whether required, default (masked for a secret), a short documentation and its group.
+        They come from the validation by the plugin of a configuration that holds the class only,
+        so no value is read or given back, and the errors of that validation are left out.
+        Operators only, on a cluster open to actions. 404 for a plugin that Connect does not have.
+      tags: [connect]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: connect
+          in: path
+          required: true
+          description: The name of the Connect cluster, as the configuration gives it.
+          schema: {type: string}
+        - name: class
+          in: path
+          required: true
+          description: The class of the plugin, URL-encoded.
+          schema: {type: string}
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectPluginFields"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ConnectCluster:
+      type: object
+      required: [name, reachable, connectors, failed, at]
+      description: A Kafka Connect cluster of the cluster.
+      properties:
+        name: {type: string}
+        version: {type: string, description: The version Connect says it is.}
+        reachable:
+          type: boolean
+          description: It answered the last time it was asked.
+        err:
+          type: string
+          description: Why it did not answer; what is shown of it is then the last state known.
+        connectors: {type: integer}
+        failed:
+          type: integer
+          description: How many of its connectors failed, themselves or by a task.
+        at:
+          type: integer
+          format: int64
+          description: When it was last read with success, Unix ms; 0 when it never was.
+        reading:
+          type: boolean
+          description: It was never read; the first reading is under way.
+        reason:
+          type: string
+          enum: [unreachable, rebalancing, error, not_started]
+          description: Why it did not answer, as a class.
+        managed:
+          type: string
+          enum: [repository, none]
+          description: What the configuration says of who drives its connectors (a repository, or nobody); absent when it does not say.
+        version_gates:
+          type: object
+          description: The gestures that this version of Connect has; all true when the version is not known.
+          properties:
+            stop: {type: boolean, description: "connector.stop, from Connect 3.5."}
+            offsets_read: {type: boolean, description: "The offsets of a source, from 3.5."}
+            offsets_write: {type: boolean, description: "Changing or resetting the offsets of a stopped connector, from 3.6."}
+    ConnectorOffsets:
+      type: object
+      required: [kind, at, items]
+      description: |
+        The offsets of a source, as the last reading of the background has them (every 5 minutes; no route reads them at Connect). A sink has none here:
+        its positions are those of its consumer group.
+      properties:
+        kind: {type: string, enum: [source]}
+        at: {type: integer, format: int64, description: "When they were read with success, Unix ms; 0: never."}
+        items:
+          type: array
+          items:
+            type: object
+            required: [partition, offset]
+            properties:
+              partition: {type: object, additionalProperties: true, description: "Shaped by the plugin (a file name, a table, a slot)."}
+              offset: {type: object, additionalProperties: true, description: "Shaped by the plugin."}
+        unsupported: {type: boolean, description: "This Connect does not have them (older than 3.5, or no such route)."}
+        error: {type: string, enum: [unreachable, rebalancing, error], description: "Why the last reading failed, as a class; the items are then those of `at`."}
+        error_status: {type: integer, description: "Its HTTP status, absent when there was none."}
+        error_at: {type: integer, format: int64, description: "When the failed reading was tried, Unix ms."}
+    ConnectorSink:
+      type: object
+      required: [group, read, at, partitions, subjects]
+      description: |
+        The consumer group of a sink as the collection last read it (nothing is asked at the display): where it stands on each partition, and
+        which task holds it.
+      properties:
+        group: {type: string, description: "connect-<connector>, or the group its settings give."}
+        read: {type: boolean, description: "The collection has read the group; without it the positions are not known, which is not a lag of 0."}
+        at: {type: integer, format: int64, description: "When the topology was read, Unix ms; 0: never."}
+        lag: {type: integer, format: int64, description: "The sum of the lag of the partitions listed."}
+        partitions:
+          type: array
+          description: Sorted by topic and partition; the 500 worst when there are more.
+          items:
+            type: object
+            required: [topic, partition, position, end, lag]
+            properties:
+              topic: {type: string}
+              partition: {type: integer}
+              position: {type: integer, format: int64, description: The commit of the group.}
+              end: {type: integer, format: int64}
+              lag: {type: integer, format: int64}
+              task: {type: integer, description: "The task whose member (client.id connector-consumer-<connector>-<task>) holds the partition in the last assignment; absent when none does, never guessed."}
+        converter: {type: string, description: "value.converter as the connector sets it; absent when it takes the one of the workers."}
+        subjects:
+          type: array
+          description: For each topic read, the subject of its values in the Schema Registry of the cluster, when it has one (read in the background).
+          items:
+            type: object
+            required: [topic, subject]
+            properties:
+              topic: {type: string}
+              subject: {type: string}
+              version: {type: integer}
+              type: {type: string}
+    ConnectRecurrence:
+      type: object
+      required: [connect, connector, weeks, from, to, cells, days, dates, kept_days, gaps, strongest, zone, truncated]
+      properties:
+        connect: {type: string}
+        connector: {type: string}
+        weeks: {type: integer}
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64}
+        cells:
+          type: array
+          items:
+            type: object
+            required: [day, hour, n, weeks, at, more]
+            properties:
+              day: {type: integer, minimum: 1, maximum: 7}
+              hour: {type: integer, minimum: 0, maximum: 23}
+              n: {type: integer}
+              weeks: {type: integer}
+              at: {type: array, items: {type: integer, format: int64}}
+              more: {type: integer}
+        days:
+          type: array
+          items:
+            type: object
+            required: [day, n]
+            properties:
+              day: {type: integer}
+              n: {type: integer}
+        kept_days: {type: integer}
+        dates:
+          type: array
+          description: The failures by date of the zone (YYYY-MM-DD), oldest first, over those that were read (from loaded_from when truncated).
+          items:
+            type: object
+            required: [date, n]
+            properties:
+              date: {type: string}
+              n: {type: integer}
+        journal_from: {type: integer, format: int64, description: "The oldest event of the journal of the Connect cluster, Unix ms; absent when it holds none."}
+        journal_from_date: {type: string, description: "Its date in the zone, YYYY-MM-DD; absent when it holds none."}
+        gaps:
+          type: array
+          items:
+            type: object
+            required: [from, to, duration_ms, reason]
+            properties:
+              from: {type: integer, format: int64}
+              to: {type: integer, format: int64}
+              duration_ms: {type: integer, format: int64}
+              reason: {type: string}
+        strongest:
+          type: [object, "null"]
+          required: [day, hour]
+          properties:
+            day: {type: integer}
+            hour: {type: integer}
+        zone: {type: string}
+        truncated: {type: boolean, description: The window holds more than 5,000 failures and the oldest are not counted.}
+        loaded_from: {type: integer, format: int64}
+    ConnectHistory:
+      type: object
+      required: [connect, connector, from, to, audit_readable, items, gaps, journal_from, complete_from, observed_since, created_seen, truncated, segments]
+      properties:
+        connect: {type: string}
+        connector: {type: string}
+        journal_from: {type: integer, format: int64, description: "The oldest event of the history of this Connect cluster, Unix ms; 0: none. Before it nothing is known of the connectors."}
+        complete_from: {type: integer, format: int64, description: "The first reading kept by Koncierge, Unix ms; 0: never read. Between journal_from and it only the failures and their end were written."}
+        observed_since: {type: integer, format: int64, description: "The first reading that saw this connector; 0: not known."}
+        created_seen: {type: boolean, description: "Its creation was seen: it was not there at the first reading."}
+        deleted:
+          type: object
+          description: Set when the connector is gone, whenever it went (the journal is searched beyond the window).
+          required: [at]
+          properties:
+            at: {type: integer, format: int64}
+            first_ms: {type: integer, format: int64}
+            type: {type: string}
+            group: {type: string}
+            by: {type: string, enum: [koncierge, koncierge_unsure, outside, unknown], description: Who removed it, as the events say.}
+            actor: {type: string}
+            audit_id: {type: integer, format: int64, description: The entry of the audit trail; operators only.}
+            readable_until: {type: integer, format: int64, description: "When the journal stops holding its history: the removal plus the retention of the events, Unix ms."}
+        truncated: {type: boolean, description: "The window holds more than 5,000 events: the oldest are not in the answer (the frise says not_loaded before loaded_from)."}
+        loaded_from: {type: integer, format: int64}
+        segments:
+          type: array
+          description: The stretches of the frise, oldest first.
+          items:
+            type: object
+            required: [from, to, kind]
+            properties:
+              from: {type: integer, format: int64}
+              to: {type: integer, format: int64}
+              kind: {type: string, enum: [state, unknown, partial, not_loaded, gap, absent]}
+              state: {type: string, description: "The state of the connector (kind state), or FAILED in a partial stretch where a failure was written."}
+              worker: {type: string}
+              tasks:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    state: {type: string}
+                    worker: {type: string}
+              reason: {type: string}
+        from: {type: integer, format: int64}
+        to: {type: integer, format: int64}
+        audit_readable:
+          type: boolean
+          description: False when the audit trail could not be read, so that the gestures are missing and a change that nothing explains may be one.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectHistoryItem"
+        gaps:
+          type: array
+          description: The stretches where the Connect cluster did not answer, or Koncierge did not read.
+          items:
+            type: object
+            required: [from, to, duration_ms, reason]
+            properties:
+              from: {type: integer, format: int64}
+              to: {type: integer, format: int64}
+              duration_ms: {type: integer, format: int64}
+              reason: {type: string, enum: [unreachable, rebalancing, error, not_started, not_read]}
+    ConnectHistoryItem:
+      type: object
+      required: [kind, type, severity, at]
+      properties:
+        kind: {type: string, enum: [event, gesture]}
+        type:
+          type: string
+          description: The type of the event (connector.failed, connector.recovered, connector.created, connector.deleted, connector.config_changed, connector.state_changed) or the action of the gesture.
+        severity: {type: string}
+        at: {type: integer, format: int64, description: "The reading that saw the change, or the audit entry, Unix ms."}
+        read_lo: {type: integer, format: int64, description: "The reading before: the change happened after it."}
+        read_hi: {type: integer, format: int64}
+        task: {type: integer, description: The task of a task restart.}
+        by: {type: string, enum: [koncierge, koncierge_unsure, outside, none_seen, unknown]}
+        actor: {type: string}
+        audit_id: {type: integer, format: int64, description: The entry of the audit trail; operators only.}
+        action: {type: string, description: The gesture of Koncierge behind the line (connector.restart, task.restart, connector.pause...).}
+        failed: {type: boolean, description: The gesture was refused by Connect.}
+        result:
+          type: object
+          required: [kind]
+          properties:
+            kind: {type: string, enum: [held, relapse, observing, gesture_failed, gesture_lost]}
+            after_ms: {type: integer, format: int64}
+        details:
+          type: object
+          additionalProperties: true
+          description: The details of the event as the journal holds them (after, before, moved, changed, trace, trace_full, trace_size (the size of a trace that was cut)...).
+    StreamConfidence:
+      type: string
+      enum: [certain, probable]
+    StreamAnomaly:
+      type: object
+      required: [topic, group, lag]
+      properties:
+        topic: {type: string, description: The repartition topic of the application.}
+        group: {type: string, description: The other group that reads it.}
+        lag: {type: integer, format: int64, description: Lag of that group on the topic, 0 when not known.}
+    StreamShare:
+      type: object
+      required: [read, rep]
+      properties:
+        read: {type: integer, description: Partitions of the topics read.}
+        rep: {type: integer, description: Partitions of repartition topics.}
+    StreamItem:
+      type: object
+      required: [name, confidence, basis, state, members, subtopologies, stores, sources, written, written_seen, lag, lag_known, anomalies, instances, kept_total, checks, store_sizes, lag_rising, lag_hour, back]
+      properties:
+        name: {type: string, description: The application.id, which is the group.}
+        confidence:
+          $ref: "#/components/schemas/StreamConfidence"
+        basis: {type: string, enum: [assignor, commits, names]}
+        state: {type: string, description: The state of the group in Kafka.}
+        members: {type: integer}
+        subtopologies: {type: integer, description: At least that many.}
+        stores: {type: integer}
+        sources:
+          type: array
+          items: {type: string}
+          description: The topics read outside the internal topics of the application.
+        written:
+          type: array
+          items: {type: string}
+        written_seen: {type: boolean}
+        lag: {type: integer, format: int64}
+        lag_known: {type: boolean}
+        anomalies:
+          type: array
+          items:
+            $ref: "#/components/schemas/StreamAnomaly"
+        instances:
+          type: object
+          nullable: true
+          description: |
+            The machines of the application for its card, from the background pass: `items` are those now (null when the
+            members were refused or unread: unknown, never 0) and `before` the count of before, as on the page of the
+            application. Null at a date and while the first pass is not over.
+          required: [known, items, before]
+          properties:
+            known: {type: boolean}
+            why: {type: string, enum: [describe_denied, coordinator_silent, describe_failed, unknown], description: "Why the instances are unknown when `known` is false: no Describe right on the cluster, the coordinator of the group did not answer, the description of the group failed or was refused (cause not told), or the collection does not know. Absent when `known`."}
+            items:
+              type: array
+              nullable: true
+              items:
+                type: object
+                required: [id, host]
+                properties:
+                  id: {type: string}
+                  host: {type: string}
+            before:
+              type: object
+              required: [state, now, count, drop_from, drop_to, hole_ms, red]
+              properties:
+                state: {type: string, enum: [unknown, stable, dropped, absent]}
+                now: {type: integer}
+                count: {type: integer}
+                drop_from: {type: integer, format: int64}
+                drop_to: {type: integer, format: int64}
+                hole_ms: {type: integer, format: int64, description: The length of the gap of readings that leaves the drop undated; 0 when none.}
+                red: {type: boolean}
+                why: {type: string, enum: [short_history, too_many, unreadable, unknown], description: "Only when `state` is `unknown`: `short_history` (under 24 h of history), `too_many` (more changes of the group than the history keeps), `unreadable` (the last reading is refused or missing), `unknown` (no reading)."}
+        lag_rising: {type: boolean, nullable: true, description: "The pass judged that the lag rises (at least 1000 and at least double the start of the period, one step at least); false when it judged every step and none rises; null when it did not judge every step (no curve, a curve not read now), at a date and before the first pass."}
+        store_sizes:
+          type: array
+          nullable: true
+          maxItems: 12
+          description: The size of each store (at most 12) as the last pass knows it, for the barrels of the card; null at a date and before the first pass. `bytes` is null when a size of its changelog is missing.
+          items:
+            type: object
+            required: [bytes]
+            properties:
+              bytes: {type: integer, format: int64, nullable: true}
+        kept_total_why: {type: string, enum: [broker_silent, describe_denied, unknown], description: "Why `kept_total` is null when a size is unknown: the sizes of a broker are those kept from before its silence, no Describe right on the cluster, or the collection does not know (always so at a date). Absent otherwise."}
+        kept_total:
+          type: integer
+          format: int64
+          nullable: true
+          description: The state the application keeps (abandoned topics out), null when a size is missing, before the first pass, or when no changelog size or no replication factor is known at the date. At a date of the past it is the sum of the sizes the collector kept, divided by the factor of each changelog.
+        lag_hour:
+          type: array
+          nullable: true
+          description: The lag of the last hour at the grain collected, oldest first (sum of its sub-topologies where all are known); null under two points, when unknown or at a date.
+          items: {type: integer, format: int64}
+        back:
+          type: object
+          nullable: true
+          description: The range of the return of an instance (ms), as the page of the application says it; null when unknown or at a date.
+          required: [lo_ms, hi_ms]
+          properties:
+            lo_ms: {type: integer, format: int64}
+            hi_ms: {type: integer, format: int64}
+        checks:
+          type: array
+          nullable: true
+          description: The findings on its internal topics, as on the page of the application; null when none is judged.
+          items:
+            type: object
+            required: [check, topic, gesture]
+            properties:
+              check: {type: string}
+              topic: {type: string}
+              since: {type: integer, format: int64}
+              value: {type: integer, format: int64}
+              gesture: {type: boolean}
+              copies: {type: integer, description: "With `gesture`, the number of copies the geste proposes: 3, or the number of brokers when there are fewer (min(3, brokers)); absent otherwise."}
+              brokers: {type: array, items: {type: integer, format: int32}, description: The brokers that hold the only copy of a topic of one copy; absent when not known.}
+    StreamPresence:
+      type: object
+      required: [from, to, since, too_short, instances, rebalances]
+      properties:
+        from: {type: integer, format: int64, description: Start of the window (Unix ms), 7 days before `to`.}
+        to: {type: integer, format: int64, description: End of the window (Unix ms).}
+        since: {type: integer, format: int64, description: "The date of the oldest interval the history keeps for the group (0 when there is none)."}
+        too_short:
+          type: boolean
+          description: "`true` when the history starts more than 12 hours after `from`: what comes before `since` is not known, nothing is said of it (not absent, not present)."
+        instances:
+          type: array
+          description: Each instance seen in the window, sorted by identifier.
+          items:
+            type: object
+            required: [id, spans]
+            properties:
+              id: {type: string, description: "The `client.id` of the instance before its thread suffix."}
+              spans:
+                type: array
+                description: When it was in the group, oldest first, cut to the window; two spans that touch are one. A time outside every span, after `since`, is an absence.
+                items:
+                  type: object
+                  required: [from, to]
+                  properties:
+                    from: {type: integer, format: int64}
+                    to: {type: integer, format: int64}
+        rebalances:
+          type: array
+          description: The dates at which the group changed its members or what they carry, in the window, oldest first.
+          items:
+            type: object
+            required: [at, kind]
+            properties:
+              at: {type: integer, format: int64}
+              kind: {type: string, enum: [arrival, departure, rebalance], description: "`arrival` or `departure` when instances only came or only left, `rebalance` otherwise."}
+    StreamApplication:
+      type: object
+      required: [at, live, pass_at, now_ms, name, confidence, basis, state, members, subtopologies, repartitions, stores, sources, written, written_seen, lag, lag_known, anomalies, blind, lags, instances, changes, restores, estimates, kept_state, lives, checks, history_start, presence, computing]
+      properties:
+        at: {type: integer, format: int64}
+        live: {type: boolean}
+        now_ms: {type: integer, format: int64, description: "The date of the server when it answered, Unix ms (its clock): the age of the pass is `now_ms - pass_at`, never the clock of the browser."}
+        pass_at: {type: integer, format: int64, description: "When the background pass that the page holds ran, Unix ms (the lags, the checks, the abandoned topics date from it); 0 at a date of the past and before the first pass."}
+        computing:
+          type: boolean
+          description: Live and the first pass of the background calculation is not over; never true at a date.
+        lags:
+          type: array
+          nullable: true
+          description: |
+            The lag of each sub-topology over the 15 days, from the background pass: one point an hour (the sum of the
+            lags of the topics it reads; a date where one is missing is left out). `known` false: no curve, never 0.
+            `rising` is a lag of at least 1000 and at least double that of the start of the period (`first`, `now`).
+            Null at a date, and while the first pass is not over.
+          items:
+            type: object
+            required: [index, known, points, first, now, now_known, rising]
+            properties:
+              index: {type: integer}
+              known: {type: boolean}
+              points:
+                type: array
+                nullable: true
+                items:
+                  type: object
+                  required: [at, lag]
+                  properties:
+                    at: {type: integer, format: int64}
+                    lag: {type: integer, format: int64}
+              first: {type: integer, format: int64}
+              now: {type: integer, format: int64}
+              now_known: {type: boolean, description: "False when the last point is older than two steps of the collection: `now` is then 0 and `rising` false."}
+              rising: {type: boolean}
+        restores:
+          type: array
+          nullable: true
+          description: |
+            The restorations seen, newest first (50 at most): one line by instance that received partitions. `from` is
+            the first capture where it holds them (the wait of its session is not in it), `to` is absent while open,
+            `bytes` those of the sure stores it received. `verdict`: `kept` (retained for the estimate), `open`, or
+            the reason it is not: `short`, `full_restart`, `topology`, `redeploy`, `no_sure_store`, `gap`, `silent` (too few messages during the return to see its end). Null: not
+            read (at a date, first pass not over, store unreadable), never none.
+          items:
+            type: object
+            required: [receiver, from, bytes, partitions, verdict]
+            properties:
+              receiver: {type: string}
+              from: {type: integer, format: int64}
+              to: {type: integer, format: int64}
+              bytes: {type: integer, format: int64}
+              partitions: {type: integer}
+              verdict: {type: string, enum: [open, kept, short, full_restart, topology, redeploy, no_sure_store, gap, silent]}
+        estimates:
+          type: array
+          nullable: true
+          description: |
+            The time each instance would need to come back at the rate of the last retained restoration: `min_ms` (its
+            floor) to `max_ms` (its ceiling), a range when stores are approximate. `known` false: `reason` says why
+            (`no_restore` none retained, "durée inconnue"; `all_approx` no sure store; `state_unknown` a size is missing;
+            `stateless` nothing to bring back: no store, or an instance that holds none; `no_instance` the application has stores but no member) and no number is given, never 0 ms. An entry without `id` stands for the
+            application when no share by instance is told. `others` are the rates of up to 5 other retained ones;
+            `excluded` counts the restorations not retained by verdict. Null at a date and before the first pass.
+          items:
+            type: object
+            required: [id, host, known, range, others, excluded]
+            properties:
+              id: {type: string}
+              host: {type: string}
+              known: {type: boolean}
+              reason: {type: string}
+              rate: {type: number}
+              min_ms: {type: integer, format: int64}
+              max_ms: {type: integer, format: int64}
+              range: {type: boolean}
+              others: {type: array, items: {type: number}}
+              excluded: {type: object, additionalProperties: {type: integer}}
+        kept_state:
+          type: object
+          nullable: true
+          description: |
+            The state the application keeps, from the background pass: the size of the leader of each partition of the
+            changelogs of its stores (the abandoned ones excluded), summed. `total` and a store's `bytes` are null when
+            a partition has no known size (never a partial sum); `by_instance` gives each instance's `floor` (its sure
+            stores on its partitions) and `ceil` (the floor plus the approximate stores of the same partition number),
+            null when a size is missing or no store is sure (`all_approx`: no share, no duration). At a date of the
+            past only the total is told (`complete` true, `stores` empty, `by_instance` null), and the whole is null
+            when a changelog has no size or no factor at that date. Null too while the first pass is not over.
+          required: [complete, all_approx, total, copies_min, copies_max, stores, by_instance]
+          properties:
+            complete: {type: boolean}
+            copies_min: {type: integer, description: "The smallest replication factor among the changelogs counted, as the pass saw the topology; 0 when none is known (always so at a date)."}
+            copies_max: {type: integer, description: "The largest replication factor among the changelogs counted; 0 when none is known."}
+            all_approx: {type: boolean}
+            total: {type: integer, format: int64, nullable: true}
+            why: {type: string, enum: [broker_silent, describe_denied, unknown], description: "Why `total` is null: the strongest cause among the stores. Absent when `total` is known."}
+            stores:
+              type: array
+              items:
+                type: object
+                required: [name, changelog, bytes, approx, subtopology]
+                properties:
+                  name: {type: string}
+                  changelog: {type: string}
+                  bytes: {type: integer, format: int64, nullable: true}
+                  why: {type: string, enum: [broker_silent, describe_denied, unknown], description: "Why `bytes` is null: a broker whose sizes are kept from before its silence, no Describe right on the cluster, or unknown. Absent when `bytes` is known."}
+                  approx: {type: boolean}
+                  subtopology: {type: integer}
+            by_instance:
+              type: array
+              nullable: true
+              items:
+                type: object
+                required: [id, host, floor, ceil]
+                properties:
+                  id: {type: string}
+                  host: {type: string}
+                  floor: {type: integer, format: int64}
+                  ceil: {type: integer, format: int64}
+        history_start:
+          type: integer
+          format: int64
+          description: |
+            When the history of the internal topics starts, Unix ms: the first capture that read the cluster, no older than
+            the 15 days shown. What the history says (`lives`, `changes`) holds from that date and not before. 0 when not
+            known (history unreadable), at a date and while the first pass is not over.
+        presence:
+          nullable: true
+          description: |
+            The presence of the instances of the application over the 7 days that end at the view (now, or the date asked),
+            from the intervals of its group in the history. An instance is the `client.id` before the thread suffix.
+            `null` when the history cannot say (see `presence_why`): never an empty series made up.
+          allOf:
+            - $ref: "#/components/schemas/StreamPresence"
+        presence_why:
+          type: string
+          description: Why `presence` is null, as a code (`no_history`, `history_unreadable`, `too_many_changes`); absent otherwise.
+        lives:
+          type: array
+          nullable: true
+          description: |
+            The life of each internal topic of the application, from the background pass, the abandoned ones included
+            (out of the topology and the state, not of this list), sorted by topic. `status`: `live`, `silent` (no write
+            for a day or more, no change of topology seen: counted, never said abandoned), `idle` (quiet since a change,
+            not yet 7 days: counted, "sans écriture depuis"), `abandoned`, `unknown` (nothing known of the last write).
+            `appeared` and `last_write` are absent when not known, never 0; `open_since` says the last write is at least
+            that old. Null at a date and while the first pass is not over.
+          items:
+            type: object
+            required: [topic, repartition, status]
+            properties:
+              topic: {type: string}
+              repartition: {type: boolean}
+              status: {type: string, enum: [live, silent, idle, abandoned, unknown]}
+              appeared: {type: integer, format: int64}
+              last_write: {type: integer, format: int64}
+              open_since: {type: integer, format: int64}
+        checks:
+          type: array
+          nullable: true
+          description: |
+            What the checks say of the internal topics, from the pass, of an application that is `certain` only:
+            `one_copy` (a changelog with one replica; `gesture` true, the geste "3 copies" is ready), `not_compacted`
+            (a changelog without `compact`; a link to the topic), `repart_stuck` (the start of a repartition still for
+            24 h, its end up by `value` bytes; `since` is the start of the period). `[]`: judged, nothing found.
+            Null: not judged (not certain, at a date, first pass not over); an unknown `cleanup.policy` says nothing.
+          items:
+            type: object
+            required: [check, topic, gesture]
+            properties:
+              check: {type: string, enum: [one_copy, not_compacted, repart_stuck]}
+              topic: {type: string}
+              since: {type: integer, format: int64}
+              value: {type: integer, format: int64}
+              gesture: {type: boolean}
+              copies: {type: integer, description: "With `gesture`, the number of copies the geste proposes: 3, or the number of brokers when there are fewer (min(3, brokers)); absent otherwise."}
+              brokers: {type: array, items: {type: integer, format: int32}, description: The brokers that hold the only copy of a topic of one copy; absent when not known.}
+        instances:
+          type: object
+          nullable: true
+          description: |
+            The instances now and the count of before, from the background pass (null while the first pass is not over,
+            or for an application it did not see). At a date of the past (`past` true) they are those the history of
+            its group says at that date: `before` is then `unknown` and nothing of the departure is told; null where
+            the history holds no described group at that date. An instance is the `client.id` before the thread suffix
+            and the address; what it carries is its assigned partitions (a fact, by topic and by thread). `known` false:
+            the members were refused or unread, `items` is null, never empty. `before.state`: `unknown` (nothing
+            can be said: refused, missing reading, or under 24 h of history), `stable`, `dropped` or `absent`; `count`
+            is the last count above 0 held 24 h in a row before the drop, 0 where there is none to say, never
+            forgotten in the 15 days; `drop_from` and `drop_to` bracket the drop between two readings, 0 when the date
+            is unknown; `hole_ms` is the length of the gap of readings that leaves the drop undated, 0 when none;
+            `red`: a drop under 7 days old, or no instance at all. `carried` is what each instance gone carried before
+            the departure and `items[].received` what each instance now received of it (partitions of the topics read
+            and of repartition): null where the history does not give the assignment of before, and always null at a
+            date.
+          required: [known, past, items, before, carried]
+          properties:
+            known: {type: boolean}
+            why: {type: string, enum: [describe_denied, coordinator_silent, describe_failed, unknown], description: "Why the instances are unknown when `known` is false: no Describe right on the cluster, the coordinator of the group did not answer, the description of the group failed or was refused (cause not told), or the collection does not know. Absent when `known`."}
+            past: {type: boolean, description: The instances of a date of the past, said by the history; no habit, no absence and no duration is judged then.}
+            carried:
+              type: array
+              nullable: true
+              items:
+                $ref: "#/components/schemas/StreamShare"
+            items:
+              type: array
+              nullable: true
+              items:
+                type: object
+                required: [id, host, no_suffix, at_least, partitions, threads, assigned, received]
+                properties:
+                  id: {type: string}
+                  host: {type: string}
+                  received:
+                    nullable: true
+                    allOf:
+                      - $ref: "#/components/schemas/StreamShare"
+                    description: The partitions held now that were not held before the departure; null where the history says nothing.
+                  no_suffix: {type: boolean, description: The client.id has no thread suffix, the member is taken for one thread.}
+                  at_least: {type: boolean, description: Same client.id and address shared, so at least one instance.}
+                  partitions: {type: integer}
+                  threads:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, member_id, partitions]
+                      properties:
+                        name: {type: string}
+                        member_id: {type: string}
+                        partitions: {type: integer}
+                  assigned:
+                    type: array
+                    items:
+                      type: object
+                      required: [topic, partitions]
+                      properties:
+                        topic: {type: string}
+                        partitions: {type: array, items: {type: integer}}
+            before:
+              type: object
+              required: [state, now, count, drop_from, drop_to, hole_ms, red]
+              properties:
+                state: {type: string, enum: [unknown, stable, dropped, absent]}
+                now: {type: integer}
+                count: {type: integer}
+                drop_from: {type: integer, format: int64}
+                drop_to: {type: integer, format: int64}
+                hole_ms: {type: integer, format: int64, description: The length of the gap of readings that leaves the drop undated; 0 when none.}
+                red: {type: boolean}
+                why: {type: string, enum: [short_history, too_many, unreadable, unknown], description: "Only when `state` is `unknown`: `short_history` (under 24 h of history), `too_many` (more changes of the group than the history keeps), `unreadable` (the last reading is refused or missing), `unknown` (no reading)."}
+        changes:
+          type: array
+          nullable: true
+          description: |
+            The changes of topology over the 15 days, oldest first, from the background pass: topics that appeared or
+            went, grouped at 30 minutes, dated between two readings (`lo`, `at`, ms). `[]`: the history was read and
+            shows none. Null: not known (history unreadable, at a date, first pass not over).
+          items:
+            type: object
+            required: [at, lo, appeared, disappeared]
+            properties:
+              at: {type: integer, format: int64}
+              lo: {type: integer, format: int64}
+              appeared: {type: array, items: {type: string}}
+              disappeared: {type: array, items: {type: string}}
+        name: {type: string}
+        confidence:
+          $ref: "#/components/schemas/StreamConfidence"
+        basis: {type: string, enum: [assignor, commits, names]}
+        state: {type: string}
+        members: {type: integer}
+        subtopologies:
+          type: array
+          items:
+            type: object
+            required: [index, partitions, stores]
+            properties:
+              index: {type: integer}
+              partitions: {type: integer, description: Partitions of what it reads, 0 when not known.}
+              reads: {type: string, description: The repartition topic it reads; none for the first.}
+              stores:
+                type: array
+                items: {type: string}
+        repartitions:
+          type: array
+          items:
+            type: object
+            required: [topic, name, partitions, from, to, certain, lag]
+            properties:
+              topic: {type: string}
+              name: {type: string, description: Without the application and the suffix.}
+              partitions: {type: integer}
+              from: {type: integer, description: The sub-topology that writes it (supposed).}
+              to: {type: integer, description: The sub-topology that reads it.}
+              certain: {type: boolean, description: The group has positions on it.}
+              lag: {type: integer, format: int64}
+        stores:
+          type: array
+          items:
+            type: object
+            required: [name, changelog, partitions, subtopology, approx]
+            properties:
+              name: {type: string}
+              changelog: {type: string}
+              partitions: {type: integer}
+              subtopology: {type: integer}
+              approx: {type: boolean, description: The sub-topology that holds it is a supposition.}
+        sources:
+          type: array
+          items:
+            type: object
+            required: [topic, partitions, lag]
+            properties:
+              topic: {type: string}
+              partitions: {type: integer}
+              lag: {type: integer, format: int64}
+        written:
+          type: array
+          items: {type: string}
+        written_seen: {type: boolean}
+        lag: {type: integer, format: int64}
+        lag_known: {type: boolean}
+        anomalies:
+          type: array
+          items:
+            $ref: "#/components/schemas/StreamAnomaly"
+        supposed:
+          type: array
+          description: The internal topics attached to the application by their prefix alone, while another group seen could own them; absent when none.
+          items: {type: string}
+        blind:
+          type: array
+          items:
+            type: string
+            enum: [stateless_nodes, stores_without_changelog, subtopologies_minimum, written_unseen, structure_unknown, links_unproven, chain_order]
+    ConnectorItem:
+      type: object
+      required: [connect, name, type, class, state, health, task_states, topics, topics_total]
+      properties:
+        connect: {type: string, description: The Connect cluster.}
+        name: {type: string}
+        type: {type: string, enum: [source, sink]}
+        class: {type: string, description: The `connector.class` of its configuration.}
+        cause: {type: string, description: "The code of its probable cause (see `causes` of the detail), when its trace shows one."}
+        state:
+          type: string
+          description: The state of the connector itself (RUNNING, PAUSED, FAILED, UNASSIGNED, RESTARTING, STOPPED).
+        health:
+          type: string
+          enum: [FAILED, PAUSED, RUNNING, OTHER]
+          description: FAILED when the connector or one of its tasks is in the state FAILED.
+        task_states:
+          type: object
+          additionalProperties: {type: integer}
+          description: Its tasks counted by state.
+        topics:
+          type: array
+          description: The topics it works on, sorted, at most 50.
+          items: {type: string}
+        topics_total: {type: integer}
+        dlq: {type: object, additionalProperties: true, description: "The dead letter queue of a sink that names one, as in the detail (hours, last_point, stale, shared_with); left out for a source and for a sink with none."}
+        group:
+          type: string
+          description: The consumer group of a sink (`connect-<name>`, or the one it sets), when the cluster has it.
+        failures_7d: {type: integer, description: How many times it failed in the 7 days before now, by the journal.}
+        lag: {type: integer, format: int64, description: The lag of the group of a sink, as the list of the groups gives it; absent for a source or a group not read.}
+    ConnectorTask:
+      type: object
+      required: [id, state]
+      properties:
+        id: {type: integer}
+        state: {type: string}
+        worker: {type: string, description: "The worker that runs it, host:port."}
+        trace: {type: string, description: "The stack of its failure, secrets masked."}
+    Connector:
+      allOf:
+        - $ref: "#/components/schemas/ConnectorItem"
+        - type: object
+          required: [tasks, config, all_topics, at]
+          properties:
+            worker: {type: string, description: The worker that runs the connector itself.}
+            trace: {type: string, description: "The stack of the failure of the connector itself, secrets masked."}
+            tasks:
+              type: array
+              items:
+                $ref: "#/components/schemas/ConnectorTask"
+            config:
+              type: object
+              additionalProperties: {type: string}
+              description: Its configuration, secrets masked (`********`).
+            all_topics:
+              type: array
+              description: Every topic it works on, sorted.
+              items: {type: string}
+            at: {type: integer, format: int64, description: When it was read, Unix ms.}
+            managed: {type: string, enum: [repository, none], description: "That of its Connect cluster; absent when not known."}
+            offsets:
+              $ref: "#/components/schemas/ConnectorOffsets"
+            sink:
+              $ref: "#/components/schemas/ConnectorSink"
+            dlq:
+              type: object
+              description: "The dead letter queue of a sink (a source has none: the field is left out). Counted in the background from the series of the total of its topic, in steps of 5 minutes: the last entry is known to the end of its step only."
+              required: [topic, read, in_1h, in_24h, hourly, shared_with, stale]
+              properties:
+                topic: {type: string, description: "The topic named by errors.deadletterqueue.topic.name; empty for a sink that sets none."}
+                read: {type: boolean, description: The entries were counted.}
+                exists: {type: boolean, description: "Left out when the topology was not read (unknown, not absent). Otherwise whether the topic is in the topology of this cluster (when it is not, Connect creates it at the first rejection, or its workers write to another Kafka cluster)."}
+                retention_ms: {type: integer, format: int64, description: Its retention, when it was read.}
+                in_1h: {type: integer, format: int64}
+                in_24h: {type: integer, format: int64}
+                hourly:
+                  type: array
+                  description: The entries of each of the last 24 hours, the oldest first.
+                  items: {type: integer, format: int64}
+                since: {type: integer, format: int64, description: "Unix ms; set when the series does not cover the 24 hours: the counts are from then."}
+                last_by: {type: integer, format: int64, description: "Unix ms, the end of the step of 5 minutes of the last entry (it came before); left out for none."}
+                last_point: {type: integer, format: int64, description: "Unix ms, the last point of the series; left out for a series with none."}
+                stale: {type: boolean, description: "The last point is older than three steps of 5 minutes, or there is none: the collection is down and the counts are not to be trusted (0 means not read, not none)."}
+                shared_with:
+                  type: array
+                  description: The other sinks (`<connect>/<connector>`) that name the same topic; their entries cannot be told apart.
+                  items: {type: string}
+                shared_total: {type: integer, description: "How many sinks share the queue; the list of connectors gives the first 20 names only, the detail all of them."}
+            causes:
+              type: array
+              description: |
+                The probable causes that the traces of its failures show, by task (-1: the connector itself), the deepest recognised first. A cause is a
+                pattern of a table written in Koncierge found in the trace: a lead to check, not a certainty. `line` is for the screen; the assistant
+                never gets it.
+              items:
+                type: object
+                required: [task, code, exception, rank, line, gestures]
+                properties:
+                  task: {type: integer}
+                  code: {type: string, enum: [unreadable_message, schema_incompatible, message_too_large, plugin_missing, topic_missing, kafka_acl, timeout, target_unreachable, target_auth, target_rejected, invalid_config, data_conversion]}
+                  exception: {type: string, description: The class of the exception of the line.}
+                  rank: {type: integer, minimum: 1}
+                  line: {type: string, description: "The line recognised, secrets masked."}
+                  gestures:
+                    type: array
+                    items: {type: string, enum: [restart_task, edit_config, read_message, open_acls, open_topic]}
+    ConnectHealth:
+      type: object
+      required: [clusters, risks, risks_judged]
+      properties:
+        risks_judged: {type: boolean, description: False when the topology is not read - the risks that need it are not judged, so an empty `risks` is then not "none".}
+        risks:
+          type: array
+          description: Configurations of the connectors that lose data or do nothing without saying so, from the last readings (never a request). What is not read is never a risk. Sorted by Connect cluster, connector and code.
+          items:
+            type: object
+            required: [connect, connector, code]
+            properties:
+              connect: {type: string}
+              connector: {type: string}
+              code: {type: string, enum: [silent_loss, tasks_over_partitions, dlq_absent, dlq_short, dlq_replication, shared_group, converter_mismatch]}
+              values: {type: object, additionalProperties: true, description: The figures and names the phrase quotes (topic, tasks_max, partitions, retention_ms, group, with, converter, subject).}
+        clusters:
+          type: array
+          items:
+            type: object
+            required: [name, reachable, state, workers, unassigned_tasks, group, addresses, delay_ms, blocked, levels, levels_read, internal_topics]
+            properties:
+              name: {type: string}
+              reachable: {type: boolean}
+              state: {type: string, enum: [reading, ok, mute, never_read], description: "How the last reading of Connect went: reading (none yet), ok, mute (the last failed, an earlier one succeeded - what is here is the last known), never_read (every reading failed)."}
+              at: {type: integer, description: When the last reading that succeeded was made (ms), absent when none did.}
+              levels_read: {type: boolean, description: False when the store could not be read, levels is then empty because it is not known, not because there is none.}
+              levels:
+                type: array
+                description: The temporary log levels of this Connect cluster that are not rendered (connector.log), and those abandoned in the last 24 h (their level may still be there), from the store, never from Connect.
+                items:
+                  type: object
+                  required: [id, logger, level, before, due_ms, state, rendered, total]
+                  properties:
+                    id: {type: integer}
+                    logger: {type: string}
+                    level: {type: string, description: The level put.}
+                    rendered: {type: integer, description: The levels already put back, the logger and its descendants (kept in the store as each one is taken by Connect).}
+                    total: {type: integer, description: The levels to put back, the logger and the descendants that had their own level.}
+                    before: {type: string, description: The level of origin, which the return puts back.}
+                    due_ms: {type: integer}
+                    author: {type: string, description: Who asked for the level, said to an operator only (absent for a reader).}
+                    state: {type: string, enum: [preparing, running, changed, failed, abandoned]}
+                    wait: {type: string, enum: [closed, moved, mute, journal, partial], description: Why a line that is due is not put back yet (journal - the entry that precedes the writing was refused; partial - a write was refused or lost, a new attempt follows).}
+                    error: {type: string, description: The English text of the cause, to show beside failure_code.}
+                    failure_code: {type: string, enum: [time_over, cluster_gone, children_unreadable, closed, moved, mute, journal, refused], description: "Why a line ended failed or abandoned, to be translated (time_over - 24 h after the due date, nothing written; cluster_gone - the Connect cluster is no longer configured or its addresses changed; children_unreadable; closed, moved, mute, journal - what held the last attempt; refused - a write refused or lost). Absent for a line that did not fail."}
+              internal_topics:
+                type: [object, "null"]
+                description: The config, offsets and status topics of this Connect cluster, named by the administrator (declared) or else recognised by their name (Connect's API does not name them), null while the topology is not read.
+                required: [found, items]
+                properties:
+                  found: {type: boolean, description: One triplet and one Connect cluster, or the three topics declared, so the topics are attached.}
+                  declared: {type: boolean, description: The administrator named the three topics (they win over the recognition by name); a declared topic that does not exist has the defect absent.}
+                  reason: {type: string, enum: [none, ambiguous], description: Why nothing was attached (no triplet, or several triplets or several Connect clusters).}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [role, topic, defects]
+                      properties:
+                        role: {type: string, enum: [config, offsets, status]}
+                        topic: {type: string}
+                        defects:
+                          type: array
+                          items:
+                            type: object
+                            required: [code]
+                            properties:
+                              code: {type: string, enum: [config_unread, not_compacted, config_partitions, replication, min_isr, under_replicated, no_leader, absent]}
+                              value: {type: integer, description: The figure the defect is about (partitions, replication, min.insync.replicas, a count of partitions).}
+              unassigned_tasks: {type: integer}
+              group_ambiguous: {type: boolean}
+              unassigned_since: {type: integer, description: When tasks were first seen unassigned (ms), absent for none.}
+              at_least: {type: boolean, description: The tasks were seen unassigned at the first reading of Koncierge, so the wait is "at least".}
+              delay_ms: {type: integer, description: How long the wait of tasks unassigned is normal, the delay of the group or 5 minutes.}
+              blocked: {type: boolean, description: The tasks have waited past the delay and a minute (the problem connect_tasks_unassigned).}
+              addresses:
+                type: array
+                items:
+                  type: object
+                  required: [url, state, at]
+                  properties:
+                    url: {type: string}
+                    state: {type: string, enum: [healthy, starting, unhealthy, before_3_9, silent, other], description: "What /health said: healthy, starting, unhealthy, before_3_9 (a Connect before 3.9 has no such route), silent (no answer) or other."}
+                    at: {type: integer}
+              rebalances:
+                type: object
+                description: Absent when no group is tied to the Connect cluster.
+                required: [read, n_24h]
+                properties:
+                  read: {type: boolean, description: False without the stream of __consumer_offsets, which is "not read", never "none".}
+                  last: {type: integer}
+                  n_24h: {type: integer}
+                  at_least: {type: boolean}
+              workers:
+                type: array
+                items:
+                  type: object
+                  required: [id, tasks, connectors]
+                  properties:
+                    id: {type: string, description: host:port of the worker.}
+                    tasks: {type: object, additionalProperties: {type: integer}}
+                    connectors: {type: integer}
+                    held:
+                      type: array
+                      description: The connectors that have their instance or a task on this worker, by name, the first 20, each with its tasks on this worker by state (absent when none is known).
+                      items:
+                        type: object
+                        required: [name]
+                        properties:
+                          name: {type: string}
+                          tasks: {type: object, additionalProperties: {type: integer}}
+                          instance: {type: boolean, description: The worker holds the instance of the connector itself; absent when it only runs some of its tasks.}
+                    held_more: {type: integer, description: How many connectors it has beyond the 20 named; absent for none.}
+                    leader: {type: boolean}
+                    health: {type: string, description: What /health said of its address, absent when unasked.}
+                    suspect:
+                      type: object
+                      description: Why it seems unusable, as observed (all_failed, unhealthy, config_behind), never a cause.
+                      required: [reason, since]
+                      properties:
+                        reason: {type: string}
+                        cause: {type: string}
+                        tasks: {type: integer}
+                        since: {type: integer}
+              group:
+                type: [object, "null"]
+                required: [name]
+                properties:
+                  name: {type: string}
+                  leader: {type: string}
+                  assign_error: {type: integer}
+                  delay_ms: {type: integer}
+    ConnectPlugins:
+      type: object
+      required: [connect, items]
+      properties:
+        connect: {type: string}
+        items:
+          type: array
+          items:
+            type: object
+            required: [class, type]
+            properties:
+              class: {type: string, description: The Java class, which is connector.class.}
+              type: {type: string, enum: [source, sink]}
+              version: {type: string}
+    ConnectPluginAt:
+      type: object
+      required: [cluster, connect]
+      properties:
+        cluster: {type: string}
+        connect: {type: string}
+        version: {type: string, description: Left out when not said.}
+    ConnectPluginsCompare:
+      type: object
+      required: [connects, differing, same, unversioned]
+      properties:
+        connects:
+          type: array
+          items:
+            type: object
+            required: [cluster, connect, at, reachable, plugins]
+            properties:
+              cluster: {type: string}
+              connect: {type: string}
+              at: {type: integer, format: int64, description: Unix ms of the reading of its plugins, 0 when none (left out of the comparison).}
+              reachable: {type: boolean}
+              plugins: {type: integer}
+        differing:
+          type: array
+          items:
+            type: object
+            required: [class, type, versions, missing]
+            properties:
+              class: {type: string}
+              type: {type: string, enum: [source, sink]}
+              versions: {type: array, items: {$ref: "#/components/schemas/ConnectPluginAt"}}
+              missing: {type: array, items: {$ref: "#/components/schemas/ConnectPluginAt"}}
+        same: {type: integer, description: Plugins at one version everywhere.}
+        unversioned:
+          type: array
+          items: {type: string}
+    ConnectPluginFields:
+      type: object
+      required: [connect, plugin, items]
+      properties:
+        connect: {type: string}
+        plugin: {type: string}
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, type, required]
+            properties:
+              name: {type: string}
+              type: {type: string, description: "The type of Connect, STRING, INT, BOOLEAN, LIST, CLASS, PASSWORD and the like."}
+              required: {type: boolean, description: Required and with no default.}
+              default: {type: string, description: Its default, masked for a secret.}
+              doc: {type: string, description: The start of its documentation, on one line.}
+              group: {type: string}
+              secret: {type: boolean, description: "Its value is a secret: its type is PASSWORD, its name says so (password, secret, token...), or the configuration of the cluster names it (`secret_settings` in the `connect:` entry). The screen hides what is typed for it, and its value in the equivalent call."}
+    SchemaListItem:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          type: string
+        type:
+          type: string
+          enum: [AVRO, PROTOBUF, JSON]
+          description: The type of the last version.
+        version:
+          type: integer
+          description: The number of the last version.
+        id:
+          type: integer
+          description: The global identifier of the schema of the last version, the one that a message carries.
+        level:
+          type: string
+          description: The compatibility level that applies to the subject (BACKWARD, FULL...).
+        deleted:
+          type: boolean
+          description: Every version of the subject was deleted without being removed (a soft deletion); the registry still holds them, and the fields above are those of the last one. Absent otherwise.
+        err:
+          type: string
+          description: Why the details are missing; the subject left the registry since the list was made.
+        unread:
+          type: boolean
+          description: The subject is listed and the collection has not read its detail yet; the fields above are then absent.
+        read_at:
+          type: integer
+          format: int64
+          description: When its detail was read (ms).
+        topics:
+          type: integer
+          description: How many topics of the cluster the name of the subject ties it to; absent when the cluster was not read.
+        own:
+          type: string
+          description: The level set on the subject itself (BACKWARD, FULL...); absent when it follows the global level.
+        versions:
+          type: integer
+          description: How many versions the registry holds, the live ones and those deleted without being removed.
+        changed_at:
+          type: integer
+          format: int64
+          description: When its last change was made (ms); absent when it is not known.
+        unsigned:
+          type: boolean
+          description: That change has no author; it was seen, not made by a gesture of Koncierge. Absent otherwise.
+    SchemaReference:
+      type: object
+      required: [name, subject, version]
+      properties:
+        name:
+          type: string
+          description: The name by which the schema imports the other one (a Protobuf import path, an Avro type name).
+        subject:
+          type: string
+        version:
+          type: integer
+    SchemaSubject:
+      type: object
+      required: [subject, type, versions, version, id, level]
+      allOf:
+        - $ref: "#/components/schemas/SchemaCollected"
+      properties:
+        unread:
+          type: boolean
+          description: The subject is listed and the collection has not read its detail yet; the other fields are then empty.
+        subject:
+          type: string
+        type:
+          type: string
+          enum: [AVRO, PROTOBUF, JSON]
+        versions:
+          type: array
+          description: The versions that were not deleted, the oldest first; empty for a subject deleted softly.
+          items: {type: integer}
+        deleted_versions:
+          type: array
+          description: The versions that were deleted without being removed (a soft deletion), which the registry still holds; absent when there is none.
+          items: {type: integer}
+        deleted:
+          type: boolean
+          description: Every version of the subject was deleted without being removed; `version`, `id`, `type` and `references` are then those of the last deleted one. Absent otherwise.
+        version:
+          type: integer
+          description: The last version (the last deleted one for a subject deleted softly).
+        id:
+          type: integer
+        references:
+          type: array
+          description: What the last version refers to; absent when nothing.
+          items:
+            $ref: "#/components/schemas/SchemaReference"
+        level:
+          type: object
+          required: [global, effective]
+          properties:
+            subject:
+              type: string
+              description: The level set on the subject itself; absent when it follows the global one.
+            global:
+              type: string
+            effective:
+              type: string
+              description: The level that applies, the own one of the subject or else the global one.
+    SchemaVersion:
+      type: object
+      required: [subject, type, version, id, schema, formatted]
+      properties:
+        subject:
+          type: string
+        type:
+          type: string
+          enum: [AVRO, PROTOBUF, JSON]
+        version:
+          type: integer
+        id:
+          type: integer
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/SchemaReference"
+        schema:
+          type: string
+          description: The schema as the registry holds it.
+        formatted:
+          type: string
+          description: The same, laid out for reading.
+        deleted:
+          type: boolean
+          description: "The version was deleted without being removed (a soft deletion): the registry still holds it. Absent otherwise."
+        messages:
+          type: array
+          description: For a Protobuf schema, its messages by their qualified names, the first of the file first; the one a message.produce encodes with is among them.
+          items:
+            type: string
+    SchemaCompatibilityRequest:
+      type: object
+      required: [schema]
+      properties:
+        schema:
+          type: string
+          description: The schema to test, as text (the JSON of an Avro or JSON schema, the definition of a Protobuf one).
+        type:
+          type: string
+          enum: [AVRO, PROTOBUF, JSON]
+          default: AVRO
+          description: The type of the schema, as the registry names it.
+        references:
+          type: array
+          description: The schemas that the one tested imports.
+          items:
+            $ref: "#/components/schemas/SchemaReference"
+        version:
+          type: integer
+          minimum: 1
+          description: The version of the subject to test against; the last one when absent.
+    SchemaCompatibility:
+      type: object
+      required: [compatible, messages, level]
+      properties:
+        compatible:
+          type: boolean
+        messages:
+          type: array
+          description: The reasons of the registry when the schema is not compatible; empty otherwise.
+          items: {type: string}
+        level:
+          type: string
+          description: The compatibility level that applied to the subject (BACKWARD, FULL_TRANSITIVE, NONE...).
+        note:
+          type: string
+          enum: [new_subject]
+          description: Says that the registry has no such subject; the schema was not tested.

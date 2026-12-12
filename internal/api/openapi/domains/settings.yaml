@@ -1,0 +1,1161 @@
+paths:
+  /api/v1/settings/whoami:
+    get:
+      summary: Whether the session is a super administrator
+      description: >-
+        The first route of the super administrators, and the proof of their guard: it answers 200
+        to the session of a super administrator, and 404 (as a path that is not a route) to anyone
+        else, an operator or a reader included. Never reached with a personal token, in mode
+        `none`, nor by the assistant or the MCP server.
+      tags: [settings]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The caller is a super administrator.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, super]
+                properties:
+                  user: {type: string}
+                  super: {type: boolean, enum: [true]}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings:
+    get:
+      summary: The sections of the settings and the versions in force
+      description: >-
+        For the super administrators only (404 for anybody else, a token, the assistant and the MCP
+        server). Lists the sections: `server` and `auth` are in the configuration file (read only);
+        a section that the file keeps because it writes a secret inline is `where: file`, read only,
+        with the paths of its secrets (never their values); the others are in the database, with how
+        they are put in force (`restart`, `hot` when saved, `partial` for the thresholds of alerts) and
+        where the saved text stands: `applied`, `pending` (waits for a restart), `partial` or `failed`,
+        with the version of the section that is in force. `saved` is the current version, `applied` the
+        latest that is wholly in force, `started_with` the one the server started with (0: none);
+        `restart_required` says that something saved waits for a restart.
+        `from_yaml`: the server was started with `-settings-from-yaml`: over an installation that was never
+        migrated the file is the whole configuration; over a database that holds versions the start takes the
+        bootstrap of the file and the sections it keeps for a secret, and NOTHING that the database owns, whatever
+        the file still says of it. Only an import can be saved (the repair mode: see the import).
+        `masking_closed`: the masking rules are not in force because the database owns them and the start did not
+        load them (the repair mode, `-settings-from-yaml` over a database): reading, tailing, exporting and writing
+        messages, and the actions, answer 503 `masking_unavailable` for everybody until the settings are repaired
+        and the server restarted.
+        `fallback` is present when the start did not apply the current version of the settings (a file of
+        a secret that is gone, a validation that a release hardened): the versions it refused and why, the
+        version it applied instead, or `degraded` when none holds and the server runs on the configuration
+        file alone (its bootstrap and the sections it keeps for a secret, nothing that the database owns), without the sections of the database. A section of a refused version is `refused`, and
+        is not counted in `pending` or `restart_required`: a restart would refuse it again.
+      tags: [settings]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The sections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsOverview"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/bootstrap:
+    get:
+      summary: What the server read of the configuration file (bootstrap keys)
+      description: >-
+        Read only: the values that the server read when it started (the file may have changed since),
+        for the block "Amorçage" of the screen. A secret is only `{"set": true|false}`: never a value, a
+        fingerprint or a length. The paths of files (`server.tls.key_file`, `server.secrets_dir`, `path`) are
+        shown as paths: a path is not the content of the file, which is never read here. Super administrators in a session only: 404 for anyone else, never by a
+        token, the assistant or the MCP server.
+      tags: [settings]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The bootstrap keys.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, read_at, server, auth]
+                properties:
+                  path: {type: string, description: The configuration file, as an absolute path (empty when it was not read from a file).}
+                  read_at: {type: integer, format: int64, description: When the server started and read it (Unix ms).}
+                  server:
+                    type: object
+                    required: [listen, data_dir, secrets_dir, tls]
+                    properties:
+                      listen: {type: string}
+                      data_dir: {type: string}
+                      secrets_dir: {type: string, description: Empty when not declared.}
+                      tls:
+                        type: object
+                        required: [enabled, cert_file, key_file]
+                        properties:
+                          enabled: {type: boolean}
+                          cert_file: {type: string}
+                          key_file: {type: string, description: "The path of the file of the key, shown as a path (a path is not a secret); the content of the file is never read or served."}
+                  auth:
+                    type: object
+                    required: [mode, super_admins, session, allow_unauthenticated_network, bootstrap_password]
+                    properties:
+                      mode: {type: string, enum: [none, local, ldap]}
+                      super_admins: {type: array, items: {type: string}}
+                      session:
+                        type: object
+                        required: [idle_seconds, max_seconds]
+                        properties:
+                          idle_seconds: {type: integer, format: int64}
+                          max_seconds: {type: integer, format: int64}
+                      allow_unauthenticated_network: {type: boolean}
+                      bootstrap_password:
+                        type: object
+                        description: The variable `KONCIERGE_BOOTSTRAP_PASSWORD`, which opens the account `admin`.
+                        required: [set]
+                        properties:
+                          set: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/secrets:
+    get:
+      summary: The files of the folder of secrets
+      description: >-
+        The names, relative to `server.secrets_dir`, of its ordinary files (in sub-folders too), sorted,
+        500 at most (`truncated` says there are more). A link is listed only when it leads to an ordinary
+        file inside the folder; no link is followed out of it, and a link to a folder is not entered. `files` is
+        empty when the folder is not declared. Never a content. Super administrators in a session only (404
+        for anyone else).
+      tags: [settings]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The files.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files, truncated]
+                properties:
+                  files: {type: array, items: {type: string}}
+                  truncated: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/versions:
+    get:
+      summary: The versions of the settings
+      description: >-
+        Newest first: who saved it, when, from where (`ui`, `import`, `rollback`, `migration`), the
+        sections it changes from the version before it, whether a start confirmed it, whether the
+        server runs with it. Without the text (see the version). `next`, when there is more, is the
+        `before` of the next page.
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+        - {name: before, in: query, description: Only the versions older than this one., schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The versions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SettingVersion"
+                  next: {type: integer, format: int64}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/versions/{id}:
+    get:
+      summary: A version of the settings, and what it changes
+      description: >-
+        The text of the version as it was saved, and the difference from another version, per
+        section and as hunks of lines with three lines of context: from the version before it
+        (`against=previous`, the default; none for the first, everything is then added), from the
+        current one (`current`: what a rollback to it would change) or from any version by its
+        number. The difference is worked out for the request: it is stored nowhere and not in the
+        audit trail.
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+        - {name: against, in: query, schema: {type: string, default: previous}, description: "previous, current or a version number."}
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, yaml, against, diff]
+                properties:
+                  version:
+                    $ref: "#/components/schemas/SettingVersion"
+                  yaml: {type: string}
+                  against: {type: integer, format: int64, description: The version it is compared with, 0 for none.}
+                  diff:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SettingsSectionDiff"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/sections/{key}:
+    get:
+      summary: The text and the value of a section of the settings
+      description: >-
+        The text of the section in the current version, and the same section as a JSON `value` (what the
+        forms edit), with `base_version`, the version a save of
+        it works from. The value is what the key of the section holds, read from the text in force with
+        the keys of the YAML (for `auth.ldap`, what is under `auth.ldap`; `null` when the section has no
+        text or is empty): a list for `clusters` and `teams`, an object for the others; numbers are
+        numbers, `true` and `false` booleans, a duration or a date stays a string. A section that the configuration file keeps (it writes a secret inline) has no
+        text here: `section.where` is `file`. When the start refused the current version and fell back to an
+        older one, and the current version no longer reads (a field that the code does not know), the text
+        is the one of the version in force: `text_version` is that version, `replaces` the refused one that
+        a save replaces; `base_version` stays the current version, which is the lock. 404 for a key that is not one of the sections of the
+        settings (`alerts`, `assistant`, `teams`, `export`, `masking`, `clusters`, `auth.ldap`).
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - {name: key, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The section.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [section, text, value, base_version]
+                properties:
+                  section:
+                    $ref: "#/components/schemas/SettingsSection"
+                  text: {type: string}
+                  value: {description: "The section as JSON (see above); `null` when it has no text.", nullable: true}
+                  base_version: {type: integer, format: int64}
+                  text_version: {type: integer, format: int64, description: The version that the text is read from (the current one, or the one in force after a fall back).}
+                  replaces: {type: integer, format: int64, description: Present when the current version was refused by the start and does not read; a save replaces it.}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      summary: Save a section of the settings as a new version
+      description: >-
+        Replaces the text of one section (`alerts`, `assistant`, `teams`, `export`, `masking`,
+        `clusters`, `auth.ldap`; an empty `text` removes it) in the current version and saves the
+        whole document as the next version, with its line of audit in the same transaction. The audit
+        line has the number of the version, its parent, its sections and its hash: never a text. The
+        document is validated with the configuration file by the analysis of the configuration, and
+        nothing is written when it fails.
+
+        **A value in place of a text.** The body carries `value` (JSON, as `GET` serves it) or `text`, not
+        both (400). The server applies the value on the text of the section in force, working on its
+        YAML tree: a scalar that is the same is not touched, the order of the keys is kept, a key that is new
+        goes to the end of its table, a key that the value does not have is removed, a list takes the length
+        of the new one (its items are matched by their `id`, else their `name`, when every item of both lists
+        holds one that no other has; else by position). Scalars are compared by value (`007` stays `007`), and a
+        string that YAML would read as another type (`yes`, `007`, `null`, `1e3`, empty) is written between quotes. The comments of what changes are lost; a value
+        that is the one that `GET` served gives the text as it is (no version is written: `status`
+        `unchanged`). `null` removes the section. The text that results goes the way a `text` goes, all of
+        it below (validation, `base_version` lock, weakenings and `confirm_weaker`, `current_password`,
+        `dry_run`, the diff, the audit, the test of the directory). A `value` that is not JSON that can be
+        taken (a key twice, nested more than 64 levels) is a 400.
+
+        **The directory (`auth.ldap`).** A write that changes it (this save, a rollback, an import) is
+        taken only when the same request carries `ldap_test` (the name and password of a real account,
+        which the server authenticates against the directory of the text that would be saved: the
+        service account binds, searches, the person binds, the groups are read) and `current_password`
+        (the password of the super administrator who saves, checked against the directory in place, or
+        the local password). The test is run after the confirmation of `confirm_weaker`, and its answer
+        (`ldap_test`) is in the answer of the save; a test that fails writes nothing. A `dry_run` of this
+        save asks for no proof, contacts nothing and writes nothing; the write itself will need the
+        proof and will run the test on the very text it saves. (The trial of a rollback and of an import still needs
+        the proof, as before.) Passwords are never kept, logged or audited; the
+        audit has `settings.ldap_test` (the result) and the usual line of the version. `ldap://` without
+        `start_tls` and `insecure_skip_verify` are weakenings (`ldap_without_tls`,
+        `ldap_certificate_unchecked`), as a new address of the directory is
+        (`address_changed_with_secret`). `auth.ldap` is put in force when the server restarts.
+
+        **Secrets in comments.** The text of a section is kept as it is written, comments included: a
+        section whose comment holds a key of a secret (`password`, `bind_password`, `api_key`, `token`,
+        `headers`, ... the fields that have a `_file` twin) followed by a value is refused (422
+        `invalid_settings`, with its `section` and `line`; at the import, `import_refused` with
+        `secret_inline` and `comment, line N`), and is kept in the configuration file at the migration.
+        The key alone, or a `..._file` key, passes. A block commented out over several lines counts too:
+        a key of a secret with no value on its line, under which commented lines that are more indented
+        hold values (`# headers:` then `#   X-Key: abc`); the line is the one of the key, and a note under
+        the key is taken for a value (a false alarm is refused, a leak is not).
+
+        **Where a secret can be sent.** In a section that names the file of a secret, an address that is
+        new (`address_new_with_secret`) or changed (`address_changed_with_secret`: `url`, `urls`,
+        `addr`, `bootstrap`, `addresses`, `metrics.brokers`, `hosts.names`), a weaker transport
+        (`transport_weakened_with_secret`: `scheme` no longer https, `tls.enabled` false,
+        `skip_hostname_verify`, `insecure_skip_verify`), and in every section a pair (key, file of a
+        secret) that is new (`secret_file_new`) or moved (`secret_file_moved`) are weakenings that ask
+        for `confirm_weaker` and for `current_password`: a stolen session must not be able to point a
+        secret at an address of its own. A cluster that carried an `actions.approval` and is dropped is
+        a weakening too (`cluster_guard_removed`), with `confirm_weaker` only; so is opening the writes on a
+        Kafka cluster, one kind each, `confirm_weaker` only (`actions_enabled_opened`,
+        `actions_produce_opened`, `actions_security_opened`: `actions.enabled`, `actions.produce` or
+        `actions.security` went from false or absent to true on a cluster that exists, or a new cluster
+        comes with one of them true; `detail` is the cluster). A detail kept longer than 15 days
+        is confirmed too (`retention_extended`: `retention.aggregates` or `retention.topology` of a cluster goes
+        above 360 hours, new or raised; `detail` is `<cluster>: retention.<key>`); a save that poses or lowers
+        either of them under 360 hours is refused (400, in the section `clusters`), a value already under
+        it that is not lowered passes. **The masking.** Any
+        change of the `masking` section asks for `confirm_weaker`, with its own kind (a rule added,
+        removed, narrowed or changed, the order of the rules, an exemption added or removed, the key
+        file of the method hash); a masking that reads the same does not.
+
+        Nothing is put in force here: `applies` says how the saved version takes effect (`restart`:
+        when the server restarts; `hot`; `none`: nothing changed, no version was written).
+
+        `dry_run` does everything but write: it answers 200 with `status: dry_run`, the difference and
+        what would weaken a guard.
+
+        After a fall back with a current version that does not read, the text comes from the version in
+        force and the answer has `replaces` (see the import).
+
+        Refusals, with their codes: 409 `version_conflict` (`base_version` is not the current
+        version: `current`, `by` and `ts` say who saved it and when; nothing is overwritten); 409
+        `confirm_weaker` (the version takes a guard away or moves the address of a secret, or the test
+        of the directory found something more: `weaker` is the WHOLE list as it stands when the write was
+        tried, each entry that the request did not confirm marked `unconfirmed: true`, and nothing was
+        written; send it again with `confirm_weaker: true` and `confirmed`, the list that was shown, and
+        with `current_password` when an entry has `needs_password`: 422 `current_password_required`
+        without it, 403 `current_password_invalid` when it is wrong; `confirm_weaker: true` without
+        `confirmed` confirms nothing, and a confirmation is only about what it names); 409 `from_yaml` (the server was started with
+        `-settings-from-yaml`) and 409 `repair_mode` (no version of the settings holds, the server runs on
+        the configuration file alone): in the repair mode only the import is taken, never the save of a
+        section nor the rollback; 422 `invalid_settings` (one error at a time, with its `section` and
+        its `line` in the text of that section, `from_file` when it is in the configuration file); 422
+        `kept_in_file` (the file keeps that section because it writes a secret inline); 422
+        `ldap_needs_test` (a change of `auth.ldap` that carries no `ldap_test` and `current_password`: see
+        the directory, below); 422 `ldap_test_failed` (the test of the new directory did not succeed:
+        `test` says where it stopped; nothing was written); when the test succeeded but
+        the account that proved the directory is not named in `auth.super_admins`, as the directory gives
+        its name (nobody may be able to repair the settings once it is in force), the answer is 409
+        `confirm_weaker` with the entry `ldap_no_super_admin` (`detail`: the account) added to the list and
+        marked `unconfirmed` unless the request named it in `confirmed`, and `test`; the answer of the test
+        alone says `super_admin` and is never refused for it; 403 `current_password_invalid` and 429
+        `throttled` (the current password, counted by the brake of the logins); 503
+        `directory_unavailable` (the directory in place cannot check the password: sign in with the
+        rescue account); 413 `too_large` (1 MiB); 400 (no `base_version` or `text`, a comment of more than 500
+        characters or with a control character).
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - {name: key, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_version]
+              description: "`text` or `value`, one of the two."
+              properties:
+                base_version: {type: integer, format: int64, description: The version the text was read from (`base_version` of the read), 0 when nothing was saved.}
+                text: {type: string, description: The text of the section, as a document with that one key.}
+                value: {description: "The section as JSON, as `GET` serves it, in place of `text`; `null` removes the section.", nullable: true}
+                comment: {type: string, maxLength: 500}
+                confirm_weaker: {type: boolean, description: "Says that the weakenings of `confirmed` are meant. On its own it confirms nothing."}
+                confirmed:
+                  type: array
+                  description: "What the caller was shown and confirms: entries of `weaker` as the server served them (the server compares `kind`, `section` and `detail`; the other members are ignored). The write is taken only when every weakening that the server finds when it writes is in the list (a list that is wider than that is taken). Used with `confirm_weaker: true`."
+                  items:
+                    $ref: "#/components/schemas/SettingsWeakening"
+                dry_run: {type: boolean}
+                current_password: {type: string, description: "The current password of the caller: required for a change of `auth.ldap` and for a version whose `weaker` has an entry with `needs_password` (a secret could be sent somewhere else); counted by the brake of the logins."}
+                ldap_test:
+                  type: object
+                  description: "A change of `auth.ldap` only: a real account, tried against the new directory."
+                  required: [name, password]
+                  properties:
+                    name: {type: string}
+                    password: {type: string}
+      responses:
+        "200":
+          description: Saved, unchanged or dry run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsWriteResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: "`throttled`: too many failures of a password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "503":
+          description: "`directory_unavailable`: the directory in place cannot check the current password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "409":
+          description: "`version_conflict`, `confirm_weaker`, `from_yaml` or `repair_mode`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          description: "`invalid_settings`, `kept_in_file`, `ldap_needs_test`, `ldap_test_failed` or `current_password_required`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+  /api/v1/settings/versions/{id}/rollback:
+    post:
+      summary: Go back to a version of the settings
+      description: >-
+        Saves a copy of the version as a new one (`source: rollback`, its `parent` is the version
+        copied): the history is never rewritten or erased. The copy is validated again by the program
+        that runs now: an old version may no longer validate (422 `invalid_settings`, with the place of
+        the error), and stays readable and exportable. The same refusals, `dry_run` and
+        `confirm_weaker` as the save of a section; `base_version` is the current version that the
+        caller saw. A copy that is the current text changes nothing (`status: unchanged`).
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_version]
+              properties:
+                base_version: {type: integer, format: int64}
+                comment: {type: string, maxLength: 500}
+                confirm_weaker: {type: boolean, description: "Says that the weakenings of `confirmed` are meant. On its own it confirms nothing."}
+                confirmed:
+                  type: array
+                  description: "What the caller was shown and confirms: entries of `weaker` as the server served them (the server compares `kind`, `section` and `detail`; the other members are ignored). The write is taken only when every weakening that the server finds when it writes is in the list (a list that is wider than that is taken). Used with `confirm_weaker: true`."
+                  items:
+                    $ref: "#/components/schemas/SettingsWeakening"
+                dry_run: {type: boolean}
+                current_password: {type: string, description: "The current password of the caller: required for a change of `auth.ldap` and for a version whose `weaker` has an entry with `needs_password` (a secret could be sent somewhere else); counted by the brake of the logins."}
+                ldap_test:
+                  type: object
+                  description: "A change of `auth.ldap` only: a real account, tried against the new directory."
+                  required: [name, password]
+                  properties:
+                    name: {type: string}
+                    password: {type: string}
+      responses:
+        "200":
+          description: Saved, unchanged or dry run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsWriteResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: "`throttled`: too many failures of a password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "503":
+          description: "`directory_unavailable`: the directory in place cannot check the current password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "409":
+          description: "`version_conflict`, `confirm_weaker`, `from_yaml` or `repair_mode`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "422":
+          description: "`invalid_settings`, `kept_in_file`, `ldap_needs_test`, `ldap_test_failed` or `current_password_required`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+  /api/v1/settings/import:
+    post:
+      summary: Import a YAML document into the settings
+      description: >-
+        Takes a YAML document, a whole configuration (an export) or only some sections, 1 MiB at
+        most (413 `too_large`), and saves the sections it has as a new version (`source: import`, its
+        line of audit has the number, the sections and the hash); the sections it does not have are
+        left as they are. The bootstrap keys it has (`server`, `auth` but its directory `ldap`) are
+        ignored with a notice (`ignored`, `notice`), so that an export of the whole configuration can
+        be read again. All or nothing: a section that writes a secret inline (`secret_inline`), one
+        that the configuration file keeps (`kept_in_file`) or a change of `auth.ldap`
+        (`ldap_needs_test`: no `ldap_test` and `current_password` with it) refuses the import whole (422 `import_refused`, with `refused`), and so does
+        a document that does not validate (422 `invalid_settings`, one error with its section and
+        line). The same 409 `version_conflict` and `confirm_weaker` (send `confirm_weaker: true` and `confirmed`, the list that was shown) as the
+        save of a section; `base_version` is the current version the preview was made against.
+
+        After a fall back (the start refused the current version and applied an older one, and the current
+        one no longer reads), the three writes (a save, a rollback, an import) are still taken: they work
+        from the version in force (the text of the section, the differences and the weakenings, the files
+        under `server.secrets_dir`), `base_version` is the current version (the lock), and the new version
+        has the version in force as its parent (a rollback, the version it copies). The answer has
+        `replaces`, the refused version, and says so in `message`; a text that changes nothing from the
+        version in force is still written then (it replaces the refused one). A current version that reads
+        stays the base, as before.
+
+        The repair mode (`-settings-from-yaml`, or a start where no version of the settings holds): the
+        import is the one write that is taken there, to repair the database without editing it by hand. It is
+        checked as always; when the current version no longer reads it is compared with as if there were
+        none (a first version), so a document that carries the address of a secret with the file of the
+        secret still wants `confirm_weaker` and `current_password` (checked against what lets one sign in
+        in that mode: the directory of the file, or the rescue account). It puts nothing in force: the
+        answer has `repair_mode: true`, `applies: restart`, `restart_required: true`, each section
+        `pending`, and a `message` that says that the version is applied at the next normal start.
+
+        With `dry_run` nothing is written and the answer is 200 whatever the document holds:
+        `can_apply` says whether the same call without `dry_run` would be taken; what would change by
+        section (`sections`, `diff`), what is ignored, what is refused (`refused`), the error of the
+        validation (`error`) and what would weaken a guard are in it.
+      tags: [settings]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_version, text]
+              properties:
+                base_version: {type: integer, format: int64}
+                text: {type: string, description: The YAML document.}
+                comment: {type: string, maxLength: 500}
+                confirm_weaker: {type: boolean, description: "Says that the weakenings of `confirmed` are meant. On its own it confirms nothing."}
+                confirmed:
+                  type: array
+                  description: "What the caller was shown and confirms: entries of `weaker` as the server served them (the server compares `kind`, `section` and `detail`; the other members are ignored). The write is taken only when every weakening that the server finds when it writes is in the list (a list that is wider than that is taken). Used with `confirm_weaker: true`."
+                  items:
+                    $ref: "#/components/schemas/SettingsWeakening"
+                dry_run: {type: boolean}
+                current_password: {type: string, description: "The current password of the caller: required for a change of `auth.ldap` and for a version whose `weaker` has an entry with `needs_password` (a secret could be sent somewhere else); counted by the brake of the logins."}
+                ldap_test:
+                  type: object
+                  description: "A change of `auth.ldap` only: a real account, tried against the new directory."
+                  required: [name, password]
+                  properties:
+                    name: {type: string}
+                    password: {type: string}
+      responses:
+        "200":
+          description: Saved, unchanged or dry run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsImportResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: "`throttled`: too many failures of a password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "503":
+          description: "`directory_unavailable`: the directory in place cannot check the current password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "409":
+          description: "`version_conflict`, `confirm_weaker`, `from_yaml` or `repair_mode`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "413":
+          $ref: "#/components/responses/Error"
+        "422":
+          description: "`import_refused` (with `refused`), `invalid_settings` or `ldap_test_failed`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+  /api/v1/settings/ldap/test:
+    post:
+      summary: Test a directory without saving it
+      description: >-
+        For the button "Test" of the directory. Takes the text of the section `auth.ldap` as it would
+        be saved (empty: no directory), or its `value` as JSON (applied on the text in force as a save
+        does; not both: 400), the name and password of a real account and the current
+        password of the caller. The server reads the candidate directory the way a save does (a file
+        outside `server.secrets_dir` is refused before any is read) and authenticates the account
+        against it as a login does: the service account binds, searches, the person binds, the groups
+        are read. The answer is 200 whatever the directory says, and says what the test saw: `ok`, or
+        the `stage` where it stopped (`not_configured`, `connect`, `service_bind`, `user_not_found`,
+        `user_password`, `directory`, `no_role`) and why. Nothing is written but the audit line
+        `settings.ldap_test` (the result, the account; never a password). The current password is
+        required because the test sends the password of the service account to the address of the
+        candidate: 403 `current_password_invalid`, 429 `throttled` (the brake of the logins counts it,
+        and the tested account too), 503 `directory_unavailable`.
+      tags: [settings]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, ldap_test]
+              description: "`text` or `value`, one of the two."
+              properties:
+                text: {type: string, description: "The text of the section `auth.ldap`, as a document with `auth:` and `ldap:` under it."}
+                value: {description: "The section `auth.ldap` as JSON (what is under `auth.ldap`), in place of `text`.", nullable: true}
+                current_password: {type: string}
+                ldap_test:
+                  type: object
+                  required: [name, password]
+                  properties:
+                    name: {type: string}
+                    password: {type: string}
+      responses:
+        "200":
+          description: What the test saw.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDirectoryTest"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          description: "`invalid_settings` (the candidate does not read) or `kept_in_file`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsProblem"
+        "429":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/settings/export:
+    get:
+      summary: Export the settings as a YAML file
+      description: >-
+        The text of a version as it was saved (never a structure written again: no secret is in
+        it): the sections of the database (`scope=settings`, the default) or the document that a
+        start can read (`scope=full`), which adds the bootstrap sections of the configuration file
+        and leaves out what the file keeps because it writes a secret inline (named in the header
+        `X-Settings-Omitted`, and in a comment). Of the current version, or of `version`. Audited
+        (`settings.export`: the number of the version, its hash, the scope, the sections).
+        An installation with nothing saved exports an empty document (version 0).
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - {name: scope, in: query, schema: {type: string, enum: [settings, full], default: settings}}
+        - {name: version, in: query, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: The file.
+          headers:
+            X-Settings-Version: {schema: {type: integer}, description: The version exported, 0 for none.}
+            X-Settings-Omitted: {schema: {type: string}, description: The sections left out of the full document, comma separated.}
+          content:
+            application/yaml:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/zones/labels:
+    get:
+      summary: Labels of the screen zones
+      description: >-
+        The labels that a super administrator gave to the zones of the screen from the demo overlay
+        (`?zones=1`), by zone id. For the super administrators only (404 for anybody else, as for a
+        route that is not there). Internal tool: no MCP tool.
+      tags: [settings]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The labels, an empty object when there is none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [labels]
+                properties:
+                  labels:
+                    type: object
+                    additionalProperties:
+                      $ref: "#/components/schemas/ZoneLabel"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/zones/labels/{id}:
+    put:
+      summary: Label a screen zone
+      description: >-
+        Replaces the label of the zone. The server sets `at` and `by`. A body with no field erases
+        the label (`label` is then null). `id` is one to three capitals, a dash, one to three digits.
+        Each text holds 2000 characters at most.
+      tags: [settings]
+      security:
+        - session: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[A-Z]{1,3}-[0-9]{1,3}$"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ZoneLabelInput"
+      responses:
+        "200":
+          description: The label as kept, or null when erased.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [label]
+                properties:
+                  label:
+                    nullable: true
+                    allOf:
+                      - $ref: "#/components/schemas/ZoneLabel"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    SettingsSection:
+      type: object
+      required: [key, where, read_only, present, apply]
+      properties:
+        key: {type: string, description: "server, auth, alerts, assistant, teams, export, masking, clusters or auth.ldap."}
+        where: {type: string, enum: [database, file]}
+        read_only: {type: boolean}
+        reason:
+          type: string
+          enum: [bootstrap, secret_inline, ldap_needs_test]
+          description: >-
+            Why it cannot be changed here: it is in the file (`bootstrap`); the file keeps it because it
+            writes a secret inline (`secret_inline`). On the directory, which is not read only, it says
+            that a change is taken only with a test of connection and the current password
+            (`ldap_needs_test`).
+        fields:
+          type: array
+          items: {type: string}
+          description: The paths of the secrets written inline (`secret_inline`), or `comment, line N` (the line in the document) for a secret left in a comment, never their values.
+        present: {type: boolean, description: The section has a text.}
+        count: {type: integer, description: The number of clusters, of teams or of masking rules.}
+        apply:
+          type: string
+          enum: [restart, hot, partial]
+          description: >-
+            How a save of it is put in force: `restart` (at the next start), `hot` (at once: teams and
+            masking) or `partial` (alerts: its thresholds `hot_keys` at once, its other keys at the next start).
+            A server that cannot put anything in force at once says `restart` for every section.
+        state:
+          type: string
+          enum: [applied, pending, partial, failed, refused]
+          description: >-
+            Where the saved text stands: `applied` (in force), `refused` (the start refused the version
+            that holds it: see `fallback`; a restart refuses it again), `pending` (waits for a restart), `partial`
+            (alerts: the thresholds are in force, the keys in `waiting` wait for a restart) or `failed` (the
+            application at once did not succeed: the section in force is the one before, see `error`; the next
+            save that goes through tries again).
+        applied_version:
+          type: integer
+          format: int64
+          description: The version whose text of the section is in force (for alerts, of its thresholds); 0 for the file alone.
+        waiting:
+          type: array
+          items: {type: string}
+          description: "alerts: the keys that were saved and wait for a restart (`exclude`, `rules`, `events`, `certificates`, `webhook`, `mail`)."
+        error: {type: string, description: "`failed`: why."}
+        hot_keys:
+          type: array
+          items: {type: string}
+          description: "alerts: the keys that are put in force at once (`min_duration`, `saturation_days`, `disk_target`, `abandoned_days`, `producer_silent`, `partitioning`, `future_timestamp`)."
+    SettingVersion:
+      type: object
+      required: [id, ts, actor, source, bytes, sha, confirmed, sections, applied, current]
+      properties:
+        id: {type: integer, format: int64}
+        ts: {type: integer, format: int64, description: Unix ms.}
+        actor: {type: string, description: "The account that saved it, `system` for the migration of the file."}
+        source: {type: string, enum: [ui, import, rollback, migration]}
+        parent: {type: integer, format: int64, description: The version it was made from (the one a rollback copies).}
+        bytes: {type: integer}
+        sha: {type: string, description: The SHA-256 of the text.}
+        comment: {type: string}
+        confirmed: {type: boolean, description: A start ran with it and accepted it.}
+        sections:
+          type: array
+          items: {type: string}
+          description: The sections it changes from the version before it.
+        applied: {type: boolean, description: The server runs with it.}
+        current: {type: boolean, description: It is the latest saved.}
+    SettingsOverview:
+      type: object
+      required: [saved, applied, from_yaml, pending, restart_required, version, sections]
+      properties:
+        saved: {type: integer, format: int64, description: The current version, 0 for none.}
+        applied:
+          type: integer
+          format: int64
+          description: >-
+            The latest version that is wholly in force (the one the server started with until a save is put in
+            force and nothing of it waits), 0 for none. What is in force section by section is in `sections`.
+        started_with: {type: integer, format: int64, description: The version the server started with, 0 for none.}
+        from_yaml: {type: boolean}
+        masking_closed:
+          type: boolean
+          description: >-
+            The masking rules are not in force (the database owns them and the start did not load them): the
+            messages and the actions answer 503 `masking_unavailable` for everybody.
+        pending:
+          type: array
+          items: {type: string}
+          description: The sections whose saved text is not in force (they wait for a restart, or their application failed).
+        restart_required: {type: boolean}
+        version:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/SettingVersion"
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsSection"
+        fallback:
+          $ref: "#/components/schemas/SettingsFallback"
+    SettingsFallback:
+      type: object
+      required: [refused, applied, degraded, rescue_only, current_refused]
+      description: >-
+        What the start did when the current version of the settings did not give a valid configuration.
+        Present only then, and until the server is restarted.
+      properties:
+        refused:
+          type: array
+          description: The versions the start refused, newest first (the current one, then each earlier confirmed one that did not hold either).
+          items:
+            type: object
+            required: [version, actor, ts, reason]
+            properties:
+              version: {type: integer, format: int64}
+              actor: {type: string, description: Who saved it.}
+              ts: {type: integer, format: int64, description: Unix ms.}
+              reason: {type: string, description: "What the analysis said, at most 400 characters: a field and a file, never a secret."}
+              section: {type: string, description: The section of the text that holds the error, when known.}
+              line: {type: integer, description: The line in that section, from 1, when known.}
+        applied:
+          type: integer
+          format: int64
+          description: The version in force instead (the latest confirmed one that holds); 0 in the repair mode.
+        degraded:
+          type: boolean
+          description: >-
+            The repair mode: no version holds, and the server runs on the configuration file alone (its
+            bootstrap and the sections it carries), without the sections of the database. A valid text is
+            imported to repair them.
+        rescue_only:
+          type: boolean
+          description: "Repair mode in directory mode with no `auth.ldap` in the file: only the rescue account signs in."
+        current_refused:
+          type: boolean
+          description: >-
+            The current version is one of the refused: nothing newer was saved. The screen says that
+            version N was refused at the start and has to be corrected, and does not ask for a restart.
+    SettingsSectionDiff:
+      type: object
+      required: [section, status, added, removed, hunks, apply]
+      properties:
+        section: {type: string}
+        status: {type: string, enum: [added, removed, changed]}
+        added: {type: integer}
+        removed: {type: integer}
+        apply: {type: string, enum: [restart, hot, partial]}
+        hunks:
+          type: array
+          items:
+            type: object
+            required: [old_start, old_lines, new_start, new_lines, lines]
+            properties:
+              old_start: {type: integer, description: First line in the text before, from 1; 0 when the section had none.}
+              old_lines: {type: integer}
+              new_start: {type: integer}
+              new_lines: {type: integer}
+              lines:
+                type: array
+                items:
+                  type: object
+                  required: [op, text]
+                  properties:
+                    op: {type: string, enum: [" ", "+", "-"]}
+                    text: {type: string}
+    SettingsWeakening:
+      type: object
+      required: [kind, section, detail]
+      description: A change that takes a guard away, or that any change of the masking is (only a masking that reads the same passes without one). It names things, never a value of the configuration.
+      properties:
+        kind:
+          type: string
+          enum: [masking_rule_added, masking_rule_removed, masking_rule_narrowed, masking_rule_changed, masking_order_changed, masking_exempt_added, masking_exempt_removed, masking_hash_key_changed, approval_family_removed, cluster_guard_removed, actions_enabled_opened, actions_produce_opened, actions_security_opened, retention_extended, address_new_with_secret, address_changed_with_secret, transport_weakened_with_secret, secret_file_new, secret_file_moved, ldap_without_tls, ldap_certificate_unchecked, ldap_no_super_admin]
+        section: {type: string}
+        needs_password: {type: boolean, description: "Set when the version can send a secret somewhere else (an address that is new or changed, a weaker transport, a file of a secret that is new or moved, in a section that names the file of a secret): `confirm_weaker` is not enough, the write carries `current_password` too."}
+        detail: {type: string, description: "The rule (`rules` for the order of the rules), `user alice` or `group g`, `cluster: family`, or the path of the address (`clusters[b].bootstrap`)."}
+        unconfirmed: {type: boolean, description: "Only in the answer 409 `confirm_weaker`: the request did not confirm this entry (it was not in its `confirmed`): the person has not seen it yet."}
+    SettingsWriteResult:
+      type: object
+      required: [status, changed, applies, restart_required, diff, weaker, message]
+      properties:
+        status: {type: string, enum: [saved, unchanged, dry_run]}
+        message: {type: string}
+        version:
+          $ref: "#/components/schemas/SettingVersion"
+        valid: {type: boolean, description: Present with `dry_run`.}
+        changed:
+          type: array
+          items: {type: string}
+          description: The sections that the version changes from the current one.
+        applies:
+          type: string
+          enum: [restart, hot, none, failed]
+          description: >-
+            How the sections that it changes are put in force: `hot` (all of it is in force at once), `restart`
+            (some of it waits for the next start: see `sections_state`; with a dry run, what would), `failed` (the
+            application at once did not succeed: the version is saved and not confirmed, the settings in force
+            are the ones of before), `none` when nothing changed.
+        restart_required: {type: boolean, description: Something that is saved waits for a restart.}
+        confirmed: {type: boolean, description: "The version is wholly in force after a save that put something in force: a start never falls back before it."}
+        replaces: {type: integer, format: int64, description: "The version that the start refused and that this write replaces (the current version did not read after a fall back): the new version descends from the version in force."}
+        repair_mode: {type: boolean, description: "Present (true) for an import in the repair mode: nothing was put in force, the version is applied at the next normal start."}
+        sections_state:
+          type: array
+          description: Where each section that the version changes stands (saved only).
+          items:
+            $ref: "#/components/schemas/SettingsSection"
+        would_apply:
+          type: array
+          description: With a dry run, how each section that the version changes would be put in force.
+          items:
+            type: object
+            required: [key, apply]
+            properties:
+              key: {type: string}
+              apply: {type: string, enum: [restart, hot, partial]}
+        apply_error: {type: string, description: "`failed`: why."}
+        notice: {type: string, description: "When masking.exempt.groups changed: when the exemption of a group stops."}
+        diff:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsSectionDiff"
+        weaker:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsWeakening"
+        ldap_test:
+          $ref: "#/components/schemas/SettingsDirectoryTest"
+    SettingsProblem:
+      type: object
+      required: [error, code]
+      properties:
+        refused:
+          type: array
+          description: "`import_refused`: the sections that cannot be taken."
+          items:
+            $ref: "#/components/schemas/SettingsImportRefusal"
+        error: {type: string}
+        code:
+          type: string
+          enum: [version_conflict, confirm_weaker, current_password_required, from_yaml, repair_mode, invalid_settings, kept_in_file, ldap_needs_test, ldap_test_failed, current_password_invalid, throttled, directory_unavailable, import_refused, too_large, bad_request, not_found]
+        section: {type: string, description: "`invalid_settings`, `kept_in_file`, `ldap_needs_test`: the section."}
+        line: {type: integer, description: "`invalid_settings`: the line in the text of the section, from 1; absent when the error has none."}
+        from_file: {type: boolean, description: "`invalid_settings`: the line is in the configuration file, which cannot be changed from the settings."}
+        field: {type: string, description: "`invalid_settings` for a rule of `alerts.rules`: the key of the rule at fault (name, metric, op, value, for, match, except, off_in, clusters...)."}
+        field_code: {type: string, description: "`invalid_settings` for a rule of `alerts.rules`: the stable code of the refusal (bad_pattern, unknown_environment, unknown_cluster, duplicate_name...)."}
+        current: {type: integer, format: int64, description: "`version_conflict`: the current version."}
+        by: {type: string, description: "`version_conflict`: who saved it."}
+        ts: {type: integer, format: int64, description: "`version_conflict`: when, Unix ms."}
+        weaker:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsWeakening"
+        fields:
+          type: array
+          items: {type: string}
+          description: "`kept_in_file`: the paths of the secrets written inline in the file, never their values."
+        test:
+          $ref: "#/components/schemas/SettingsDirectoryTest"
+    SettingsDirectoryTest:
+      type: object
+      required: [ok, found, bound, groups, role, would_login, super_admin]
+      description: What the test of a directory saw. Never a password.
+      properties:
+        ok: {type: boolean, description: "The account was found, its password is right and it would be let in."}
+        stage:
+          type: string
+          enum: [not_configured, connect, service_bind, user_not_found, user_password, directory, no_role]
+          description: "Where the test stopped, when `ok` is false."
+        error: {type: string}
+        found: {type: boolean, description: The search found one entry.}
+        bound: {type: boolean, description: The own bind of the person was accepted.}
+        account: {type: string, description: "The account as the directory names it (the user attribute), the typed name when it was not found."}
+        groups: {type: integer, description: The number of groups of the person found.}
+        role: {type: string, enum: [none, reader, operator], description: The global role that its groups give.}
+        would_login: {type: boolean, description: "The person would be let in, by the global role or by the groups of a cluster."}
+        super_admin: {type: boolean, description: "The account is named in `auth.super_admins`."}
+        ms: {type: integer, format: int64}
+    SettingsImportRefusal:
+      type: object
+      required: [section, code, reason]
+      properties:
+        section: {type: string}
+        code: {type: string, enum: [secret_inline, kept_in_file, ldap_needs_test]}
+        reason: {type: string}
+        fields:
+          type: array
+          items: {type: string}
+          description: The paths of the secrets written inline, never their values.
+    SettingsImportResult:
+      type: object
+      required: [status, changed, applies, restart_required, diff, weaker, message, sections, ignored]
+      description: A SettingsWriteResult, with what the import adds.
+      properties:
+        status: {type: string, enum: [saved, unchanged, dry_run]}
+        message: {type: string}
+        version:
+          $ref: "#/components/schemas/SettingVersion"
+        valid: {type: boolean}
+        base_version: {type: integer, format: int64, description: With `dry_run`, the version the preview was made against.}
+        can_apply: {type: boolean, description: With `dry_run`, the same call without it would be taken (a confirmation of a weakening apart).}
+        changed:
+          type: array
+          items: {type: string}
+        applies: {type: string, enum: [restart, hot, none, failed]}
+        restart_required: {type: boolean}
+        confirmed: {type: boolean}
+        sections_state:
+          type: array
+          description: Where each section that the version changes stands, once saved (see SettingsWriteResult).
+          items:
+            $ref: "#/components/schemas/SettingsSection"
+        apply_error: {type: string}
+        diff:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsSectionDiff"
+        weaker:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsWeakening"
+        sections:
+          type: array
+          description: What the import does to each section it has (those it refuses are in `refused`).
+          items:
+            type: object
+            required: [key, status, added, removed, apply]
+            properties:
+              key: {type: string}
+              status: {type: string, enum: [added, changed, unchanged]}
+              added: {type: integer}
+              removed: {type: integer}
+              apply: {type: string, enum: [restart, hot, partial]}
+        ignored:
+          type: array
+          items: {type: string}
+          description: The bootstrap keys of the document, which are set in the configuration file only.
+        notice: {type: string}
+        refused:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettingsImportRefusal"
+        error:
+          $ref: "#/components/schemas/SettingsProblem"
+    ZoneLabelInput:
+      type: object
+      additionalProperties: false
+      properties:
+        domain: {type: string, enum: [socle, hors, physique, donnees, consommation, exploitation, organisation]}
+        screen: {type: string, maxLength: 2000}
+        view: {type: string, maxLength: 2000}
+        state: {type: string, enum: [garde, deplacee, evolue, fusion, nouvelle]}
+        decision: {type: string, enum: [proposee, validee, refusee]}
+        comment: {type: string, maxLength: 2000}
+    ZoneLabel:
+      allOf:
+        - $ref: "#/components/schemas/ZoneLabelInput"
+        - type: object
+          required: [at, by]
+          properties:
+            at: {type: string, format: date-time}
+            by: {type: string}

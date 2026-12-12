@@ -1,0 +1,10 @@
+Example configurations of jmx_exporter 1.0.1 for Kafka, copied unchanged from
+https://github.com/prometheus/jmx_exporter/tree/1.0.1/example_configs (Apache License 2.0).
+
+They are the rules that most deployments start from, and Koncierge recognizes the names
+they give to the 21 metrics it reads (internal/brokermetrics): record.sh runs a broker
+with each of them (kafka-2_0_0.yml, then kafka-kraft-3_0_0.yml), and the pages recorded
+in internal/brokermetrics/testdata (*-prom-upstream-*) are what the tests read. Our own
+rules are ../jmx-exporter-kafka.yml: they export only what Koncierge reads, so the page
+is a few KiB instead of 0.5 to 0.9 MiB, and they add the CPU of the process, which these
+examples do not export.

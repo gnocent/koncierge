@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en" class="statique">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Koncierge: a Kafka cluster is alive</title>
+<meta name="description" content="Koncierge, an open source Kafka SRE assistant: the flows, the infrastructure and the time of a cluster, made visible.">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<header class="chrome">
+  <a class="mark" href="./" aria-label="Koncierge">
+    <svg viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5c9 0 13 6 22 6" fill="none" stroke="#4655d4" stroke-width="5" stroke-linecap="round"/><path d="M2 13c9 0 13 4 22 4" fill="none" stroke="#0ea5c6" stroke-width="3.5" stroke-linecap="round"/><path d="M2 20c9 0 13 2 22 2" fill="none" stroke="#2e9468" stroke-width="2.5" stroke-linecap="round"/></svg>
+    Koncierge
+  </a>
+  <div class="links">
+    <div class="lang"><a href="fr/" lang="fr">FR</a><a href="./" aria-current="true" lang="en">EN</a></div>
+    <a class="gh" data-depot href="https://github.com/gnocent/koncierge">GitHub ↗</a>
+  </div>
+</header>
+<nav class="dots" id="dots" aria-label="Scenes"></nav>
+<div class="count" id="count"></div>
+
+<main class="stage"><div class="box" id="box">
+
+  <!-- 0: opening -->
+  <section class="scene" id="s0" data-name="Opening" data-hold="0.2">
+    <p class="p kicker" style="--x:124px;--y:232px;--w:900px" data-out="0,-260,0,1">Kafka SRE assistant · open source</p>
+    <h1 class="p h0" style="--x:116px;--y:274px;--w:1400px">
+      <span class="l" data-out="-1100,-40,-7,1">A Kafka cluster</span>
+      <span class="l" data-out="1100,60,7,1" data-d=".08">is <em>alive.</em></span>
+    </h1>
+    <p class="p lead" style="--x:124px;--y:560px;--w:900px" data-out="-300,320,4,1" data-d=".12"><svg viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5c9 0 13 6 22 6" fill="none" stroke="#4655d4" stroke-width="5" stroke-linecap="round"/><path d="M2 13c9 0 13 4 22 4" fill="none" stroke="#0ea5c6" stroke-width="3.5" stroke-linecap="round"/><path d="M2 20c9 0 13 2 22 2" fill="none" stroke="#2e9468" stroke-width="2.5" stroke-linecap="round"/></svg><span class="k">Koncierge</span> shows it that way.</p>
+    <div class="p hint" style="--x:724px;--y:748px;--w:150px" data-out="0,240,0,.6">Scroll
+      <svg viewBox="0 0 30 46" aria-hidden="true"><rect x="2" y="2" width="26" height="42" rx="13" fill="none" stroke="#131a2b" stroke-width="2.5"/><path d="M15 11v10m-5-4 5 5 5-5" fill="none" stroke="#4655d4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+  </section>
+
+  <!-- 1: flows -->
+  <section class="scene" id="s1" data-name="Flows" data-hold="0.2" data-beat="5">
+    <div class="p num" style="--x:-30px;--y:520px;--w:600px" data-in="-700,0,0,1" data-out="0,500,0,1">01</div>
+    <div class="p txt" style="--x:70px;--y:128px;--w:390px">
+      <h2 data-in="-600,0,-5,1" data-out="-600,-200,-8,1">Flows,<br>at the heart</h2>
+      <p data-in="-600,0,0,1" data-d=".1" data-out="-700,0,0,1">Koncierge draws the path of the messages, from producers to topics and on to consumer groups.</p>
+      <p class="big" data-in="-600,0,0,1" data-d=".16" data-out="-700,0,0,1"><b>The width of a ribbon tells the rate, its colour tells what is wrong.</b></p>
+      <ul class="legend" data-in="0,260,0,1" data-d=".2" data-out="0,400,0,1">
+        <li><i style="background:var(--ok)"></i>readers up to date</li><li><i style="background:var(--warn)"></i>in trouble</li><li><i style="background:var(--bad)"></i>stopped or far behind</li><li><i class="dash"></i>stopped</li>
+      </ul>
+    </div>
+    <svg id="flux" class="p viz" viewBox="0 0 1160 760" style="--x:500px;--y:96px;--w:1050px" role="img" aria-label="Flow from producers to topic families and on to consumer group families"></svg>
+    <aside class="p card" id="fluxCard" style="--x:70px;--y:590px;--w:400px"></aside>
+  </section>
+
+  <!-- 2: infrastructure -->
+  <section class="scene" id="s2" data-name="Infrastructure" data-hold="0.2" data-beat="6">
+    <div class="p num" style="--x:1010px;--y:-60px;--w:700px" data-in="0,-600,0,1" data-out="700,0,0,1">02</div>
+    <div class="p txt" style="--x:70px;--y:128px;--w:390px">
+      <h2 data-in="0,-500,6,1" data-out="-700,0,-10,1">Infra&shy;structure, embodied</h2>
+      <p data-in="-600,0,0,1" data-d=".14" data-out="-700,200,0,1">Racks, machines, brokers, disks and partitions are drawn where they live. You see what each broker carries, and <b>what the loss of a rack would expose.</b></p>
+    </div>
+    <svg id="infra" class="p viz" viewBox="0 0 1060 720" style="--x:510px;--y:150px;--w:990px" role="img" aria-label="Racks and their brokers, with their replicas, leaders, disks and rates"></svg>
+    <aside class="p card two" id="infraCard" style="--x:70px;--y:580px;--w:400px"></aside>
+  </section>
+
+  <!-- 3: views that speak -->
+  <section class="scene" id="s3" data-name="Views" data-hold="0.2" data-beat="6.5">
+    <div class="p num" style="--x:-20px;--y:500px;--w:600px" data-in="0,600,0,1" data-out="-700,0,0,1">03</div>
+    <div class="p txt" style="--x:70px;--y:128px;--w:390px">
+      <h2 data-in="700,0,4,1" data-out="0,-500,-6,1">Views<br>that speak</h2>
+      <p data-in="-600,0,0,1" data-d=".12" data-out="-700,0,0,1">A treemap gives each object an area sized by its rate and a colour set by its lag. A heatmap crosses brokers and time. <b>A sparkline sits beside every number.</b></p>
+    </div>
+    <svg id="tm" class="p viz" viewBox="0 0 600 400" style="--x:500px;--y:104px;--w:600px" role="img" aria-label="Treemaps of the partitions of several consumer groups, each with its topic: area by the rate read, colour by the lag"></svg>
+    <svg id="sp" class="p viz" viewBox="0 0 400 400" style="--x:1140px;--y:104px;--w:410px" role="img" aria-label="Sparklines of the produce rate in msg/s of the busiest brokers" data-in="700,-200,14,1" data-d=".15" data-out="700,200,-20,1"></svg>
+    <svg id="hm" class="p viz" viewBox="0 0 1050 300" style="--x:500px;--y:548px;--w:1050px" role="img" aria-label="Heatmap of the produce rate of each broker over time, grouped by rack" data-in="0,520,0,1" data-d=".1" data-out="0,500,0,1"></svg>
+  </section>
+
+  <!-- 4: one binary, the assistant -->
+  <section class="scene" id="s4" data-name="Assistant" data-hold="0.2" data-beat="7" data-vie>
+    <div class="p num" style="--x:1000px;--y:520px;--w:700px" data-in="700,0,0,1" data-out="0,-600,0,1">04</div>
+    <div class="p txt" style="--x:70px;--y:128px;--w:400px">
+      <h2 data-in="-600,0,-5,1" data-out="-600,300,8,1">One binary, and a built-in assistant</h2>
+      <p data-in="0,400,0,1" data-d=".1" data-out="-700,0,0,1">The REST API, the web interface and MCP access for assistants fit in one binary, with nothing else to install.</p>
+      <p data-in="0,400,0,1" data-d=".18" data-out="-700,0,0,1"><b>The assistant reads with the person's rights: it prepares, they decide.</b></p>
+    </div>
+    <svg id="orbit" class="p viz" viewBox="0 0 700 700" style="--x:470px;--y:130px;--w:580px" data-in="0,0,-120,.2" data-out="-200,0,160,.3" role="img" aria-label="One binary: REST API, web interface, MCP access"></svg>
+    <div class="p chat" id="chat" style="--x:1070px;--y:110px;--w:470px"></div>
+  </section>
+
+  <!-- 5: try it -->
+  <section class="scene" id="s5" data-name="Try it" data-hold="0.2" data-beat="5">
+    <p class="p kicker" style="--x:124px;--y:110px;--w:700px" data-in="-500,-200,0,1">Version 0.34 · first release</p>
+    <h2 class="p h1b" style="--x:116px;--y:150px;--w:900px" data-in="-900,0,-6,1" data-d=".06">Try it.<small>Even without Kafka</small></h2>
+    <p class="p lead" style="--x:124px;--y:384px;--w:640px" data-in="-500,300,4,1" data-d=".14">A simulated cluster is included.<br>One binary to deploy.</p>
+    <p class="p posi" style="--x:124px;--y:486px;--w:680px" data-in="-500,300,4,1" data-d=".18">Koncierge collects the state of your clusters, keeps it in a local database and makes it visible: watch, understand, act, in one place for the whole team. It does not replace your observability, it feeds it (OTLP, Elasticsearch), and opens up to other tools through the REST API and MCP.</p>
+    <div class="p cta" style="--x:124px;--y:668px;--w:700px" data-in="0,400,0,1" data-d=".22">
+      <a class="btn main" data-depot href="https://github.com/gnocent/koncierge">View on GitHub ↗</a>
+      <a class="btn" data-depot="readme" href="https://github.com/gnocent/koncierge#readme">Read the README</a>
+    </div>
+    <p class="p foot" style="--x:124px;--y:770px;--w:800px" data-in="0,300,0,1" data-d=".3">AGPL v3 · Go 1.27</p>
+    <div class="p relief" style="--x:900px;--y:200px;--w:600px" data-in="900,-300,14,1" data-d=".1"><div class="code"><span class="c"># koncierge.yaml</span>
+auth:
+  mode: none
+clusters:
+  - id: demo
+    name: Demo
+    sim: demo
+    sim_replay: 15m
+    sim_speed: 30
+
+<span class="c"># then</span>
+<span class="g">$</span> make build
+<span class="g">$</span> bin/koncierge serve -config koncierge.yaml
+<span class="c"># and open http://127.0.0.1:8090</span></div></div>
+    <div class="p brand" style="--x:900px;--y:612px;--w:600px" data-in="600,200,0,1" data-d=".34"><svg viewBox="0 0 26 26" aria-hidden="true"><path d="M2 5c9 0 13 6 22 6" fill="none" stroke="#4655d4" stroke-width="5" stroke-linecap="round"/><path d="M2 13c9 0 13 4 22 4" fill="none" stroke="#0ea5c6" stroke-width="3.5" stroke-linecap="round"/><path d="M2 20c9 0 13 2 22 2" fill="none" stroke="#2e9468" stroke-width="2.5" stroke-linecap="round"/></svg>Koncierge</div>
+  </section>
+</div></main>
+<div id="track"></div>
+<script src="assets/donnees.js"></script>
+<script src="assets/textes.js"></script>
+<script src="assets/base.js"></script>
+<script src="assets/scene-flux.js"></script>
+<script src="assets/scene-infra.js"></script>
+<script src="assets/scene-vues.js"></script>
+<script src="assets/assistant.js"></script>
+<script src="assets/volume.js"></script>
+<script src="assets/scene-assistant.js"></script>
+<script src="assets/scene-essai.js"></script>
+<script src="assets/fond.js"></script>
+<script src="assets/moteur.js"></script>
+</body>
+</html>

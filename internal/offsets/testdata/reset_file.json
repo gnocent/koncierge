@@ -1,0 +1,59 @@
+[
+  {
+    "name": "a jump back of two on two partitions, the third held where it is",
+    "topics": ["orders"],
+    "partitions": {"orders": [0, 1, 2]},
+    "moves": [{"topic": "orders", "partition": 0, "new": 8}, {"topic": "orders", "partition": 1, "new": 10}],
+    "current": {"orders": {"0": 10, "1": 12, "2": 3}},
+    "want": "orders,0,8\norders,1,10\norders,2,3\n"
+  },
+  {
+    "name": "two topics, in the order given, each by partition; a move is added to the partitions that the topic is known to have",
+    "topics": ["payments", "orders"],
+    "partitions": {"orders": [0, 1], "payments": [0]},
+    "moves": [{"topic": "orders", "partition": 1, "new": 5}, {"topic": "payments", "partition": 0, "new": 0}],
+    "current": {"orders": {"0": 7, "1": 9}, "payments": {"0": 40}},
+    "want": "payments,0,0\norders,0,7\norders,1,5\n"
+  },
+  {
+    "name": "a plan on a topic that holds no position yet is the file of its moves, and a move on a partition that the list does not hold is kept",
+    "topics": ["orders"],
+    "partitions": {"orders": [0]},
+    "moves": [{"topic": "orders", "partition": 0, "new": 3}, {"topic": "orders", "partition": 1, "new": 4}],
+    "current": {},
+    "want": "orders,0,3\norders,1,4\n"
+  },
+  {
+    "name": "a partition with neither a move nor a position stops the tool: no file",
+    "topics": ["orders"],
+    "partitions": {"orders": [0, 1, 2]},
+    "moves": [{"topic": "orders", "partition": 0, "new": 3}],
+    "current": {"orders": {"0": 1}},
+    "error": "missing_positions",
+    "names": ["orders/1", "orders/2"]
+  },
+  {
+    "name": "a plan that erases a position is no file",
+    "topics": ["orders"],
+    "partitions": {"orders": [0, 1]},
+    "moves": [{"topic": "orders", "partition": 0, "new": -1}],
+    "current": {"orders": {"0": 1, "1": 2}},
+    "error": "erases"
+  },
+  {
+    "name": "no topic, no file",
+    "topics": [],
+    "partitions": {},
+    "moves": [],
+    "current": {},
+    "error": "empty"
+  },
+  {
+    "name": "a topic named twice is written once",
+    "topics": ["orders", "orders"],
+    "partitions": {"orders": [0]},
+    "moves": [],
+    "current": {"orders": {"0": 6}},
+    "want": "orders,0,6\n"
+  }
+]

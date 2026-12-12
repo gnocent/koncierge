@@ -1,0 +1,85 @@
+# Démo de la v16, sans Kafka, sans Docker : cinq clusters simulés pour juger à
+# l'œil les ajouts de cette version. Ce qui a changé : chaque groupe a un
+# verdict nommé, calculé par le serveur avec ses preuves (bloqué, arrêté,
+# partition chaude, lent, sain, inactif, indéterminé, rattrapé par la
+# rétention), en tête de la page du groupe et en colonne de la liste ; les
+# rééquilibrages répétés d'un groupe (classiques ou KIP-848) sont un problème de
+# l'accueil, avec leur chiffre et leur bandeau sur la page du groupe ; le
+# journal dit les positions reculées hors de Koncierge et les positions
+# au-delà de la fin (retard négatif) ; la liste des topics gagne « Dernière
+# écriture », « Taille moy. » et « Purgé », la table des partitions
+# « Producteurs » et « Dernière écriture » ; un topic habituellement écrit qui
+# ne reçoit plus rien est un topic muet, dont le lien ouvre les courbes du
+# topic ; la vue « Rétention » d'un groupe trace le couloir des offsets encore
+# conservés et la position du groupe, partition par partition, sur 24 h
+# rejouées (cluster « Rétention »).
+# À regarder : la liste qu'imprime recette/demo-v16.sh à la fin, avec ce que
+# chaque lien doit montrer.
+# Depuis le dépôt, après make build : recette/demo-v16.sh, qui crée le compte,
+# lance Koncierge et imprime l'adresse et le mot de passe
+# (http://localhost:8100). Le démarrage prend
+# environ 2 minutes, à cause du topic muet (7 jours à rejouer) ; le cluster
+# Rétention rejoue ses 24 h en une quarantaine de secondes.
+server:
+  listen: 0.0.0.0:8100
+  data_dir: /tmp/koncierge-demo-v16
+# Le compte local est créé par le script avant le démarrage.
+auth:
+  mode: local
+clusters:
+  # Huit groupes, un par verdict, jugés sur le flux de __consumer_offsets. Le
+  # bloqué (commandes-facturation) est jugé après 5 minutes de positions figées,
+  # soit 11 s de démo. Les colonnes des topics et des partitions se regardent
+  # ici aussi (séries de 15 minutes déjà jouées). Aucune action ouverte.
+  - id: verdicts
+    name: Verdicts
+    sim: verdicts
+    sim_replay: 15m
+    sim_speed: 30
+    collect: {consumer_offsets: true}
+  # Deux groupes qui se rééquilibrent sans fin : stock-reservations (un membre
+  # part et revient toutes les 2 minutes, 48 s par rééquilibrage) et
+  # fraud-scorer-v2 (protocole consumer, KIP-848, dont l'époque monte) ;
+  # billing et les autres sont calmes.
+  - id: tempete
+    name: Tempête
+    sim: storm
+    sim_replay: 15m
+    sim_speed: 30
+    collect: {consumer_offsets: true}
+  # Des positions déplacées hors de Koncierge, 20 s après le démarrage pour
+  # commandes-notifications (reculée de 200 000 messages sur ses 6 partitions) et
+  # 25 s pour audit-archivage (commitée un million de messages au-delà de la
+  # fin : retard négatif). Captures courtes pour que le journal se remplisse en
+  # une minute. Ouvert aux actions : relance, sans membre, se repositionne
+  # depuis sa page (Repositionner) et le journal lie alors le recul à l'entrée
+  # d'audit ; le script ne l'exécute pas.
+  - id: reculs
+    name: Reculs
+    sim: rewind
+    collect: {consumer_offsets: true, offsets_interval: 3s, topology_interval: 5s}
+    actions: {enabled: true}
+  # Un topic écrit à 10 messages/s pendant 7 jours, puis plus rien : démarré
+  # 7 jours et 2 h dans le passé, rejoué 6000 fois plus vite (environ 100 s), il
+  # est muet depuis 2 h, au-delà du seuil par défaut d'une heure
+  # (alerts.producer_silent). Sans le flux : seuls les relevés d'offsets jugent.
+  - id: muet
+    name: Muet
+    sim: silent
+    sim_replay: 170h
+    sim_speed: 6000
+  # Le couloir de rétention, sur 24 h rejouées en 43 s (sim_speed 2000). Chaque topic
+  # est déjà plein de sa rétention au départ ; le groupe arrêté export-sessions garde
+  # sa position (30 min de retard) pendant que le début du journal la rejoint, et le
+  # serveur calcule l'état de chaque partition à la fin du rejeu : sessions.brutes
+  # (rétention 21 h) dépassé depuis 3 h 30, sessions.enrichies (25 h) en danger, à
+  # moins d'une heure du dépassement, sessions.agregees (28 h) à risque, dans environ
+  # 3 h 30, sessions.archive (72 h) loin. rapprochement-sessions lit 8 messages/s des
+  # 10 produits : sa position monte, moins vite que le début de sessions.rapprochees
+  # (rétention 5 h 30), qui la rattrape environ 3 h 30 après la fin du rejeu.
+  # sessions-temps-reel est à jour : rien n'est perdu.
+  - id: retention
+    name: Rétention
+    sim: retention
+    sim_replay: 24h
+    sim_speed: 2000

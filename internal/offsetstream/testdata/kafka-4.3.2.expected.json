@@ -1,0 +1,37 @@
+{
+  "topic": "kc-offsets-t",
+  "groups": {
+    "kc-offsets-g1": {
+      "protocol": "classic",
+      "commits": 26,
+      "client_ids": [
+        "kc-offsets-member-a",
+        "kc-offsets-member-b"
+      ]
+    },
+    "kc-offsets-g848": {
+      "protocol": "consumer",
+      "commits": 28,
+      "client_ids": [
+        "kc-offsets-next-a",
+        "kc-offsets-next-b"
+      ]
+    },
+    "kc-offsets-gdel": {
+      "protocol": "deleted",
+      "commits": 28,
+      "client_ids": [
+        "kc-offsets-member-del"
+      ]
+    },
+    "kc-offsets-gs": {
+      "protocol": "static",
+      "commits": 28,
+      "instance_id": "kc-offsets-pod-a",
+      "client_ids": [
+        "kc-offsets-static-1",
+        "kc-offsets-static-2"
+      ]
+    }
+  }
+}
