@@ -4,7 +4,7 @@
 <h3 align="center">L'assistant SRE pour Kafka</h3>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.34-blue" alt="Version 0.34">
+  <a href="https://github.com/gnocent/koncierge/releases"><img src="https://img.shields.io/github/v/release/gnocent/koncierge?include_prereleases" alt="Release"></a>
   <img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="Licence AGPL v3">
   <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27">
   <img src="https://img.shields.io/badge/Kafka-3.9%20%7C%204.x-231F20?logo=apachekafka&logoColor=white" alt="Kafka 3.9 et 4.x">
@@ -64,10 +64,13 @@ Site : <https://koncierge.dev>
 
 ## Essayer en une minute
 
-Pas besoin de Kafka : un cluster simulé est livré avec le binaire. Go 1.27 suffit (l'interface est déjà construite).
+Pas besoin de Kafka : un cluster simulé est livré avec le binaire.
+
+1. **Récupérer le binaire** : téléchargez l'archive de votre système dans la [page des releases](https://github.com/gnocent/koncierge/releases) (Linux, macOS,
+   Windows ; amd64 et arm64), ou compilez-le avec Go 1.27 (`make build`, l'interface est déjà construite).
+2. **Écrire une configuration et le lancer :**
 
 ```bash
-make build
 cat > koncierge.yaml <<'YAML'
 auth:
   mode: none
@@ -78,7 +81,7 @@ clusters:
     sim_replay: 15m
     sim_speed: 30
 YAML
-bin/koncierge serve -config koncierge.yaml
+./koncierge serve -config koncierge.yaml      # bin/koncierge après make build, koncierge.exe sous Windows
 ```
 
 Ouvrir <http://127.0.0.1:8090>. Pour le tour complet, quatre clusters simulés et quinze jours d'incidents, lancer
