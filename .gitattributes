@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# Language statistics on GitHub: the built interface is generated, the website is not the product
+web/dist/** linguist-generated
+site/** linguist-documentation
