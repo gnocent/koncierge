@@ -18,6 +18,10 @@ One binary, nothing else to install.</b></p>
 A Kafka cluster is alive. Messages arrive, cross the brokers, pile up or drain away; consumer groups fall behind and catch up,
 partitions change leader, disks fill up. Koncierge shows it that way, and it knows what deserves your attention.
 
+<p align="center"><img src="docs/assets/flow-group.png" alt="The flow of one consumer group: its producers, its topic, the brokers that carry it and its two members"></p>
+
+<p align="center"><i>The flow of one consumer group, animated at the real rate: its producers, its topic, the brokers that carry it and its two members.</i></p>
+
 ## Why Koncierge
 
 - **Alive and embodied.** Flows animated at the real rate, the infrastructure drawn where it lives, treemaps, heatmaps over time

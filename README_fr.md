@@ -19,6 +19,10 @@ Un cluster Kafka est vivant. Les messages arrivent, traversent les brokers, s'ac
 prennent du retard puis le rattrapent, des partitions changent de leader, des disques se remplissent. Koncierge le montre
 ainsi, et il sait ce qui mérite votre attention.
 
+<p align="center"><img src="docs/assets/flow-group-fr.png" alt="Le flux d'un consumer group : ses producteurs, son topic, les brokers qui le portent et ses deux membres"></p>
+
+<p align="center"><i>Le flux d'un consumer group, animé au débit réel : ses producteurs, son topic, les brokers qui le portent et ses deux membres.</i></p>
+
 ## Pourquoi Koncierge
 
 - **Vivant et incarné.** Des flux animés au débit réel, l'infrastructure dessinée là où elle vit, des treemaps, des heatmaps
