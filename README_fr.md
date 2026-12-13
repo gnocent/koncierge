@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/gnocent/koncierge/releases"><img src="https://img.shields.io/github/v/release/gnocent/koncierge?include_prereleases" alt="Release"></a>
-  <img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="Licence AGPL v3">
+  <img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="Licence Apache 2.0">
   <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27">
   <img src="https://img.shields.io/badge/Kafka-3.9%20%7C%204.x-231F20?logo=apachekafka&logoColor=white" alt="Kafka 3.9 et 4.x">
 </p>
@@ -13,7 +13,7 @@
 <p align="center"><b>Koncierge surveille vos clusters Kafka, vous dit sur quoi vous concentrer, explique pourquoi et vous laisse agir.<br>
 Un seul binaire, rien d'autre à installer.</b></p>
 
-<p align="center"><img src="docs/assets/home-fr.png" alt="Le parc des clusters : quatre clusters d'un coup d'œil et les prochaines actions à mener"></p>
+<p align="center"><img src="docs/assets/home-fr.png" alt="Le parc des clusters : la santé de quatre clusters d'un coup d'œil, et les points d'attention"></p>
 
 Un cluster Kafka est vivant. Les messages arrivent, traversent les brokers, s'accumulent ou s'écoulent ; des consumer groups
 prennent du retard puis le rattrapent, des partitions changent de leader, des disques se remplissent. Koncierge le montre
@@ -32,10 +32,13 @@ ainsi, et il sait ce qui mérite votre attention.
 - **Ouvert.** API REST, accès MCP pour vos propres assistants, export des métriques et des événements vers OTLP et
   Elasticsearch, alertes par webhook (Teams, Mattermost) ou par courriel.
 - **Un seul binaire.** Collecte, stockage local, interface web et API : rien d'autre à installer.
+- **Aucune télémétrie.** Aucune vérification de mise à jour, rien chargé chez un tiers : [sécurité et confiance](docs/fr/1-understand/security-and-trust.md).
 
 Pensé pour ceux qui exploitent Kafka : administrateurs, SRE et utilisateurs avancés.
 
 ## Un aperçu
+
+**Le tour en deux minutes** : [voir la vidéo](https://github.com/gnocent/koncierge/releases/download/v0.35.0/koncierge-demo-fr.mp4), tournée sur la démo simulée.
 
 **Un cluster, tel qu'il est.** Racks, machines, brokers, disques et partitions, avec les risques d'abord.
 
@@ -84,8 +87,15 @@ YAML
 ./koncierge serve -config koncierge.yaml      # bin/koncierge après make build, koncierge.exe sous Windows
 ```
 
+Le mode `none` n'est accepté ici que parce que le serveur écoute sur `127.0.0.1`, son adresse par défaut : ailleurs, Koncierge
+refuse de démarrer sans authentification.
+
 Ouvrir <http://127.0.0.1:8090>. Pour le tour complet, quatre clusters simulés et quinze jours d'incidents, lancer
 `recette/demo-video.sh` (Node.js est nécessaire pour construire l'interface).
+
+**Sur de vrais brokers** : le [labo Docker](docs/fr/2-install/lab.md) démarre trois brokers Kafka sur votre poste et
+permet de provoquer deux incidents (un groupe qui décroche, un broker qui tombe), pour comparer avec ce que montre
+Koncierge.
 
 ## Documentation
 
@@ -100,9 +110,20 @@ Ouvrir <http://127.0.0.1:8090>. Pour le tour complet, quatre clusters simulés e
 
 ## État
 
-Version 0.34, première publication. Vérifié sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions. Koncierge n'a pas
+Version 0.35, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; la version 0.35 l'a été par les suites de tests
+complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc. Koncierge n'a pas
 encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
+
+## La suite
+
+- D'autres scénarios du labo : un disque qui se remplit, un rééquilibrage et ses garde-fous.
+- Une courte vidéo par cas d'usage, tournée sur le labo.
+- Un essai de l'assistant avec un serveur de modèle local.
+- L'assistant dans le panneau latéral.
+
+Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)
+pour les avis et les questions, les [issues](https://github.com/gnocent/koncierge/issues) pour les bugs.
 
 ## Avertissement
 
@@ -110,13 +131,14 @@ Koncierge est une bêta. Malgré le soin apporté (un aperçu, une confirmation 
 des garde-fous qui refusent d'agir sur une lecture qu'ils ne peuvent pas confirmer), il n'a jamais tourné sur un cluster de
 production.
 
-- **Utilisation à vos risques.** Il est fourni sans aucune garantie (articles 15 et 16 de la [licence](LICENSE)) : l'auteur
+- **Utilisation à vos risques.** Il est fourni sans aucune garantie (articles 7 et 8 de la [licence](LICENSE)) : l'auteur
   n'est pas responsable des dommages causés à vos clusters ou à vos données.
 - **Actions désactivées par défaut.** Rien ne modifie un cluster tant que `actions.enabled` n'est pas activé. Essayez-les
   d'abord sur un cluster que vous pouvez vous permettre de casser.
 - **Aucun engagement.** Ni correctif de sécurité, ni correction de défaut, ni nouvelle fonction ne sont promis, ni aucun délai.
 - **Développé avec l'IA.** L'auteur a écrit la spécification et le cadrage, dirigé le travail et vérifié le résultat ; le code
-  lui-même a été écrit par une IA, et toutes ses lignes n'ont pas été relues par un humain.
+  lui-même a été écrit par une IA, et toutes ses lignes n'ont pas été relues par un humain. Comment c'est vérifié, et ce que les tests ne couvrent pas :
+  [sécurité et confiance](docs/fr/1-understand/security-and-trust.md).
 
 ## Soutenir le projet
 
@@ -125,4 +147,4 @@ Koncierge est gratuit. Le faire vivre et évoluer a un coût, l'IA comprise. S'i
 
 ## Licence
 
-Copyright © 2026 GNocent. Distribué sous [AGPL-3.0](LICENSE). Contribuer : [développer](docs/fr/develop.md).
+Copyright © 2026 GNocent. Distribué sous [licence Apache 2.0](LICENSE). Contribuer : [développer](docs/fr/develop.md).

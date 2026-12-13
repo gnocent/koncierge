@@ -1,0 +1,150 @@
+# Koncierge lab: a real Kafka 4.4.0 cluster (KRaft) on your machine, for trying Koncierge on real brokers.
+#
+#   3 brokers, each also a KRaft controller, one per rack (lab-a, lab-b, lab-c); replication 3, min ISR 2.
+#   3 topics (orders, payments, audit), a steady producer, and two consumer groups (billing, ledger).
+#   Nothing is authenticated: every port is published on 127.0.0.1 only.
+#
+# Ports (host): Kafka at localhost:19092, localhost:19093, localhost:19094.
+# Inside the containers: kafka-1:9092, kafka-2:9092, kafka-3:9092.
+#
+# Commands (or use scenario.sh, which wraps them):
+#   docker compose -f lab/compose.yaml up -d --wait     start, returns when the cluster answers
+#   docker compose -f lab/compose.yaml ps               what runs
+#   docker compose -f lab/compose.yaml down -v          stop and erase everything
+name: koncierge-lab
+
+x-kafka-common: &kafka-common
+  CLUSTER_ID: koncierge-lab-0000001
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+  KAFKA_DEFAULT_REPLICATION_FACTOR: "3"
+  KAFKA_MIN_INSYNC_REPLICAS: "2"
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "3"
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "3"
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "2"
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_LOG_DIRS: /tmp/kraft-logs
+  # A small heap and few threads: the lab runs on a workstation.
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+  KAFKA_JVM_PERFORMANCE_OPTS: -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError
+  KAFKA_NUM_NETWORK_THREADS: "2"
+  KAFKA_NUM_IO_THREADS: "2"
+  KAFKA_BACKGROUND_THREADS: "2"
+  KAFKA_LOG_CLEANER_THREADS: "1"
+  KAFKA_NUM_RECOVERY_THREADS_PER_DATA_DIR: "1"
+
+x-kafka-healthcheck: &kafka-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 20s
+  start_interval: 3s
+
+x-client: &client
+  image: apache/kafka:4.4.0
+  depends_on:
+    init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+  mem_limit: 256m
+  environment:
+    KAFKA_HEAP_OPTS: -Xms64m -Xmx128m
+
+services:
+  kafka-1:
+    image: apache/kafka:4.4.0
+    container_name: lab-kafka-1
+    hostname: kafka-1
+    mem_limit: 640m
+    ports: ["127.0.0.1:19092:19092"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "1"
+      KAFKA_BROKER_RACK: lab-a
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-1:9092,EXTERNAL://localhost:19092
+    healthcheck:
+      <<: *kafka-healthcheck
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]
+
+  kafka-2:
+    image: apache/kafka:4.4.0
+    container_name: lab-kafka-2
+    hostname: kafka-2
+    mem_limit: 640m
+    ports: ["127.0.0.1:19093:19093"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "2"
+      KAFKA_BROKER_RACK: lab-b
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:9092,EXTERNAL://localhost:19093
+    healthcheck:
+      <<: *kafka-healthcheck
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]
+
+  kafka-3:
+    image: apache/kafka:4.4.0
+    container_name: lab-kafka-3
+    hostname: kafka-3
+    mem_limit: 640m
+    ports: ["127.0.0.1:19094:19094"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "3"
+      KAFKA_BROKER_RACK: lab-c
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:9092,EXTERNAL://localhost:19094
+    healthcheck:
+      <<: *kafka-healthcheck
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]
+
+  # Creates the topics, then exits.
+  init:
+    image: apache/kafka:4.4.0
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+    environment:
+      KAFKA_HEAP_OPTS: -Xms32m -Xmx96m
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        B=kafka-1:9092,kafka-2:9092,kafka-3:9092
+        T=/opt/kafka/bin/kafka-topics.sh
+        $$T --bootstrap-server $$B --create --if-not-exists --topic orders --partitions 6 --replication-factor 3
+        $$T --bootstrap-server $$B --create --if-not-exists --topic payments --partitions 6 --replication-factor 3
+        $$T --bootstrap-server $$B --create --if-not-exists --topic audit --partitions 3 --replication-factor 3
+
+  # About 20 records per second on orders and 10 on payments, for ever.
+  producer:
+    <<: *client
+    mem_limit: 384m
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        P=/opt/kafka/bin/kafka-producer-perf-test.sh
+        B=kafka-1:9092,kafka-2:9092,kafka-3:9092
+        while true; do
+          $$P --topic orders --num-records 1000000 --throughput 20 --record-size 200 --producer-props bootstrap.servers=$$B acks=all &
+          $$P --topic payments --num-records 1000000 --throughput 10 --record-size 200 --producer-props bootstrap.servers=$$B acks=all &
+          wait
+        done
+
+  consumer-billing:
+    <<: *client
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - exec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 --topic orders --group billing > /dev/null
+
+  consumer-ledger:
+    <<: *client
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - exec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 --topic payments --group ledger > /dev/null

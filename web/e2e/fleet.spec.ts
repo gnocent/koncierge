@@ -7,6 +7,7 @@ import { enter, detail, openEnv, pickEnv } from './fleet-helpers';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
+  await page.goto('/?as=full'); // v35: the blocks of this file are the former tile, now at ?as=full
 });
 
 /** The block of a cluster, scrolled into view: only the blocks in view ask for their body. */
@@ -39,7 +40,7 @@ test('saturation: what comes later is not counted with the problems', async ({ p
 });
 
 test('the title of the page is the only one to say Clusters, and Entrer opens the cluster of a block', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toHaveCount(1);
   await block(page, 'banc');
   await enter(page, 'banc');
   await expect(page).toHaveURL(/\/c\/banc/);
@@ -113,6 +114,7 @@ test('the filters that keep nothing say so, and a click shows all again', async 
 test('a reader sees the clusters, without the changes: the read-only badge', async ({ browser, baseURL }) => {
   const reader = await (await browser.newContext({ baseURL })).newPage();
   await login(reader, 'lecteur');
+  await reader.goto('/?as=full');
   const b = await block(reader, 'banc');
   await expect(b.getByTestId('cluster-readonly-banc')).toBeVisible();
 });
@@ -179,7 +181,7 @@ function watchBlocks(page: Page) {
 test('the blocks that are out of view are not asked for, and come back in view they are asked for at once', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 1500 }); // one column, under the bar (the next actions are in the column, under the page at 700 px): most of the blocks are below
   const asked = watchBlocks(page);
-  await page.goto('/');
+  await page.goto('/?as=full');
   await expect(page.getByTestId('fleet-grid')).toBeVisible();
   const ids = await order(page);
   expect(ids.length).toBeGreaterThan(12);
@@ -216,7 +218,7 @@ test('every block in view is asked for, however many: no silent ceiling, and nev
     await route.fulfill({ json: { blocks: ids.map((id) => ({ id, lines: [], operations: [], summary: {}, band: [] })) } });
   });
   const asked = watchBlocks(page);
-  await page.goto('/');
+  await page.goto('/?as=full');
   await expect(page.getByTestId('fleet-block-mass-149')).toBeVisible();
   await expect.poll(() => new Set(asked.flatMap((a) => a.ids)).size, { timeout: 15_000 }).toBe(many);
   for (const a of asked) expect(a.ids.length).toBeLessThanOrEqual(60);
@@ -231,7 +233,7 @@ test('a limit of rate more than one: every line is drawn, with its own rate', as
     }
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/');
+  await page.goto('/?as=full');
   const b = await block(page, 'flotte');
   const lines = b.getByTestId('fleet-op-throttle-flotte');
   await expect(lines.filter({ hasText: 'sur les brokers 7, 8' })).toHaveCount(1, { timeout: 30_000 });
@@ -240,13 +242,14 @@ test('a limit of rate more than one: every line is drawn, with its own rate', as
 });
 
 test('the counts of the fleet are beside the title, and the pastilles say their level in words', async ({ page }) => {
-  const sum = page.getByTestId('fleet-summary');
+  const sum = page.getByTestId('fleet-syn-band');
   await expect(sum).toBeVisible();
-  for (const [id, label] of [['clusters', /^clusters?$/], ['severe', /^élevés?$/], ['warn', /^moyens?$/], ['info', /^faibles?$/]] as const) {
+  await expect(sum.getByTestId('fleet-summary-sentence')).toContainText(/\d+ clusters?/); // the band has no counter of clusters: its sentence says them
+  for (const [id, label] of [['severe', /^élevés?$/], ['warn', /^moyens?$/], ['info', /^faibles?$/]] as const) {
     await expect(sum.getByTestId(`fleet-sum-${id}`).locator('.valeur')).toHaveText(/^\d+$/);
     await expect(sum.getByTestId(`fleet-sum-${id}`).locator('.libelle')).toHaveText(label);
   }
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toHaveCount(1);
   // a pastille is a count and its level, never a bare figure; a level without problem has none
   const b = await block(page, 'saturation');
   await expect(b.getByTestId('fleet-pill-saturation-upcoming')).toContainText(/^\d+ à venir$/);
@@ -264,7 +267,7 @@ test('a cluster with nothing to report says so in words', async ({ page }) => {
     for (const it of body.items) if (it.id === 'saturation') it.counts = { severe: 0, warn: 0, info: 0, upcoming: 0 };
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/');
+  await page.goto('/?as=full');
   const b = await block(page, 'saturation');
   await expect(b.getByTestId('fleet-pill-none-saturation')).toHaveText('Rien à signaler');
 });
@@ -311,7 +314,7 @@ test('every way out of a line of the detail has the pictogram of the tab it arri
 test('the reading of the fleet that fails: a clear message and a way to try again, then the last blocks and since when', async ({ page }) => {
   // at the first reading
   await page.route(isFleet, (route) => route.abort());
-  await page.goto('/');
+  await page.goto('/?as=full');
   await expect(page.getByTestId('fleet-error')).toContainText('Impossible de lire la flotte');
   await page.unroute(isFleet);
   await page.getByTestId('fleet-retry').click();
@@ -333,7 +336,7 @@ test('a memo that cannot be made again is not shown as fresh: the date of the st
     for (const it of body.items) if (it.id === 'banc') Object.assign(it, { memo_at: Date.now() - 600_000, failing_since: Date.now() - 300_000 });
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/');
+  await page.goto('/?as=full');
   const b = await block(page, 'banc');
   await expect(b.getByTestId('fleet-memo-stale-banc')).toContainText('relecture en échec');
   await expect(b.getByTestId('fleet-memo-stale-banc')).toContainText('État du');

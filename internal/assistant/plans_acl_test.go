@@ -356,6 +356,7 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		"teams": `{"cluster":"atelier"}`, "notes": `{}`, "plan_acl": `{"cluster":"atelier","recipe":"producer","principal":"e2e-service","topic":"orders"}`,
 		"plan_move": `{"cluster":"atelier","broker":2,"drain":true}`, "plan_rebalance": `{"cluster":"atelier"}`, "plan_leaders": `{"cluster":"atelier"}`,
 		"chronicle": `{"cluster":"atelier","object":"cluster"}`, "annotations": `{"cluster":"atelier"}`, "plan_annotation": `{"cluster":"atelier","nature":"note","scope":"cluster","from":"-1h","text":"x"}`,
+		"plan_alerts_seen": `{"cluster":"atelier"}`, "plan_silence_cluster": `{"cluster":"atelier"}`,
 		"operations": `{"cluster":"atelier"}`, "approvals": `{"cluster":"atelier"}`, "replays": `{"cluster":"atelier"}`, "plan_operation": `{"cluster":"atelier","unit":"machine","brokers":[1,2,3,4],"hours":2}`,
 		"plan_offsets_reset": `{"cluster":"atelier","group":"billing","to":"latest"}`, "koncierge_health": `{}`, "koncierge_rights": `{}`, "audit": `{"nature":"actions","limit":5}`,
 		"plan_group_skip":       `{"cluster":"atelier","group":"billing","topic":"orders","partitions":[0],"count":1}`,

@@ -88,3 +88,26 @@ func TestAnnotationsToolAndPlan(t *testing.T) {
 		}
 	}
 }
+
+// plan_alerts_seen and plan_silence_cluster prepare the two gestures of the alerts screen and write nothing.
+func TestAlertGesturePlans(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: atelier\n    sim: small\n    actions: {enabled: true}\n")
+	Register(b.srv, b.cat, config.Assistant{MCP: true})
+	out := b.run("plan_alerts_seen", `{"cluster":"atelier"}`)
+	if link, _ := out["link"].(string); !strings.Contains(link, "/c/atelier/alerts") || !strings.Contains(link, "status=not_seen") {
+		t.Fatalf("seen: %v", out)
+	}
+	out = b.run("plan_silence_cluster", `{"cluster":"atelier","minutes":240,"reason":"upgrade"}`)
+	link, _ := out["link"].(string)
+	if !strings.Contains(link, "/c/atelier/alerts") || !strings.Contains(link, "silence=cluster") || !strings.Contains(link, "minutes=240") || !strings.Contains(link, "reason=upgrade") {
+		t.Fatalf("silence: %q", link)
+	}
+	if got, err := b.srv.Store().Silences(context.Background(), "atelier", b.clk.Now().UnixMilli()); err != nil || len(got) != 0 {
+		t.Fatalf("a plan wrote: %v %v", got, err)
+	}
+	for _, bad := range []string{`{"cluster":"atelier","minutes":0}`, `{"cluster":"atelier","minutes":90}`, `{"cluster":"atelier","minutes":99999}`, `{"cluster":"nope"}`} {
+		if _, err := b.cat.Run(context.Background(), b.env(operator), "plan_silence_cluster", json.RawMessage(bad)); err == nil {
+			t.Errorf("accepted: %s", bad)
+		}
+	}
+}

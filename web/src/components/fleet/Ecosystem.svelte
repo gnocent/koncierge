@@ -4,8 +4,9 @@
   import CurveIcon from '../CurveIcon.svelte';
   import type { FleetItem, FleetSummary } from '../../lib/api';
   import { t, tn, type Key } from '../../lib/i18n';
+  import { tip } from '../../lib/tip';
 
-  let { c, s }: { c: FleetItem; s: FleetSummary } = $props();
+  let { c, s, compact = false }: { c: FleetItem; s: FleetSummary; compact?: boolean } = $props();
 
   type Tone = 'ok' | 'warn' | 'bad' | 'none';
 
@@ -26,9 +27,17 @@
   });
 </script>
 
-<div class="eco" data-testid={`fleet-eco-${c.id}`}>
-  <span class="ep" data-tone={connect.tone} data-testid={`fleet-connect-${c.id}`}><CurveIcon name="plug" size={15} testid="fleet-eco-picto" /> <b>{t('fleet.eco.connect')}</b> {connect.text}</span>
-  <span class="ep" data-tone={registry.tone} data-testid={`fleet-registry-${c.id}`}><CurveIcon name="schema" size={15} testid="fleet-eco-picto" /> <b>{t('fleet.eco.registry')}</b> {registry.text}</span>
+<div class="eco" class:compact data-testid={`fleet-eco-${c.id}`}>
+  {#if compact}
+    <!-- One short pastille per companion, coloured by its state; the sentence is in the bubble (and read aloud). -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <span class="ep chip" tabindex="0" data-tone={connect.tone} use:tip={`${t('fleet.eco.connect')} ${connect.text}`} aria-label={`${t('fleet.eco.connect')} ${connect.text}`} role="img" data-testid={`fleet-connect-${c.id}`}><CurveIcon name="plug" size={13} testid="fleet-eco-picto" /><b>{t('fleet.eco.connect')}</b><span class="sr">{connect.text}</span></span>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <span class="ep chip" tabindex="0" data-tone={registry.tone} use:tip={`${t('fleet.eco.registry')} ${registry.text}`} aria-label={`${t('fleet.eco.registry')} ${registry.text}`} role="img" data-testid={`fleet-registry-${c.id}`}><CurveIcon name="schema" size={13} testid="fleet-eco-picto" /><b>{t('fleet.eco.registry')}</b><span class="sr">{registry.text}</span></span>
+  {:else}
+    <span class="ep" data-tone={connect.tone} data-testid={`fleet-connect-${c.id}`}><CurveIcon name="plug" size={15} testid="fleet-eco-picto" /> <b>{t('fleet.eco.connect')}</b> {connect.text}</span>
+    <span class="ep" data-tone={registry.tone} data-testid={`fleet-registry-${c.id}`}><CurveIcon name="schema" size={15} testid="fleet-eco-picto" /> <b>{t('fleet.eco.registry')}</b> {registry.text}</span>
+  {/if}
 </div>
 
 <style>
@@ -55,6 +64,26 @@
   }
   .ep[data-tone='bad'] {
     color: var(--bad-ink);
+  }
+  .chip {
+    padding: 0 var(--s2) 0 var(--s1);
+    border-radius: 999px;
+    background: var(--well);
+    border: 1px solid currentColor;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  .compact {
+    flex-wrap: nowrap;
+    gap: var(--s1);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   b {
     color: var(--text);

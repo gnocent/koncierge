@@ -1,8 +1,8 @@
 // The state of the home screen of the fleet: what GET /api/v1/fleet says (every 10 s, from the memo of the server), the bodies
 // of the blocks in view (GET /api/v1/fleet/blocks, the visible ones only), and the filters. The server filters, searches and
 // orders: nothing is sorted here.
-import { api, FLEET_SORTS, type Fleet, type FleetBlock, type FleetQuery, type FleetSort } from './api';
-import { fleetViewOf, openedOf, viewParams, type FleetViewName } from './fleetAddress';
+import { api, FLEET_SORTS, type Fleet, type FleetSpan, type FleetBlock, type FleetQuery, type FleetSort } from './api';
+import { fleetViewOf, openedOf, spanOf, spanParam, viewParams, type FleetViewName } from './fleetAddress';
 import { Poll } from './poll.svelte';
 
 /** The most blocks one request asks for (the server refuses more): more than that are asked for in several requests. */
@@ -23,8 +23,10 @@ class FleetView {
   env = $state<string[]>([]);
   q = $state('');
   sort = $state<FleetSort>('sick');
-  /** The view of the clusters: the blocks, the compact rows or the table. */
-  view = $state<FleetViewName>('full');
+  /** The view of the clusters (see FleetViewName); Control by default. */
+  view = $state<FleetViewName>('controle');
+  /** The span of the strip of the levels (the address says it); 24 h by default. */
+  span = $state<FleetSpan>('24h');
   /** The cluster whose detail is open (the address says it); its body is always asked for, in view or not. */
   opened = $state<string | null>(null);
 
@@ -33,7 +35,7 @@ class FleetView {
     return this.view === 'dense';
   }
   set dense(on: boolean) {
-    this.view = on ? 'dense' : 'full';
+    this.view = on ? 'dense' : 'controle';
   }
 
   private poll = new Poll();
@@ -48,6 +50,7 @@ class FleetView {
       env: this.env.length ? this.env : undefined,
       q: this.q.trim() || undefined,
       sort: this.sort,
+      span: this.span,
     };
   }
 
@@ -89,6 +92,7 @@ class FleetView {
     const sort = q.get('sort');
     this.sort = FLEET_SORTS.includes(sort as FleetSort) ? (sort as FleetSort) : 'sick';
     this.view = fleetViewOf(q);
+    this.span = spanOf(q);
     this.open(openedOf(q));
   }
 
@@ -109,6 +113,7 @@ class FleetView {
       q: this.q.trim() || null,
       sort: this.sort === 'sick' ? null : this.sort,
       ...viewParams(this.view),
+      span: spanParam(this.span),
       cluster: this.opened,
     };
   }

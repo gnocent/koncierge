@@ -63,7 +63,7 @@
     gap: 0.55rem;
     min-width: 0;
     padding: 0.5rem 0.7rem;
-    background: var(--panel);
+    background: var(--chrome);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow);

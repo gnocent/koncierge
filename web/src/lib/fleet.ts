@@ -1,10 +1,10 @@
 // What the home screen of the fleet needs to word and link a line, shared by its blocks, its detail and its next actions.
 // Nothing here orders or counts: the server did (GET /api/v1/fleet).
 import type { FleetAction, FleetCounts, FleetItem, FleetLine, FleetSummary, Issue } from './api';
-import { itemPath } from './issues';
-import type { Key } from './i18n';
+import { issueTitle, itemPath } from './issues';
+import { t, type Key } from './i18n';
 import type { Picto } from './pictos';
-import { enc } from './router.svelte';
+import { enc, href } from './router.svelte';
 import { ecrans, hrefOf } from './tree';
 
 /** The four levels of a line, in the order of the screen: high, to come (a risk with a deadline ahead), medium, low. */
@@ -88,4 +88,16 @@ export function detailShortcuts(c: { id: string }, summary?: Pick<FleetSummary, 
     if (e?.picto) out.push({ id, href: hrefOf(e, c.id), titre: e.titre as Key, picto: e.picto as Picto });
   }
   return out;
+}
+
+/** The sentence of a line of the next actions: a cluster that cannot be seen says so, any other line is the title of its problem. */
+export function actionTitle(a: FleetAction): string {
+  if (a.kind === 'cluster_unreachable' || a.kind === 'cluster_failed' || a.kind === 'cluster_never') return t(`fleet.action.${a.kind}` as Key);
+  return issueTitle(a as unknown as Issue);
+}
+
+/** The link of a line of the next actions (the screen of its object, or the cluster with the problem in focus). */
+export function actionHref(a: FleetAction): string {
+  const to = lineTarget(a.cluster, a);
+  return href(to.path, to.query);
 }

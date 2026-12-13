@@ -26,7 +26,7 @@ async function signIn(page: Page, user: 'alice' | 'bob') {
   await page.getByLabel('Utilisateur').fill(user);
   await page.getByLabel('Mot de passe').fill(PASSWORDS[user]);
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
   await prefs(page).lang('fr', { saved: true });
 }
 

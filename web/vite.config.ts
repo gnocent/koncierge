@@ -15,10 +15,10 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
   },
   server: {
-    // `npm run dev` proxies the API to a local koncierge.
+    // `npm run dev` proxies the API to a local koncierge (KONCIERGE_API, http://127.0.0.1:8090 by default).
     proxy: {
-      '/api': 'http://127.0.0.1:8090',
-      '/healthz': 'http://127.0.0.1:8090',
+      '/api': process.env.KONCIERGE_API ?? 'http://127.0.0.1:8090',
+      '/healthz': process.env.KONCIERGE_API ?? 'http://127.0.0.1:8090',
     },
   },
 });

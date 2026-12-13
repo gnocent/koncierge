@@ -212,6 +212,10 @@
   .panel {
     min-width: 0;
   }
+  /* The content no longer touches the border: at 1280 px the half pixel of the page margin (1.25rem of 14 px) made it overflow the block by 1 px. */
+  .shl > .panel {
+    padding: 0 var(--s1);
+  }
   .band {
     margin-bottom: var(--s2);
   }

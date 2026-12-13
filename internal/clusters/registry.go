@@ -140,9 +140,13 @@ type Cluster struct {
 	// failingSince is when the pass of the alerts began to fail, in ms of the clock of the cluster, without a success since:
 	// the memo is then the last one that went through, and the home screen says so (fleet.go). 0: it goes through.
 	failingSince atomic.Int64
+	ivs          issueTrack    // its open intervals of problems, in memory (fleet_intervals.go)
+	startedAt    int64         // when this run opened it, Unix ms of its clock
 	probe        registryProbe // the last probe of its Schema Registry, every minute (registry_probe.go)
 	schemaSt     schemaState   // what the last passes read of that registry (schema_state.go)
 	schemaHist   schemaHistory // the reader of the topic where it keeps its schemas (schema_history.go)
+	flowRates    ratesMemo     // the rates of its block, kept for five minutes (fleet_rates.go)
+	levelMemo    levelsMemo    // the strip of the levels of the home screen (fleet_levels.go)
 	bands        bandMemo      // the band of the health of its block, kept for a minute (fleet_blocks.go)
 }
 
@@ -450,6 +454,7 @@ func (r *Registry) open(ctx context.Context, c *Cluster, dataDir string) error {
 		r.log.Warn(w, "cluster", c.Cfg.ID)
 	}
 	c.src, c.hist, c.clk = src, hist, clk
+	c.startedAt = clk.Now().UnixMilli()
 	c.bgCtx, c.bgStop = context.WithCancel(context.Background())
 	c.producers.clk = clk.Now
 	opts := collector.Options{Clock: clk, Log: r.log}
@@ -676,13 +681,27 @@ var firstPass = func() time.Duration {
 // follow keeps the alerts of a cluster up to date.
 func (r *Registry) follow(ctx context.Context, c *Cluster) {
 	wait := firstPass
+	// While the cluster replays its past, its clock runs far faster than the passes: a light pass of the intervals
+	// follows the clock of the cluster (fleet_intervals.go), until it has caught up.
+	var light <-chan time.Time
+	if c.replaying() {
+		light = c.clk.After(replayStep)
+	}
+	tick := r.clk.After(wait) // kept between the turns: the light pass must not push the pass of the alerts back
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-r.clk.After(wait):
+		case <-tick:
 			wait = alertEvery
 			r.observe(ctx, c)
+			tick = r.clk.After(wait)
+		case <-light:
+			r.lightPass(ctx, c)
+			light = nil
+			if c.replaying() {
+				light = c.clk.After(replayStep)
+			}
 		}
 	}
 }

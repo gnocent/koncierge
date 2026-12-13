@@ -132,7 +132,7 @@ export const screens: Screen[] = [
       await page.locator('[role="alert"]').first().waitFor({ state: 'visible' });
     },
   },
-  { name: 'clusters', cluster: '-', path: '/', ready: '[data-testid^="fleet-block-"]' },
+  { name: 'clusters', cluster: '-', path: '/', ready: '[data-testid="fleet-ctl-tile"]' },
   { name: 'clusters-dense', cluster: '-', path: '/?dense=1', ready: '[data-testid^="fleet-block-"]' },
   { name: 'clusters-table', cluster: '-', path: '/?as=table', ready: testid('fleet-table') },
   { name: 'clusters-detail-flotte', cluster: '-', path: '/?cluster=flotte', ready: testid('fleet-detail-flotte') },

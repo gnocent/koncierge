@@ -15,6 +15,7 @@
     droite,
     large = false,
     rail = false,
+    detailSansTitre = false,
   }: {
     etat?: Etat;
     /** The preview of an action (lot G). */
@@ -24,6 +25,8 @@
     large?: boolean;
     /** Forced to the rail (the assistant is open). */
     rail?: boolean;
+    /** The detail has a title of its own: no button « Détail » (it stays open, whatever else is in the column). */
+    detailSansTitre?: boolean;
   } = $props();
 
   const advice = $derived(etat?.conseils ?? []);
@@ -58,8 +61,12 @@
     {/if}
     {#if droite}
       <section data-testid="side-detail">
-        <button type="button" class="titre" aria-expanded={opened === 'detail'} onclick={() => (chosen = 'detail')}>{t('frame.detail')}</button>
-        {#if opened === 'detail'}{@render droite()}{/if}
+        {#if detailSansTitre}
+          {@render droite()}
+        {:else}
+          <button type="button" class="titre" aria-expanded={opened === 'detail'} onclick={() => (chosen = 'detail')}>{t('frame.detail')}</button>
+          {#if opened === 'detail'}{@render droite()}{/if}
+        {/if}
       </section>
     {/if}
     {#if advice.length}
@@ -99,7 +106,8 @@
     flex-direction: column;
     gap: var(--s4);
     border-left: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--frame);
+    backdrop-filter: var(--frame-blur);
   }
   .droite.large {
     width: 320px;

@@ -104,7 +104,7 @@ func TestAWeekWithoutTheTableOfSilencesIsMigrated(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := 4 // the step before the table of silences; the steps after it (the order of the blocks) apply again
-	for _, q := range []string{`DROP TABLE broker_stale_iv`, fmt.Sprintf(`PRAGMA user_version = %d`, last)} {
+	for _, q := range []string{`DROP TABLE broker_stale_iv`, `DROP TABLE issue_iv`, fmt.Sprintf(`PRAGMA user_version = %d`, last)} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

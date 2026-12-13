@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/gnocent/koncierge/releases"><img src="https://img.shields.io/github/v/release/gnocent/koncierge?include_prereleases" alt="Release"></a>
-  <img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License AGPL v3">
+  <img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License Apache 2.0">
   <img src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27">
   <img src="https://img.shields.io/badge/Kafka-3.9%20%7C%204.x-231F20?logo=apachekafka&logoColor=white" alt="Kafka 3.9 and 4.x">
 </p>
@@ -13,7 +13,7 @@
 <p align="center"><b>Koncierge watches your Kafka clusters, tells you what to focus on, explains why and lets you act.<br>
 One binary, nothing else to install.</b></p>
 
-<p align="center"><img src="docs/assets/home.png" alt="The cluster fleet: four clusters at a glance and the next actions to take"></p>
+<p align="center"><img src="docs/assets/home.png" alt="The cluster fleet: the health of four clusters at a glance, and the points that need attention"></p>
 
 A Kafka cluster is alive. Messages arrive, cross the brokers, pile up or drain away; consumer groups fall behind and catch up,
 partitions change leader, disks fill up. Koncierge shows it that way, and it knows what deserves your attention.
@@ -30,10 +30,13 @@ partitions change leader, disks fill up. Koncierge shows it that way, and it kno
 - **Open.** REST API, MCP access for your own assistants, export of metrics and events to OTLP and Elasticsearch, alerts by
   webhook (Teams, Mattermost) or mail.
 - **One binary.** Collection, local storage, web interface and API: nothing else to install.
+- **No telemetry.** No update check, nothing loaded from a third party: [security and trust](docs/en/1-understand/security-and-trust.md).
 
 Made for those who run Kafka: administrators, SREs and power users.
 
 ## A look inside
+
+**The two-minute tour**: [watch the video](https://github.com/gnocent/koncierge/releases/download/v0.35.0/koncierge-demo.mp4), shot on the simulated demo.
 
 **One cluster, as it stands.** Racks, hosts, brokers, disks and partitions, with the risks first.
 
@@ -82,8 +85,14 @@ YAML
 ./koncierge serve -config koncierge.yaml      # bin/koncierge after make build, koncierge.exe on Windows
 ```
 
+The mode `none` is accepted here only because the server listens on `127.0.0.1`, its default address: anywhere else, Koncierge
+refuses to start without authentication.
+
 Open <http://127.0.0.1:8090>. For the full tour — four simulated clusters and fifteen days of incidents — run
 `recette/demo-video.sh` (Node.js is needed to build the interface).
+
+**On real brokers**: the [Docker lab](docs/en/2-install/lab.md) starts three Kafka brokers on your machine and lets you
+cause two incidents on purpose (a group that stalls, a broker that goes down), to compare what Koncierge shows.
 
 ## Documentation
 
@@ -98,22 +107,34 @@ Open <http://127.0.0.1:8090>. For the full tour — four simulated clusters and 
 
 ## Status
 
-Version 0.34, first release. Checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
-TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions. It has not run
+Version 0.35, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; version 0.35 was checked by the full test
+suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench. It has not run
 on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
+
+## What's next
+
+- More lab scenarios: a disk that fills up, a rebalance with its safeguards.
+- One short video per use case, shot on the lab.
+- A try of the assistant with a local model server.
+- The assistant inside the side panel.
+
+Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
+questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.
 
 ## Disclaimer
 
 Koncierge is a beta. Despite the care taken — a preview, a confirmation and a trace for every action, approvals, safeguards
 that refuse to act on a reading they cannot confirm — it has never run on a production cluster.
 
-- **Use it at your own risk.** It comes with no warranty of any kind (sections 15 and 16 of the [license](LICENSE)): the
+- **Use it at your own risk.** It comes with no warranty of any kind (sections 7 and 8 of the [license](LICENSE)): the
   author is not liable for any harm to your clusters or your data.
 - **Actions are off by default.** Nothing changes a cluster unless you set `actions.enabled`. Try them first on a cluster you
   can afford to break.
 - **No commitment.** No promise of security fixes, bug fixes or new features, nor of any delay.
 - **Built with AI.** The author wrote the specification and the framing, steered the work and checked the result; the code
-  itself was written by AI, and not every line has been reviewed by a human.
+  itself was written by AI, and not every line has been reviewed by a human. How it is checked, and what the tests do not
+  cover: [security and trust](docs/en/1-understand/security-and-trust.md).
 
 ## Support the project
 
@@ -122,4 +143,6 @@ Koncierge is free. Keeping it alive and making it grow has a cost, AI included. 
 
 ## License
 
-Copyright © 2026 GNocent. Released under the [AGPL-3.0](LICENSE). Contributing: [develop](docs/en/develop.md).
+Copyright © 2026 GNocent. Released under the [Apache License 2.0](LICENSE). Contributing: [develop](docs/en/develop.md).
+
+The interface embeds two fonts under the SIL OFL 1.1: Bai Jamjuree (`web/public/licenses/LICENSE-Bai-Jamjuree.txt`) and IBM Plex Sans (`web/public/licenses/LICENSE-IBM-Plex-Sans.txt`).

@@ -5,6 +5,7 @@
   import { session } from './lib/session.svelte';
   import { clusters } from './lib/clusters.svelte';
   import { t } from './lib/i18n';
+  import Mesh from './components/frame/Mesh.svelte';
   import Header from './components/Header.svelte';
   import Home from './pages/Home.svelte';
   import Cluster from './pages/Cluster.svelte';
@@ -100,6 +101,7 @@
   {/snippet}
   <!-- The frame: the server banners are above line 1, in the flow of the page. -->
   {@render strips()}
+  <Mesh />
   <Header />
   <div class="workspace" class:assisting={session.info?.assistant?.panel && assistant.open}>
   <main class:frozen={health.down}>
@@ -171,6 +173,10 @@
     padding: 1rem 1.25rem 3rem;
     max-width: 2400px;
     margin: 0 auto;
+  }
+  /* The fixed foot is already cleared by the padding of `body` (app.css): no second room under the content. */
+  :global(:root:has(footer.foot)) main {
+    padding-bottom: 0;
   }
   /* In the frame the screen starts under line 1: the header of the screen and the content bring their own room. */
   main {

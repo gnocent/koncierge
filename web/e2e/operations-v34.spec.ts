@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
 import { todo } from './frame-helpers';
@@ -313,5 +314,26 @@ test.describe('the leaders away, one place', () => {
     await expect(page).not.toHaveURL(/block=/);
     await expect(page.getByTestId('leadership-away-back')).toHaveCount(1);
     await expect(page.getByTestId('operations-block-versions')).toHaveAttribute('href', /\/c\/maintenance\/versions/);
+  });
+});
+
+test.describe('« Exporter l\'historique »', () => {
+  const ended = { id: 33, cluster: 'maintenance', scope: { brokers: [1, 2] }, parallel: 1, author: 'admin', created: Date.now() - 9 * HOUR, kind: 'version_upgrade', unit: 'broker', start: Date.now() - 9 * HOUR, end: Date.now() - 6 * HOUR, started: Date.now() - 9 * HOUR, ended: Date.now() - 7 * HOUR, ended_by: 'person', closer: 'admin', state: 'ended', units: { checked: 2 }, reported: true };
+
+  test('the history has the button in its bar, and the file holds one row for each operation of the period, whole', async ({ page }) => {
+    await login(page);
+    await page.route('**/api/v1/clusters/maintenance/operations?*', (route) => route.fulfill({ json: list({ operations: [ended] }) }));
+    await page.route(/\/api\/v1\/clusters\/maintenance\/operations\/\d+$/, (route) => route.fulfill({ json: { operation: ended, state: 'ended', defs: [], units: [] } }));
+    await page.goto('/c/maintenance/operations?block=history&win=24h');
+    const button = page.getByTestId('action-bar').getByTestId('export-button');
+    await expect(button).toHaveCount(1);
+    await button.click();
+    await page.getByTestId('export-format-json').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-go').click()]);
+    expect(download.suggestedFilename()).toContain('operations');
+    const got = JSON.parse(readFileSync(await download.path(), 'utf8'));
+    expect(got.view).toBe('operations');
+    expect(got.items).toHaveLength(1);
+    expect(got.items[0]).toMatchObject({ id: 33, kind: 'version_upgrade', state: 'ended', author: 'admin', closer: 'admin', units: { checked: 2 } });
   });
 });

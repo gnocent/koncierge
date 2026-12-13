@@ -270,7 +270,7 @@ func TestTheAgentCanDoNothing(t *testing.T) {
 			t.Errorf("%s as alice, who operates b: %s", tool.Name, body)
 		}
 	}
-	if prepares != 20 { // plan_topic_config (v30, C2), plan_group_deletion, plan_group_remove_member and plan_offsets_restore (v30, B2b) join the six; plan_topic_purge, plan_topic_partitions and plan_topic_copy (v31, C3a); plan_operation (v31, F2); plan_retry, plan_cancel_outside and plan_unthrottle (v32, F1c); plan_annotation (v33, D4a); plan_demote and plan_demote_back (v33, F3a)
+	if prepares != 22 { // plan_topic_config (v30, C2), plan_group_deletion, plan_group_remove_member and plan_offsets_restore (v30, B2b) join the six; plan_topic_purge, plan_topic_partitions and plan_topic_copy (v31, C3a); plan_operation (v31, F2); plan_retry, plan_cancel_outside and plan_unthrottle (v32, F1c); plan_annotation (v33, D4a); plan_demote and plan_demote_back (v33, F3a); plan_alerts_seen and plan_silence_cluster (v35, E-R1, E-R2)
 		t.Errorf("%d tools prepare", prepares)
 	}
 	if n := len(b.cat.plans.plans); n != 0 {

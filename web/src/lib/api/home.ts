@@ -1068,6 +1068,20 @@ export interface FleetItem {
   memo_at?: number;
   failing_since?: number;
   found?: 'identity' | 'lines';
+  /** The strip of the levels over the span asked; absent without a history. */
+  levels?: FleetLevels;
+}
+
+export type FleetSpan = '24h' | '7d';
+export interface FleetLevelSlot {
+  level: '' | 'unreachable' | 'high' | 'medium' | 'low';
+  no_history?: boolean;
+}
+export interface FleetLevels {
+  span: FleetSpan;
+  from_ms: number;
+  to_ms: number;
+  slots: FleetLevelSlot[];
 }
 
 export interface FleetEnv {
@@ -1096,6 +1110,28 @@ export interface FleetBlock {
   operations: FleetOperation[];
   summary: FleetSummary;
   band: Bucket[];
+  /** The last 24 h in msg/s, 48 points of 30 min, the last ending now; null where nothing was measured. */
+  rates?: FleetRates;
+  /** Racks, hosts and brokers of the last reading kept in memory; absent before a first reading. */
+  topology?: FleetTopology;
+}
+
+export interface FleetRates {
+  produced: (number | null)[];
+  read: (number | null)[];
+}
+
+export interface FleetTopologyBroker {
+  id: number;
+  /** False when the collection set the broker aside (it is silent). */
+  online: boolean;
+  /** Share used (0-100) of its fullest log directory; absent when not known. */
+  disk?: number;
+}
+
+export interface FleetTopology {
+  /** A cluster that declares no rack has one rack whose name is empty. */
+  racks: { name: string; hosts: { name: string; brokers: FleetTopologyBroker[] }[] }[];
 }
 
 /** A line of the next actions; a cluster that cannot be seen has the kinds cluster_unreachable, cluster_failed and cluster_never. */
@@ -1125,6 +1161,7 @@ export interface FleetQuery {
   q?: string;
   sort?: FleetSort;
   limit?: number;
+  span?: FleetSpan;
 }
 
 /** The live reading of the disk of a broker, shared by the screens that ask for it within a few seconds (no signal: each caller checks its own). */
@@ -1133,7 +1170,7 @@ const SHARED_DISK_MS = 3000;
 
 export const homeApi = {
   /** The fleet for the home screen: read from the memo of the server, no cluster is asked. */
-  fleet: (p: FleetQuery = {}, s?: AbortSignal) => get<Fleet>('/fleet', { env: p.env, q: p.q, sort: p.sort, limit: p.limit }, s),
+  fleet: (p: FleetQuery = {}, s?: AbortSignal) => get<Fleet>('/fleet', { env: p.env, q: p.q, sort: p.sort, limit: p.limit, span: p.span }, s),
   /** The bodies of the blocks in view (60 at most): an identifier without a role is not in the answer. */
   fleetBlocks: (ids: string[], s?: AbortSignal) => get<{ blocks: FleetBlock[] }>('/fleet/blocks', { ids: ids.join(',') }, s).then((r) => r.blocks),
   clusters: (s?: AbortSignal) => get<{ items: ClusterSummary[] | null }>('/clusters', {}, s).then((r) => r.items ?? []),

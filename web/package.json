@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "description": "Koncierge web UI (built into web/dist and embedded in the koncierge binary)",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=24"
   },
@@ -17,7 +17,6 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans": "5.3.0",
     "@fontsource/jetbrains-mono": "5.3.0",
     "d3-sankey": "0.12.3"
   },

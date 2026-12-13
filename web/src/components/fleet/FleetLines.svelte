@@ -11,7 +11,8 @@
   import FleetFigures from './FleetFigures.svelte';
   import FleetOps from './FleetOps.svelte';
 
-  let { c, body }: { c: FleetItem; body: FleetBlock } = $props();
+  // `notes`: only what is to come, absorbed or under way (the control tile draws the rest itself).
+  let { c, body, notes = false }: { c: FleetItem; body: FleetBlock; notes?: boolean } = $props();
 
   const s = $derived(body.summary);
   const risks = $derived(body.lines.filter((l) => l.class === 'risk'));
@@ -41,17 +42,17 @@
       </div>
     {/if}
   {/if}
-  {#if body.band.length}
+  {#if !notes && body.band.length}
     <div class="band" data-testid={`fleet-band-${c.id}`}><HealthBand buckets={body.band} height={14} /></div>
   {/if}
-  {#if c.state !== 'ok' && c.totals.brokers}
+  {#if !notes && c.state !== 'ok' && c.totals.brokers}
     <!-- Unreachable: what the last capture knew, dimmed, and said so. -->
     <p class="stale-t muted" data-testid={`fleet-stale-${c.id}`}><CurveIcon name="hourglass" size={14} testid="fleet-stale-picto" /> {t('fleet.stale', { at: dateTime(c.last_contact) })}</p>
   {/if}
-  {#if c.state === 'ok' || c.totals.brokers}
+  {#if !notes && (c.state === 'ok' || c.totals.brokers)}
     <p class="sum muted" class:stale={c.state !== 'ok'} data-testid={`fleet-summary-${c.id}`}><FleetFigures {c} {s} /></p>
   {/if}
-  {#if c.state === 'ok'}<Ecosystem {c} {s} />{/if}
+  {#if !notes && c.state === 'ok'}<Ecosystem {c} {s} />{/if}
 </div>
 
 <style>

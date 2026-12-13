@@ -1,12 +1,10 @@
 <script lang="ts">
   // The next actions: one line per problem or risk to come, across the whole fleet, in the order the server gave (the environment
   // first, the clusters that cannot be seen, the marked objects, then the level). It orders nothing; it words and links.
-  import type { FleetAction, Issue } from '../../lib/api';
-  import { lineTarget } from '../../lib/fleet';
+  import type { FleetAction } from '../../lib/api';
+  import { actionHref, actionTitle, lineTarget } from '../../lib/fleet';
   import { fleetView } from '../../lib/fleetView.svelte';
-  import { issueTitle } from '../../lib/issues';
   import { t, type Key } from '../../lib/i18n';
-  import { href } from '../../lib/router.svelte';
   import Info from '../Info.svelte';
   import GoMark from './GoMark.svelte';
 
@@ -16,14 +14,8 @@
   const actions = $derived(fleetView.fleet?.actions);
   const lines = $derived(all ? (actions?.items ?? []) : (actions?.items ?? []).slice(0, shown));
 
-  function title(a: FleetAction): string {
-    if (a.kind === 'cluster_unreachable' || a.kind === 'cluster_failed' || a.kind === 'cluster_never') return t(`fleet.action.${a.kind}` as Key);
-    return issueTitle(a as unknown as Issue);
-  }
-  const go = (a: FleetAction) => {
-    const to = lineTarget(a.cluster, a);
-    return href(to.path, to.query);
-  };
+  const title = actionTitle;
+  const go = (a: FleetAction) => actionHref(a);
 </script>
 
 {#if actions}

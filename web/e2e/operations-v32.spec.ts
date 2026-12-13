@@ -371,7 +371,7 @@ test.describe('en tête et accueil : l’opération déclarée', () => {
       for (const b of j.blocks ?? []) if (b.id === 'maintenance') b.operations = [declared, { kind: 'throttle', rate: 1_000_000, brokers: [1, 2] }, ...(b.operations ?? [])];
       await route.fulfill({ response: r, json: j });
     });
-    await page.goto('/');
+    await page.goto('/?as=full');
     const b = page.getByTestId('fleet-block-maintenance');
     await b.scrollIntoViewIfNeeded();
     await expect(b.getByTestId('fleet-op-declared-maintenance')).toContainText('Correctifs du système : 4 unités faites sur 6');

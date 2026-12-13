@@ -1,16 +1,24 @@
-/* Embedded OFL fonts: no external request (air-gapped production). */
-@import '@fontsource/ibm-plex-sans/latin-400.css';
-@import '@fontsource/ibm-plex-sans/latin-500.css';
-@import '@fontsource/ibm-plex-sans/latin-600.css';
-@import '@fontsource/ibm-plex-sans/latin-ext-400.css';
-@import '@fontsource/ibm-plex-sans/latin-ext-500.css';
-@import '@fontsource/ibm-plex-sans/latin-ext-600.css';
+/* Embedded OFL fonts (licences in assets/fonts): no external request (air-gapped).
+   Bai Jamjuree is the interface font; digits come from IBM Plex Sans through
+   'Koncierge Digits' (digits only), because Bai Jamjuree has no fixed-width digits. */
 @import '@fontsource/jetbrains-mono/latin-400.css';
+@font-face { font-family: 'Bai Jamjuree'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/bai-jamjuree-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Bai Jamjuree'; font-style: normal; font-weight: 500; font-display: swap; src: url('./assets/fonts/bai-jamjuree-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Bai Jamjuree'; font-style: normal; font-weight: 600; font-display: swap; src: url('./assets/fonts/bai-jamjuree-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Bai Jamjuree'; font-style: normal; font-weight: 700; font-display: swap; src: url('./assets/fonts/bai-jamjuree-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url('./assets/fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url('./assets/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('./assets/fonts/ibm-plex-sans-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Koncierge Digits'; font-style: normal; font-weight: 400; font-display: swap; unicode-range: U+0030-0039; src: url('./assets/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Koncierge Digits'; font-style: normal; font-weight: 500; font-display: swap; unicode-range: U+0030-0039; src: url('./assets/fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Koncierge Digits'; font-style: normal; font-weight: 600; font-display: swap; unicode-range: U+0030-0039; src: url('./assets/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Koncierge Digits'; font-style: normal; font-weight: 700; font-display: swap; unicode-range: U+0030-0039; src: url('./assets/fonts/ibm-plex-sans-latin-700-normal.woff2') format('woff2'); }
 
 /* Design tokens. Components only use tokens: one place sets the look of
    both themes. Motion only animates transform and opacity (no reflow). */
 :root {
-  --font: 'IBM Plex Sans', system-ui, sans-serif;
+  --font: 'Koncierge Digits', 'Bai Jamjuree', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --bg: #f3f5fa;
@@ -41,8 +49,8 @@
      neutral. *-ink is the same meaning for text, darker to stay readable. */
   --ok: #2e9468;
   --ok-ink: #1c7a52;
-  --warn: #d98a12;
-  --warn-ink: #96590a;
+  --warn: #f0a93b;
+  --warn-ink: #8f5508;
   --bad: #d43b3b;
   /* A span announced by a person is hatched in pink on the curves, which is neither a fault nor a change. */
   --mark-announce: #d9548f;
@@ -72,6 +80,8 @@
   --series-5: #88358e;
   --series-6: #54b3fd;
   --series-7: #733ea4;
+  /* The violet of what is to come, as a text and a fill on the glass: the series colour in light, a lighter one in dark (4.5:1). */
+  --up-ink: var(--series-7);
   --series-8: #dd84e2;
   /* The pictograms before the title of a curve (lib/pictos.ts): their colours are their own, between
      sky blue and magenta and never a colour of a state; only the outline and the paper follow the theme. */
@@ -79,6 +89,11 @@
   --pic-paper: #ffffff;
   --panel: #ffffff;
   --well: #f4f6fa;
+  /* The frame (menu lines, title line, right column, summary blocks, folded strip): the surface at 80 %, so the mesh shows through; plain on a plain page. */
+  --chrome: color-mix(in srgb, var(--surface) 80%, transparent);
+  /* The lines of the frame (title, menus, right column): the same as --chrome, but fully open on the mesh so it shows as in the centre. */
+  --frame: var(--chrome);
+  --frame-blur: blur(16px) saturate(1.6);
   --tile: #ffffff;
   --tile-border: rgb(23 32 56 / 12%);
   --hatch-size: 10px;
@@ -106,6 +121,8 @@
   --t3: 15px;
   --t4: 18px;
   --t5: 24px;
+  /* the display size: the name of the product on the login screen, nothing else */
+  --t6: 44px;
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -173,6 +190,7 @@
   --series-5: #95419a;
   --series-6: #1899ec;
   --series-7: #7f4bb1;
+  --up-ink: #b58be0;
   --series-8: #c26cc7;
   --pic-line: #c3cdf0;
   --pic-paper: #d5ddf5;
@@ -204,6 +222,15 @@ body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+/* The mesh (Mesh.svelte) sits under the body: the body lets it through, <html> keeps the page colour. */
+:root[data-mesh] body {
+  background: transparent;
+}
+:root[data-mesh] {
+  --frame: transparent;
+  --frame-blur: none;
 }
 
 ::selection {

@@ -22,7 +22,7 @@ test('API calls cut in the browser: the grey strip, the pastille unknown, the co
   await expect(badge).toHaveAttribute('data-level', 'unknown');
   await expect(badge).toContainText('inconnue');
   // The content stays, readable.
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
   // It is neither red nor orange: its words are the server's, not a cluster's.
   await expect(strip).not.toContainText('Surveillance compromise');
   // The three messages are told apart: the one of a mute broker or a refused source never reads like this one.

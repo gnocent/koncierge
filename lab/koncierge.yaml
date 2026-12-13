@@ -1,0 +1,17 @@
+# Koncierge configuration for the lab (lab/compose.yaml).
+#   koncierge check -config lab/koncierge.yaml
+#   koncierge serve -config lab/koncierge.yaml
+server:
+  # On this machine only.
+  listen: 127.0.0.1:8090
+  data_dir: lab-data
+
+auth:
+  # No sign-in: everyone is an operator. Accepted only because the server listens on the loopback address.
+  mode: none
+
+clusters:
+  - id: lab
+    name: Lab
+    bootstrap: [localhost:19092, localhost:19093, localhost:19094]
+    # No actions block: actions are closed (the default), so Koncierge only reads.

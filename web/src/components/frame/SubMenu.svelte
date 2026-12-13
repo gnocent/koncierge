@@ -134,7 +134,8 @@
     box-sizing: border-box;
     height: var(--ln2-h);
     overflow: hidden;
-    background: var(--panel);
+    background: var(--frame);
+    backdrop-filter: var(--frame-blur);
     border-bottom: 1px solid var(--border);
   }
   .scroller {

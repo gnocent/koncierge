@@ -5,6 +5,8 @@
   // From here one can also elect the preferred leaders, and open the reassignments.
   import { untrack } from 'svelte';
   import { windowMs } from '../components/TimeBand.svelte';
+  import ExportButton from '../components/ExportButton.svelte';
+  import { snapshotJob, type Format } from '../lib/export';
   import ActionBar, { type ActionItem } from '../components/frame/ActionBar.svelte';
   import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
   import FilterLine from '../components/frame/FilterLine.svelte';
@@ -285,6 +287,27 @@
     },
     { id: 'moves', libelle: t('operation.launch.rebalance'), href: keep(`${base}/moves`), testid: 'operation-launch-moves' },
   ]);
+  // « Exporter l'historique »: one row per operation of the period on screen, with its units counted by state.
+  const operationRows = () =>
+    (list?.operations ?? []).map((o) => ({
+      id: o.id,
+      kind: o.kind,
+      unit: o.unit,
+      scope: o.scope,
+      parallel: o.parallel,
+      state: o.state,
+      start: o.start,
+      end: o.end,
+      started: o.started,
+      ended: o.ended,
+      ended_by: o.ended_by,
+      author: o.author,
+      closer: o.closer,
+      note: o.note,
+      units: o.units,
+      reported: o.reported,
+    }));
+  const exportOperations = (as: Format, when: number) => snapshotJob({ cluster, view: 'operations', at: when, filters: {}, format: as === 'csv' ? 'csv' : 'json', items: operationRows });
   // The report of a reassignment (`job=`), or of the operation that ended and is in front, is read in the column on the right.
   const historyReport = $derived(!!current && currentShown && current.state === 'ended' && detail?.operation.id === current.id && !!detail.report);
   const closeReport = () => router.set(wantedJob !== undefined ? { job: null } : seenGroup ? { seen: null } : { op: null });
@@ -396,7 +419,11 @@
 {/snippet}
 
 {#snippet bar()}
-  <ActionBar items={barItems} />
+  <ActionBar items={barItems}>
+    {#if pane === 'history' && list?.operations?.length}
+      <ExportButton {cluster} view="operations" title={t('export.title.operations')} at={undefined} filters={{}} formats={[{ id: 'csv' }, { id: 'json' }]} start={exportOperations} what={t('export.what.operations')} />
+    {/if}
+  </ActionBar>
 {/snippet}
 
 <Screen id={screenId} {fil} {etat} aide={t('pagehelp.operations')} volets={panes} actions={bar} droite={pane === 'history' && (wantedJob !== undefined || !!seenGroup || historyReport) ? bilan : pane === 'follow' && !router.query.get('at') ? side : undefined}>

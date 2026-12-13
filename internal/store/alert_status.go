@@ -99,3 +99,15 @@ func (s *Store) EpisodeCluster(ctx context.Context, id int64) (string, error) {
 	}
 	return cluster, err
 }
+
+// MarkAllSeen notes that a person opened every alert going on of a cluster, as MarkSeen does for one:
+// the ones they had already opened keep their first time. It gives how many were newly seen.
+func (s *Store) MarkAllSeen(ctx context.Context, cluster, user string, at int64) (int, error) {
+	res, err := s.Meta.ExecContext(ctx, `INSERT OR IGNORE INTO alert_seen(episode, user_name, at_ms)
+		SELECT id, ?, ? FROM alert_episode WHERE cluster = ? AND closed_ms = 0`, user, at, cluster)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}

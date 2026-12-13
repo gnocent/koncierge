@@ -18,7 +18,8 @@
     bottom: 0;
     z-index: 20;
     height: var(--foot-h);
-    background: var(--panel);
+    background: var(--chrome);
+    backdrop-filter: blur(16px) saturate(1.6);
     border-top: 1px solid var(--border);
   }
   .inner {

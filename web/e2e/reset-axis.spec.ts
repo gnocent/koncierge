@@ -222,6 +222,9 @@ test('the row of the hours under the strip sets the date, and so does the axis o
   let hours = (await axis(page).locator('.ax').boundingBox())!;
   // What the page reads around the axis may still move it: the pointer follows.
   await expect(async () => {
+    // The foot is fixed over the bottom of the window and the page keeps no room of its own under the content (v35): the row is brought
+    // above it, as a reader scrolls to it, before the pointer is posed there.
+    await axis(page).locator('.ax').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     at = await inData(page);
     hours = (await axis(page).locator('.ax').boundingBox())!;
     await page.mouse.move(at.x, hours.y + hours.height / 2);

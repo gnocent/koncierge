@@ -490,26 +490,36 @@ func (c *Cluster) liveIssues(ctx context.Context) (issues []diag.Issue, known bo
 
 // diagnose is the pass itself: it reads the collection and the history, and stores the memo when it goes through.
 func (c *Cluster) diagnose(ctx context.Context) (issues []diag.Issue, known bool, err error) {
+	items, in, known, err := c.issuesNow(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if in != nil {
+		c.correlate(*in, items)
+	}
+	c.remember(ctx, items, in)
+	return items, known, nil
+}
+
+// issuesNow makes the diagnosis alone: the problems of the latest reading and the input they were drawn from (nil before
+// the first reading of the topology, when only the unread ones are told). It stores nothing.
+func (c *Cluster) issuesNow(ctx context.Context) (items []diag.Issue, in *diag.Input, known bool, err error) {
 	snap := c.coll.Latest()
 	if snap.Topology == nil {
-		items := c.unreadIssues()
-		c.remember(ctx, items, nil)
-		return items, false, nil
+		return c.unreadIssues(), nil, false, nil
 	}
 	v := &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap}
-	in, err := c.input(ctx, v)
+	inp, err := c.input(ctx, v)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	// The alerts go to the teams of all the objects of a problem, not of the fifty it shows.
-	in.Teams = c.teamsNow()
-	items, err := c.issuesOf(ctx, v, in)
+	inp.Teams = c.teamsNow()
+	items, err = c.issuesOf(ctx, v, inp)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	c.correlate(in, items)
-	c.remember(ctx, items, &in)
-	return items, true, nil
+	return items, &inp, true, nil
 }
 
 // correlate says which root problem each problem coincides with (diag.Correlate). Without a root nothing is computed, and

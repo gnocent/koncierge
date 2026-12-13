@@ -63,6 +63,10 @@ type FleetBlock struct {
 	Summary    FleetSummary     `json:"summary"`
 	// Band is the health of the last 24 hours, in half-hours, from the history.
 	Band []store.Bucket `json:"band"`
+	// Rates are the last 24 hours of the flow (msg/s, half-hours); absent without a history.
+	Rates *FleetRates `json:"rates,omitempty"`
+	// Topology is the racks, hosts and brokers of the last reading; absent before a first one.
+	Topology *FleetTopology `json:"topology,omitempty"`
 }
 
 // withoutLinePaths takes the path of the data directory out of the lines, as withoutPaths does for the problems of
@@ -99,6 +103,8 @@ func (c *Cluster) blockOf(ctx context.Context, operator bool) FleetBlock {
 			}
 		}
 		b.Lines = withoutLinePaths(b.Lines, operator)
+		b.Rates = c.ratesNow()
+		b.Topology = c.topologyWith(ctx)
 	}
 	return b
 }

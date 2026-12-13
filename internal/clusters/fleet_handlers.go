@@ -60,6 +60,8 @@ type fleetItem struct {
 	// Found says why the search kept the cluster: "identity" (its name, id or environment) or "lines" (the objects of
 	// some of its problems); empty without a search.
 	Found string `json:"found,omitempty"`
+	// Levels is the strip of the levels of the problems over the span asked; absent without a history.
+	Levels *FleetLevels `json:"levels,omitempty"`
 }
 
 // fleetEntry is a cluster of the list with what the order and the search need.
@@ -207,6 +209,14 @@ func (h *handlers) fleet(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, api.BadRequest("sort must be sick, env, name or activity"))
 		return
 	}
+	span := q.Get("span")
+	if span == "" {
+		span = "24h"
+	}
+	if _, ok := levelSpans[span]; !ok {
+		h.s.Fail(w, r, api.BadRequest("span must be 24h or 7d"))
+		return
+	}
 	var envs []string
 	for _, e := range api.ListParam(r, "env") {
 		if e != EnvNone && !slices.Contains(config.Environments, e) {
@@ -238,6 +248,7 @@ func (h *handlers) fleet(w http.ResponseWriter, r *http.Request) {
 	items := make([]fleetItem, len(list))
 	for i, e := range list {
 		items[i] = e.item
+		items[i].Levels = e.c.levels(r.Context(), span)
 	}
 	limit, err := api.IntParam(r, "limit", maxActions, 1, maxActions)
 	if err != nil {

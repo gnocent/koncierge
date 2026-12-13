@@ -17,7 +17,7 @@ test.describe('captures', () => {
     for (const [w, h] of widths) {
       await page.setViewportSize({ width: w, height: h });
       for (const [name, path, ready] of [
-        ['parc', '/', 'fleet-summary'],
+        ['parc', '/', 'fleet-summary-sentence'],
         ['sante', '/koncierge/health', 'screen'],
         ['droits', '/koncierge/rights', 'screen'],
         ['reglages', '/settings?section=teams', 'settings-view-sections'],

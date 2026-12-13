@@ -45,7 +45,7 @@ export interface Mark {
 
 /** One colour by kind, as a token of the theme with its fallback, so that the dark theme redefines it. */
 export const MARK_COLOURS: Record<MarkKind, string> = {
-  change: 'var(--mark-change, #d98a12)',
+  change: 'var(--mark-change, #f0a93b)',
   gesture: 'var(--mark-gesture, #4655d4)',
   declared: 'var(--mark-declared, #8b5cf6)',
   note: 'var(--mark-note, #0ea5c6)',

@@ -180,6 +180,6 @@
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .row button { padding: 0.2rem 0.8rem; border-radius: 999px; font-size: 0.85rem; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--panel); color: var(--menu-ink); cursor: pointer; }
   .row .go { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .conflict { display: grid; gap: 0.3rem; padding: 0.5rem 0.7rem; border: 1px solid var(--warn, #d98a12); border-radius: var(--radius); background: color-mix(in srgb, var(--warn, #d98a12) 10%, var(--panel)); }
+  .conflict { display: grid; gap: 0.3rem; padding: 0.5rem 0.7rem; border: 1px solid var(--warn, #f0a93b); border-radius: var(--radius); background: color-mix(in srgb, var(--warn, #f0a93b) 10%, var(--panel)); }
   .err { color: var(--danger, #c0392b); font-size: 0.9rem; }
 </style>

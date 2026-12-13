@@ -3,11 +3,13 @@ import type { Locator, Page } from '@playwright/test';
 // Utilities of the home of the fleet, valid before and after the v34 change of the home (lot H1): the specs go through them, so the
 // product changes in one place.
 
-/** Enters a cluster from the home: the button « Entrer » if there is one, else the link of the header of the block. */
+/** Enters a cluster from the home: the button « Entrer » of its tile (v35 views, or the former tile under ?as=full), else
+ * the link of the header of the block. */
 export async function enter(page: Page, id: string): Promise<void> {
-  const button = page.getByTestId(`fleet-enter-${id}`);
-  if ((await button.count()) > 0) await button.click();
-  else await page.getByTestId(`fleet-block-${id}`).locator('a.cluster').click();
+  await page
+    .locator(`[data-testid="fleet-enter-${id}"], [data-cluster="${id}"] a.enter[data-testid$="-enter"], [data-testid="fleet-block-${id}"] a.cluster`)
+    .first()
+    .click();
 }
 
 /** Opens the detail of a cluster and returns it, read on the page (in v33 it is in the block, after the change in the column). */

@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 test('outside a cluster there is no band for the menu', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
   await expect(page.getByTestId('menu-band')).toHaveCount(0);
   await page.goto('/audit');
   await expect(page.locator('header').first()).toBeVisible();
@@ -17,7 +17,8 @@ test('outside a cluster there is no band for the menu', async ({ page }) => {
 
 test('the list of the clusters says a cut identifier whole in a bubble', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
+  // The block of the cluster is the one of the full view (`?as=full`): the default view is the Control tiles.
+  await page.goto('/?as=full');
   await expect(page.locator('.fleet-block').first()).toBeVisible();
   const ids = page.locator('.fleet-block .id');
   const cut = await ids.evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent ?? ''));
@@ -73,7 +74,7 @@ test.describe('what stays on top', () => {
 
   test('outside a cluster there are no domains', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
     await expect(page.locator('nav.domains')).toHaveCount(0);
     await expect(page.getByTestId('menu-band').locator('a')).toHaveCount(0);
     await page.goto('/audit');

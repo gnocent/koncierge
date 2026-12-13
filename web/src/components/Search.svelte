@@ -237,7 +237,7 @@
        cluster to its ellipsis. Below, the cluster gives way; the pastille of the health and the domains never do. */
     flex: 1000 1 3.5rem;
     min-width: 3.5rem;
-    max-width: min(19rem, 24vw);
+    max-width: min(14.25rem, 18vw);
   }
   .icon {
     position: absolute;

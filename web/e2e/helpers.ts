@@ -8,13 +8,13 @@ export async function login(page: Page, user = 'admin') {
   await page.getByLabel('Utilisateur').fill(user);
   await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
   // The language stays in the account (the profile wins over the localStorage, session.svelte.ts): a test stopped half-way through
   // a switch, or one that wrote English, must not leave the next ones in English. English is already applied in memory: reload.
   if ((await readPrefs(page)).lang === 'en') {
     await putLang(page, 'fr');
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
   }
 }
 

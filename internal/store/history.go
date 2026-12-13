@@ -43,6 +43,8 @@ type History struct {
 	weeks map[string]*weekDB // open week databases by key
 	keys  []Week             // every week file on disk, oldest first
 
+	issueMu  sync.Mutex             // the writes of the issue intervals (history_issues.go)
+	carried  string                 // key of the week file whose carry of the issues is known done (under issueMu)
 	imu      sync.Mutex             // ingestion: the mirror and the writes
 	cs       *cstate                // nil: dropped after an error, reloaded at the next use
 	lastSeen atomic.Int64           // last non-failed capture

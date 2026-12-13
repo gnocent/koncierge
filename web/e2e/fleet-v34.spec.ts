@@ -22,13 +22,13 @@ const order = (page: Page) => page.locator('[data-testid^="fleet-block-"]').eval
 
 test('the cluster of the address is asked for at the first reading, though its block is out of view', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 1500 });
-  await page.goto('/');
+  await page.goto('/?as=full');
   await expect(page.getByTestId('fleet-grid')).toBeVisible();
   const ids = await order(page);
   expect(ids.length).toBeGreaterThan(12);
   const last = ids[ids.length - 1];
   const asked = watchBlocks(page);
-  await page.goto(`/?cluster=${last}`);
+  await page.goto(`/?as=full&cluster=${last}`);
   await expect(page.getByTestId('fleet-grid')).toBeVisible();
   await expect.poll(() => asked, { timeout: 15_000 }).toContain(last);
   const below = await page.getByTestId(`fleet-block-${last}`).evaluate((e) => e.getBoundingClientRect().top > window.innerHeight);
@@ -36,7 +36,7 @@ test('the cluster of the address is asked for at the first reading, though its b
 });
 
 test('the state of the screen follows the figures, and the first thing to see is the first next action', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?as=full');
   await expect(page.getByTestId('fleet-grid')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Parc des clusters' })).toHaveCount(1);
   const n = async (id: string) => Number(await page.getByTestId(`fleet-sum-${id}`).locator('.valeur').innerText());
@@ -51,7 +51,7 @@ test('the state of the screen follows the figures, and the first thing to see is
 
 test('the head of a block says the identifier and the Kafka version, the levels are bars', async ({ page }) => {
   test.setTimeout(120_000); // the body of a block comes with the memo of its cluster
-  await page.goto('/');
+  await page.goto('/?as=full');
   const b = page.getByTestId('fleet-block-banc');
   await b.scrollIntoViewIfNeeded();
   await expect(b.locator('.id')).toHaveText('banc');
@@ -64,7 +64,7 @@ test('the head of a block says the identifier and the Kafka version, the levels 
 
 test('the figures of a cluster: produced and read on one scale, the storage as a gauge, the totals with pictograms', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
+  await page.goto('/?as=full');
   await page.getByTestId('fleet-block-banc').scrollIntoViewIfNeeded();
   const f = page.getByTestId('fleet-figures-banc');
   await expect(f).toBeVisible({ timeout: 90_000 });
@@ -77,7 +77,7 @@ test('the figures of a cluster: produced and read on one scale, the storage as a
 
 test('each kind of line of a block has its mark, and the lines of the plan stay', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
+  await page.goto('/?as=full');
   const b = page.getByTestId('fleet-block-banc');
   await b.scrollIntoViewIfNeeded();
   await expect(page.getByTestId('fleet-figures-banc')).toBeVisible({ timeout: 90_000 });
@@ -90,7 +90,7 @@ test('each kind of line of a block has its mark, and the lines of the plan stay'
 
 test('a cluster not reached says its cause, its last contact and its last try, and its last figures are dimmed; one never joined has no contact', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/');
+  await page.goto('/?as=full');
   const lost = page.getByTestId('fleet-block-perdu');
   await lost.scrollIntoViewIfNeeded();
   await expect(lost).toHaveAttribute('data-state', 'unreachable', { timeout: 60_000 });
@@ -187,17 +187,17 @@ test('a fleet of one cluster opens its detail of itself, without Close; an ident
     body.environments = body.environments.filter((e: { environment: string }) => e.environment === (one.environment || 'none')).map((e: object) => ({ ...e, clusters: 1 }));
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/');
+  await page.goto('/?as=full');
   const d = page.getByTestId('fleet-detail-banc');
   await expect(d).toBeVisible({ timeout: 60_000 });
   await expect(d.getByTestId('fleet-detail-close-banc')).toHaveCount(0);
   await expect(page).not.toHaveURL(/cluster=/);
-  await page.goto('/?cluster=nope-nothing');
+  await page.goto('/?as=full&cluster=nope-nothing');
   await expect(page.getByTestId('fleet-block-banc')).toBeVisible();
   await expect(page).toHaveURL(/cluster=nope-nothing/);
 });
 
-test('the Compact view is a row for each cluster, the bands aligned, and a click on a row opens its detail', async ({ page }) => {
+test('the Compact view is a row for each cluster, the curves aligned, and a click on a row opens its detail', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/?dense=1');
   const grid = page.getByTestId('fleet-grid');
@@ -209,7 +209,7 @@ test('the Compact view is a row for each cluster, the bands aligned, and a click
   await expect(row.getByTestId('fleet-enter-banc')).toHaveAttribute('href', /\/c\/banc$/);
   for (const l of ['severe', 'warn', 'info', 'upcoming']) await expect(row.getByTestId(`fleet-pill-banc-${l}`)).toHaveAttribute('data-n', /^\d+$/);
   // Aligned from row to row inside the row: the rows now sit in several columns of a grid, so the offset is taken from the row's own edge.
-  const x = (id: string) => page.getByTestId(`fleet-block-${id}`).locator('span.band').evaluate((e) => e.getBoundingClientRect().left - (e.closest('article') as HTMLElement).getBoundingClientRect().left);
+  const x = (id: string) => page.getByTestId(`fleet-block-${id}`).locator('span.curves').evaluate((e) => e.getBoundingClientRect().left - (e.closest('article') as HTMLElement).getBoundingClientRect().left);
   expect(await x('banc')).toBe(await x('flotte'));
   await row.getByTestId('fleet-env-banc').click();
   await expect(page).toHaveURL(/cluster=banc/);
@@ -234,10 +234,10 @@ test('the Table view is the third of the switch, a row for each cluster with bar
   await row.locator('.name').click();
   await expect(page).toHaveURL(/cluster=banc/);
   await expect(page.getByTestId('fleet-detail-banc')).toBeVisible({ timeout: 60_000 });
-  // the address alone brings the view back, and the switch goes back to the blocks
+  // the address alone brings the view back, and the switch goes back to the blocks (v35 R1: the default view, Control)
   await page.goto('/?as=table');
   await expect(page.getByTestId('fleet-table')).toBeVisible();
-  await page.getByTestId('fleet-density-full').click();
+  await page.getByTestId('fleet-view-controle').click();
   await expect(page.getByTestId('fleet-grid')).toBeVisible();
   await expect(page).not.toHaveURL(/as=table/);
 });
@@ -258,6 +258,9 @@ for (const [view, query, rowId] of [
     const asked = watchBlocks(page);
     await page.goto(`/?${query}`);
     await expect(rows.first()).toBeVisible();
+    // v35: the bar and the band of the summary (306 px) come first in every view: at 420 px high no row is on the first screen, so the
+    // first row is brought into view; the last one stays out of view and is still not asked for.
+    await rows.first().scrollIntoViewIfNeeded();
     await expect.poll(() => asked.length, { timeout: 15_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(1500);
     expect(asked).not.toContain(last);
@@ -332,16 +335,19 @@ test.describe('1440 x 900', () => {
 
   test('the first screen holds the band, the tools and the first six blocks; no bar of the domains; the bar of actions is in place; the column is open on the detail with the next actions', async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/');
+    await page.goto('/?as=full');
     await expect(page.getByTestId('fleet-grid')).toBeVisible();
     for (const d of ['exploitation', 'donnees', 'consommation', 'organisation', 'securite', 'hors']) await expect(page.getByTestId(`dom-${d}`)).toHaveCount(0);
     const bottom = async (id: string) => (await page.getByTestId(id).boundingBox())!.y + (await page.getByTestId(id).boundingBox())!.height;
     expect(await bottom('fleet-declare-bar'), 'bottom of the bar of actions').toBeLessThanOrEqual(900);
-    expect(await bottom('fleet-summary'), 'bottom of the band').toBeLessThanOrEqual(900);
     expect(await bottom('fleet-bar'), 'bottom of the tools').toBeLessThanOrEqual(900);
+    expect(await bottom('fleet-syn-band'), 'bottom of the band').toBeLessThanOrEqual(900);
     const ids = (await order(page)).slice(0, 6);
     expect(ids.length).toBe(6);
-    for (const id of ids) expect(await bottom(`fleet-block-${id}`), `bottom of the block ${id}`).toBeLessThanOrEqual(900);
+    // v35: the band of the summary with its 24 h strip (306 px, bounded to five lines) takes the place of the row of six indicators (about
+    // 90 px): the six blocks end at 1021 px measured at 1440 x 900; the first screen holds the band and the first line of blocks.
+    for (const id of ids.slice(0, 3)) expect(await bottom(`fleet-block-${id}`), `bottom of the block ${id}`).toBeLessThanOrEqual(900);
+    for (const id of ids) expect(await bottom(`fleet-block-${id}`), `bottom of the block ${id}`).toBeLessThanOrEqual(1100);
     const side = page.getByTestId('side-panel');
     await expect(side).toBeVisible();
     expect((await side.boundingBox())!.width, 'width of the column').toBeGreaterThanOrEqual(310);
@@ -350,7 +356,7 @@ test.describe('1440 x 900', () => {
   });
 
   test('35 commands at most outside the frame and the blocks', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?as=full');
     await expect(page.getByTestId('fleet-grid')).toBeVisible();
     // The commands of the work zone, not those of the blocks (each carries its own: the identifier, the shortcuts).
     const n = await page
@@ -369,6 +375,9 @@ test.describe('1440 x 900', () => {
     expect(ids.length, 'clusters of the fleet').toBeGreaterThanOrEqual(30);
     // The page of a fleet of 30 ends at the bottom of its thirtieth row (the simulator holds more).
     const end = await page.getByTestId(`fleet-block-${ids[29]}`).evaluate((e) => e.getBoundingClientRect().bottom + window.scrollY);
-    expect(end - 900, 'scroll of the page for 30 rows').toBeLessThanOrEqual(450);
+    // v35: the bar and the band of the summary are above the rows in every view (decision of 13/12): the height counted is that of the
+    // rows, from the top of the grid.
+    const top = await page.getByTestId('fleet-grid').evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+    expect(end - top - 900, 'scroll of the page for 30 rows').toBeLessThanOrEqual(450);
   });
 });

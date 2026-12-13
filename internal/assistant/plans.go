@@ -104,7 +104,7 @@ func (c *Catalogue) servePlan(s *api.Server) http.HandlerFunc {
 
 func planTools() []*Tool {
 	rate := prop("number", fmt.Sprintf("Throttle of the copy, in MiB/s; %d by default.", defaultMiB))
-	return slices.Concat(operationPlanTools(), annotationPlanTools(), outsidePlanTools(), demotionPlanTools(), []*Tool{
+	return slices.Concat(operationPlanTools(), annotationPlanTools(), alertGestureTools(), outsidePlanTools(), demotionPlanTools(), []*Tool{
 		{
 			Name: "plan_move",
 			Description: "Prepares a reassignment of replicas, without running it: the copies of a topic (all its partitions, or some) " +

@@ -1,23 +1,25 @@
 <script lang="ts">
-  import { createRawSnippet, untrack } from 'svelte';
-  import type { FleetAction, Issue } from '../lib/api';
+  import { untrack } from 'svelte';
+  import type { FleetAction, FleetSpan, Issue } from '../lib/api';
   import type { Etat } from '../lib/frame.svelte';
   import Icon from '../components/Icon.svelte';
   import Screen from '../components/frame/Screen.svelte';
-  import FleetBar from '../components/fleet/FleetBar.svelte';
   import FleetBlock from '../components/fleet/FleetBlock.svelte';
   import FleetRow from '../components/fleet/FleetRow.svelte';
   import FleetTable from '../components/fleet/FleetTable.svelte';
   import FleetDetail from '../components/fleet/FleetDetail.svelte';
   import NextActions from '../components/fleet/NextActions.svelte';
-  import FilterLine from '../components/frame/FilterLine.svelte';
-  import type { Groupe } from '../components/frame/FilterDrawer.svelte';
-  import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
+  import SummaryBand from '../components/fleet/SummaryBand.svelte';
+  import SynthesisBar from '../components/fleet/SynthesisBar.svelte';
+  import ControlTile from '../components/fleet/ControlTile.svelte';
+  import TopologyTile from '../components/fleet/TopologyTile.svelte';
+  import HorizonPanel from '../components/fleet/HorizonPanel.svelte';
   import { clusters } from '../lib/clusters.svelte';
+  import type { FleetViewName } from '../lib/fleetAddress';
   import { fleetView } from '../lib/fleetView.svelte';
   import { dateTime } from '../lib/format';
-  import { fleetIndicators } from '../lib/fleetIndicators';
-  import { openedOf } from '../lib/fleetAddress';
+  import { lostCount } from '../lib/fleetSummary';
+  import { fleetViewOf, openedOf, spanOf } from '../lib/fleetAddress';
   import { t, tn, type Key } from '../lib/i18n';
   import { issueTitle } from '../lib/issues';
   import { lineTarget } from '../lib/fleet';
@@ -38,6 +40,19 @@
   $effect(() => {
     const id = openedOf(router.query);
     untrack(() => fleetView.open(id));
+  });
+
+  // The view and the span follow the address too: the back button of the browser changes them with no click.
+  $effect(() => {
+    const view = fleetViewOf(router.query);
+    const span = spanOf(router.query);
+    untrack(() => {
+      if (view !== fleetView.view) fleetView.view = view;
+      if (span !== fleetView.span) {
+        fleetView.span = span;
+        fleetView.reload();
+      }
+    });
   });
 
   /** Back to every cluster: the filters at their defaults, in the address too. */
@@ -66,6 +81,24 @@
   }
 
   // The blocks: the order is the server's. Until its first answer the list of the clusters stands, in its own order.
+  // The one place that decides the component of a view (table is drawn on its own). The tiles of the three views take `item` and
+  // `block`; the former blocks and the rows take `c` and `body`.
+  const cardOf = {
+    controle: ControlTile,
+    topologie: TopologyTile,
+    full: FleetBlock,
+    dense: FleetRow,
+  } as const;
+  /** The rows of the grid that a tile spans (its sections sit on them, by subgrid); 0: a tile that is a flex column of its own. */
+  const SUBROWS = { controle: 7, topologie: 0, full: 0, dense: 0 } as const;
+  const tiled = (v: FleetViewName): v is 'controle' | 'topologie' => v === 'controle' || v === 'topologie';
+  // The right column: its panel by view; the detail of an open cluster takes the place of the panel of the three new views.
+  const panelItems = $derived(fleetView.fleet?.actions.items ?? []);
+  function setSpan(s: FleetSpan) {
+    fleetView.span = s;
+    router.set(fleetView.toUrl());
+    fleetView.reload();
+  }
   const items = $derived(fleetView.fleet?.items ?? null);
   const sum = $derived(fleetView.fleet?.fleet);
   // The cluster that the address opens, if the answer holds it (a filtered or unknown one opens nothing and stays in the address).
@@ -73,20 +106,6 @@
   const alone = $derived(items?.length === 1 && (fleetView.fleet?.environments ?? []).reduce((n, e) => n + e.clusters, 0) === 1);
   const opened = $derived(fleetView.opened ? (items?.find((c) => c.id === fleetView.opened) ?? null) : alone ? items![0] : null);
 
-  // The six indicators: a link each to the first cluster concerned (the filters stay), the share drawn in line with the tokens of the charter.
-  const TONE = { severe: 'var(--bad)', warn: 'var(--warn)' } as Record<string, string>;
-  const gauge = (id: string, parts: { key: string; share: number }[]) =>
-    createRawSnippet(() => ({
-      render: () => {
-        const pct = (x: number) => Math.round(x * 100);
-        const segs = parts
-          .filter((p) => p.share > 0)
-          .map((p, i) => `<i style="display:block;height:100%;width:${pct(p.share)}%;background:${TONE[p.key] ?? 'var(--accent)'};opacity:${i % 2 ? 0.55 : 1}"></i>`)
-          .join('');
-        const total = pct(parts.reduce((n, p) => n + p.share, 0));
-        return `<span role="img" aria-label="${total} %" data-testid="fleet-sum-${id}-gauge" data-part="${total}" style="display:flex;flex:none;align-self:center;width:calc(var(--s5) * 2);height:var(--s1);border-radius:var(--r1);background:var(--border);overflow:hidden">${segs}</span>`;
-      },
-    }));
   // The state of the screen, from the same figures: bad for a cluster not reached or high problems, warn for medium ones; the first
   // next action is the advice. Mute until the first answer and while the reading fails.
   const etat = $derived.by<Etat>(() => {
@@ -99,7 +118,7 @@
     if (!sum || !clusters.loaded) return { niveau: 'mute', texte: t('fleet.state.loading'), court: t('fleet.state.loading.short') };
     if (clusters.list.length === 0) return { niveau: 'mute', texte: t('fleet.state.empty'), court: t('fleet.state.empty.short') };
     if (fleetView.error) return { niveau: 'mute', texte: t('fleet.state.failing'), court: t('fleet.state.failing.short') };
-    const lost = sum.unreachable + sum.never;
+    const lost = lostCount(sum);
     const conseils = first ? advice(first) : undefined;
     if (sum.severe > 0 || lost > 0) {
       const high = `${sum.severe} ${tn('fleet.ind.severe', sum.severe)}`;
@@ -109,42 +128,24 @@
     return { niveau: 'ok', texte: t('fleet.state.ok'), court: t('fleet.state.ok.short'), conseils };
   });
 
-  // The environments, as a group of the filter line: the count of clusters is in the label of the option.
-  const groupes = $derived<Groupe[]>([
-    { id: 'env', titre: t('fleet.bar.env'), options: (fleetView.fleet?.environments ?? []).map((e) => ({ id: e.environment, titre: `${t(`home.environment.${e.environment}` as Key)} · ${e.clusters}` })) },
-  ]);
-  const actifs = $derived(fleetView.env.map((e) => `env:${e}`));
-  const envIds = $derived(Object.fromEntries((fleetView.fleet?.environments ?? []).map((e) => [`env:${e.environment}`, `fleet-env-${e.environment}`])));
+  // The title pill says how many high points there are (« À traiter : 3 élevés »); the tiled views have their own column, which says what to do:
+  // the advice of the foot would only repeat it.
+  const etatScreen = $derived.by<Etat>(() => {
+    if (!sum || etat.niveau !== 'bad') return tiled(fleetView.view) ? { ...etat, conseils: undefined } : etat;
+    const lost = lostCount(sum);
+    const what = [sum.severe > 0 ? `${sum.severe} ${tn('fleet.ind.severe', sum.severe)}` : '', lost > 0 ? `${lost} ${tn('fleet.ind.unreachable', lost)}` : ''].filter(Boolean).join(', ');
+    return { ...etat, court: t('fleet.state.bad.n', { what }), conseils: tiled(fleetView.view) ? undefined : etat.conseils };
+  });
+
+  /** The bar says the environments by their names. */
   function envChanged(next: string[]) {
-    fleetView.env = next.map((k) => k.slice('env:'.length));
+    fleetView.env = next;
     router.set(fleetView.toUrl());
     fleetView.reload();
   }
-
-  const IDS = {
-    clusters: { testid: 'fleet-sum-clusters' },
-    severe: { testid: 'fleet-sum-severe' },
-    warn: { testid: 'fleet-sum-warn' },
-    info: { testid: 'fleet-sum-info' },
-    upcoming: { testid: 'fleet-sum-upcoming' },
-    unreachable: { testid: 'fleet-sum-unreachable' },
-  };
-  const band = $derived.by<Indicateur[]>(() => {
-    if (!sum) return [];
-    return fleetIndicators(sum, fleetView.fleet?.environments ?? [], items ?? []).map((i) => ({
-      id: i.id,
-      valeur: String(i.value),
-      libelle: tn(`fleet.ind.${i.id}` as 'fleet.ind.clusters', i.value),
-      niveau: i.niveau,
-      bulle: i.id === 'clusters' ? t('fleet.sum.help') : undefined,
-      suite: gauge(i.id, i.parts),
-      href: i.id === 'clusters' ? href('/') : href('/', { ...fleetView.toUrl(), cluster: i.first }),
-      testid: IDS[i.id].testid,
-    }));
-  });
 </script>
 
-<Screen id="parc" {etat} aide={t('fleet.help')}>
+<Screen id="parc" etat={etatScreen} aide={t('fleet.help')} droiteSansTitre={tiled(fleetView.view) && !opened}>
 {#snippet titre()}<h1><Icon name="home" size={20} /> {t('home.title')}</h1>{/snippet}
 {#snippet actions()}
   {#if session.info?.role === 'operator'}
@@ -155,9 +156,14 @@
 {/snippet}
 {#snippet droite()}
   {#if opened}<FleetDetail c={opened} body={fleetView.blocks[opened.id]} closable={!alone} />{/if}
-  <NextActions />
+  {#if tiled(fleetView.view) && opened}
+    <!-- The detail stands in place of the panel. -->
+  {:else if fleetView.view === 'controle' || fleetView.view === 'topologie'}
+    {#if fleetView.fleet}<HorizonPanel actions={panelItems} total={fleetView.fleet.actions.total} items={items ?? []} />{/if}
+  {:else}
+    <NextActions />
+  {/if}
 {/snippet}
-{#if sum}<Indicators items={band} testid="fleet-summary" />{/if}
 {#if clusters.error}<div class="banner warn">{t('common.error', { msg: clusters.error })}</div>{/if}
 {#if !clusters.loaded}
   <p class="muted loading">{t('common.loading')}</p>
@@ -178,17 +184,36 @@
       <button onclick={() => fleetView.reload()} data-testid="fleet-retry">{t('fleet.retry')}</button>
     </div>
   {/if}
-  <FilterLine {groupes} {actifs} onchange={envChanged} testids={envIds} />
-  <FleetBar />
+  <!-- The same order in every view: the bar (views, order, environments, search), the summary, then the grid or the table. -->
+  {#if fleetView.fleet}
+    <SynthesisBar onenv={envChanged} />
+    <div class="under-band"><SummaryBand fleet={fleetView.fleet} span={fleetView.span} onspan={setSpan} /></div>
+  {/if}
   {#if items.length === 0}
     <p class="muted" data-testid="fleet-nomatch">{t('fleet.noMatch')} <button class="link" onclick={clear} data-testid="fleet-clear">{t('fleet.clear')}</button></p>
   {/if}
   {#if fleetView.view === 'table'}
     <FleetTable {items} bodies={fleetView.blocks} opened={fleetView.opened} onopen={(id) => router.set({ cluster: fleetView.opened === id ? null : id })} {watch} />
   {:else}
-    <div class="grid" class:dense={fleetView.dense} data-testid="fleet-grid" data-density={fleetView.dense ? 'dense' : 'full'}>
+    {#if fleetView.view === 'topologie'}
+      <p class="legend topo muted" data-testid="fleet-topo-legend">
+        {t('fleet.topo.legend.lead')}
+        <span><i class="sw" style="--c: var(--ok)"></i>{t('fleet.topo.legend.ok')}</span>
+        <span><i class="sw" style="--c: var(--warn)"></i>{t('fleet.topo.legend.hot')}</span>
+        <span><i class="sw" style="--c: var(--bad)"></i>{t('fleet.topo.legend.full')}</span>
+        <span><i class="sw off" style="--c: var(--muted)"></i>{t('fleet.topo.legend.off')}</span>
+        <span><i class="sw flow"></i>{t('fleet.topo.legend.flow')}</span>
+      </p>
+    {/if}
+    <div class="grid {fleetView.view}" class:dense={fleetView.dense} data-testid="fleet-grid" data-density={fleetView.dense ? 'dense' : 'full'}>
       {#each items as c (c.id)}
-        <div use:watch={c.id}>{#if fleetView.dense}<FleetRow {c} body={fleetView.blocks[c.id]} />{:else}<FleetBlock {c} body={fleetView.blocks[c.id]} />{/if}</div>
+        {@const view = fleetView.view as Exclude<FleetViewName, 'table'>}
+        {@const rows = SUBROWS[view]}
+        <div class="cell" class:sub={rows > 0} style:grid-row={rows ? `span ${rows}` : undefined} use:watch={c.id}>
+          {#if view === 'controle'}<ControlTile item={c} block={fleetView.blocks[c.id]} />
+          {:else if view === 'topologie'}<TopologyTile item={c} block={fleetView.blocks[c.id]} />
+          {:else}{@const Card = cardOf[view] as typeof FleetBlock}<Card {c} body={fleetView.blocks[c.id]} />{/if}
+        </div>
       {/each}
     </div>
   {/if}
@@ -217,6 +242,67 @@
     gap: var(--s3);
     align-items: start;
   }
+  /* No view touches the summary block above it: the same space for the tiles, the rows, the table and the legend of the topology,
+     so that every view starts at the same height. */
+  .under-band {
+    margin-bottom: var(--s3);
+  }
+  /* The tiles with sections on shared rows: the rows are the tiles' (subgrid), the space between two lines of tiles is a margin. */
+  .grid.controle {
+    row-gap: 0;
+    align-items: stretch;
+  }
+  .grid.controle {
+    grid-template-columns: repeat(auto-fill, minmax(262px, 1fr));
+  }
+  .grid.topologie {
+    grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+    align-items: stretch;
+  }
+  /* The tiles of a line are as high as the tallest, their footers on the same line. */
+  .grid.topologie .cell {
+    display: flex;
+  }
+  .grid.topologie .cell > :global(.tile) {
+    flex: 1;
+  }
+  /* The column of the home is wider (about 400 px at 1600 px): its cards breathe. */
+  :global([data-screen='parc'] .droite.large:not(.folded)) {
+    width: clamp(320px, 25vw, 400px);
+  }
+  .legend.topo {
+    gap: var(--s1) var(--s3);
+    margin-bottom: var(--s2);
+  }
+  .sw {
+    display: inline-block;
+    width: var(--s3);
+    height: var(--s3);
+    border-radius: var(--r1);
+    margin-right: var(--s1);
+    vertical-align: -2px;
+    border: 1.5px solid var(--c);
+    background: color-mix(in srgb, var(--c) 22%, var(--surface));
+  }
+  .sw.off {
+    border-style: dashed;
+    background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 4px);
+  }
+  .sw.flow {
+    width: var(--s5);
+    height: var(--s1);
+    border: 0;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  }
+  .cell {
+    min-width: 0;
+  }
+  .cell.sub {
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    margin-bottom: var(--s3);
+  }
   .legend {
     display: flex;
     flex-wrap: wrap;
@@ -239,7 +325,8 @@
     color: var(--warn-ink);
   }
   .grid.dense {
-    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    /* Two blocks a row at most, whatever the width (4K too), one under about 1100 px of useful zone. */
+    grid-template-columns: repeat(auto-fill, minmax(max(540px, calc(50% - var(--s4))), 1fr));
     gap: var(--s1) var(--s4);
   }
 </style>

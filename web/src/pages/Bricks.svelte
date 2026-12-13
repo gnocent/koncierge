@@ -53,6 +53,7 @@
 
   const ind = (id: string, valeur: string, extra: Partial<Indicateur> = {}): Indicateur => ({ id, valeur, libelle: t(`bricks.ind.${id}` as Key), href: `#bricks-${id}`, testid: `bricks-ind-${id}`, ...extra });
   const indicateurs = [ind('topics', '1 284'), ind('lag', '3,2 M', { tendance: 'up', niveau: 'warn' }), ind('under', '0', { niveau: 'ok' }), ind('rate', '48 200', { tendance: 'flat' })];
+  const indicateursOff = [ind('lag', '3,2 M', { niveau: 'warn', tendance: 'up', indisponible: true }), ind('rate', '48 200', { indisponible: true, bulle: t('bricks.ind.offWhy') }), ind('topics', '1 284')];
   const indicateursLong = [ind('long', '7', { niveau: 'bad', tendance: 'down' }), ind('topics', '1 284')];
 </script>
 
@@ -110,6 +111,8 @@
         <div class="ex" data-testid="bricks-indicators-nominal"><Indicators items={indicateurs} /></div>
         <h3>{t('bricks.case.long')}</h3>
         <div class="ex narrow" data-testid="bricks-indicators-long"><Indicators items={indicateursLong} /></div>
+        <h3>{t('bricks.case.unavailable')}</h3>
+        <div class="ex" data-testid="bricks-indicators-off"><Indicators items={indicateursOff} /></div>
       </section>
 
       <section aria-labelledby="b-statepill">

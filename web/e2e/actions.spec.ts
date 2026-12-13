@@ -644,8 +644,11 @@ test('at a past date nothing is offered: actions apply to the present', async ({
 });
 
 test('a closed cluster says so, offers nothing, and the API refuses', async ({ page }) => {
-  await expect(page.getByTestId('cluster-readonly-banc')).toHaveText('Lecture seule');
-  await expect(page.getByTestId('cluster-readonly-atelier')).toHaveCount(0);
+  // The home screen draws the Control tiles (v35): the badge of the tile replaces the one of the block.
+  const tile = (id: string) => page.locator(`[data-testid="fleet-ctl-tile"][data-cluster="${id}"]`);
+  await expect(tile('banc').getByTestId('fleet-ctl-readonly')).toHaveText('Lecture seule');
+  await expect(tile('atelier')).toBeVisible();
+  await expect(tile('atelier').getByTestId('fleet-ctl-readonly')).toHaveCount(0);
 
   for (const path of ['/c/banc/t/orders', '/c/banc/t/orders?tab=messages', '/c/banc/t/orders?tab=config', '/c/banc/g/analytics?view=messages', '/c/banc/org?tab=topics&as=table']) {
     await page.goto(path);

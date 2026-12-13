@@ -29,6 +29,8 @@ class Prefs {
   lang = $state<Lang>(load('koncierge.lang', ['fr', 'en'] as const, browserLang));
   theme = $state<Theme>(load('koncierge.theme', ['light', 'dark', 'auto'] as const, 'auto'));
   zone = $state<TimeZoneMode>(load('koncierge.zone', ['local', 'utc'] as const, 'local'));
+  /** The mesh behind the application: kept in this browser only (not in the account). */
+  mesh = $state(load('koncierge.mesh', ['1', '0'] as const, '1') === '1');
   reducedMotion = $state(matchMedia('(prefers-reduced-motion: reduce)').matches);
   private systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
   dark = $derived(this.theme === 'dark' || (this.theme === 'auto' && this.systemDark));
@@ -54,6 +56,11 @@ class Prefs {
   setZone(z: TimeZoneMode) {
     this.zone = z;
     save('koncierge.zone', z);
+  }
+
+  setMesh(on: boolean) {
+    this.mesh = on;
+    save('koncierge.mesh', on ? '1' : '0');
   }
 
   /** Applies preferences (from the browser or the account profile). */

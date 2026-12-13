@@ -202,6 +202,7 @@ func (c *Cluster) remember(ctx context.Context, items []diag.Issue, in *diag.Inp
 		m.Operations = c.withDeclared(m.Operations)
 	}
 	c.fleet.Store(m)
+	c.syncIntervals(ctx, m.State, m.Issues, m.At)
 }
 
 // FillFleet makes the pass of the alerts on every cluster now, which fills the memo of the home screen: what the loop does

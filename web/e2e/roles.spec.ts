@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('only the clusters where she has a role are shown, with her role on each', async ({ page }) => {
-  const cards = page.locator('main [data-testid^="fleet-block-"]');
+  const cards = page.locator('main [data-testid="fleet-ctl-tile"]');
   await expect(cards).toHaveCount(3);
   await expect(cards.filter({ hasText: 'Banc' })).toHaveCount(1);
   await expect(cards.filter({ hasText: 'Demo' })).toHaveCount(1);

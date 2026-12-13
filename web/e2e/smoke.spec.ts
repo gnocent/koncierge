@@ -25,7 +25,7 @@ async function login(page: Page) {
   await page.getByLabel('Utilisateur').fill('admin');
   await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
 }
 
 test('the login screen comes first and the API refuses anonymous calls', async ({ page }) => {
@@ -122,7 +122,7 @@ test.describe('the home and its cluster', () => {
 
   test('the home lists the clusters as cards, one is entered by its button: the h1 is the title of the screen', async ({ page }) => {
     await login(page);
-    await expect(page.getByTestId('fleet-block-banc')).toBeVisible();
+    await expect(page.locator('[data-testid="fleet-ctl-tile"][data-cluster="banc"]')).toBeVisible();
     await enter(page, 'banc');
     await expect(page).toHaveURL(/\/c\/banc$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Racks et brokers');

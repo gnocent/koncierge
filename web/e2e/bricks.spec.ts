@@ -136,3 +136,39 @@ test.describe('the bricks of the frame', () => {
     await expect(open).toBeFocused();
   });
 });
+
+// v35 F: an indicator whose value is not known shows a dash, quieter, and its bubble says why; never a zero.
+test('an unavailable indicator shows a dash and says why in its bubble', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  await page.goto('/_briques');
+  const off = page.getByTestId('bricks-indicators-off');
+  await expect(off).toBeVisible();
+  for (const id of ['lag', 'rate']) {
+    const tile = off.getByTestId(`bricks-ind-${id}`);
+    await expect(tile).toHaveAttribute('data-indisponible', 'true');
+    await expect(tile.locator('.valeur')).toHaveText('—');
+    await expect(tile.locator('.mot, .tendance, .serie')).toHaveCount(0);
+  }
+  await expect(off.getByTestId('bricks-ind-topics')).not.toHaveAttribute('data-indisponible', 'true');
+  await expect(off.getByTestId('bricks-ind-topics').locator('.valeur')).toHaveText('1 284');
+});
+
+// v35 F: at 1280 px no label of the strip of indicators is cut (neither sideways nor by a clamp of lines).
+test.describe('labels of the strip whole at 1280 px', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  for (const path of ['/c/demo/g/billing', '/c/retard/org?tab=groups', '/c/demo/flow']) {
+    test(`no label cut on ${path}`, async ({ page }) => {
+      await login(page);
+      await page.goto(path);
+      const strip = page.locator('nav.indicateurs').first();
+      await expect(strip).toBeVisible({ timeout: 30_000 });
+      await expect(strip.locator('.ind').first()).toBeVisible();
+      const cut = await strip.locator('.libelle').evaluateAll((ls) =>
+        (ls as HTMLElement[]).filter((l) => l.scrollWidth > l.clientWidth || l.scrollHeight > l.clientHeight + 1).map((l) => l.textContent),
+      );
+      expect(cut, 'labels cut').toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'sideways').toBeLessThanOrEqual(0);
+    });
+  }
+});

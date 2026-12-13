@@ -25,6 +25,13 @@ const (
 // TestEveryHistoryMethodIsClassified: a write added later cannot forget the lock of the suspension.
 var historyMethods = map[string]methodKind{
 	"Captures":               kindRead,
+	"OpenIssue":              kindWrite,
+	"CloseIssue":             kindWrite,
+	"CloseAllOpen":           kindWrite,
+	"CarryIssues":            kindWrite,
+	"MarkIssueRun":           kindWrite,
+	"OpenIssues":             kindRead,
+	"IssueLevels":            kindRead,
 	"Close":                  kindLifecycle,
 	"Compact":                kindWrite,
 	"ConnectReadOf":          kindRead,
@@ -88,6 +95,7 @@ var historyMethods = map[string]methodKind{
 	"SeriesSlices":           kindRead,
 	"SeriesSlicesOf":         kindRead,
 	"SetGapOver":             kindRead, // keeps a number in memory
+	"CaptureAt":              kindRead,
 	"StateAt":                kindRead,
 	"Suspend":                kindLifecycle,
 	"Suspended":              kindRead,
@@ -182,9 +190,32 @@ var writeCalls = map[string]func(e *henv) error{
 		_, err := e.h.UpsertSchemaChange(e.ctx, SchemaChange{Subject: "other", Kind: SchemaRegistered, Version: 1, Source: SchemaSourceBefore})
 		return err
 	},
+	"OpenIssue": func(e *henv) error {
+		return e.h.OpenIssue(e.ctx, "k", "kind", IssueHigh, hist0.UnixMilli()+8*24*3_600_000)
+	},
+	"CloseIssue": func(e *henv) error {
+		return e.h.CloseIssue(e.ctx, "k", hist0.UnixMilli()+8*24*3_600_000)
+	},
+	"CloseAllOpen": func(e *henv) error {
+		return e.h.CloseAllOpen(e.ctx, hist0.UnixMilli()+8*24*3_600_000)
+	},
+	"CarryIssues": func(e *henv) error {
+		return e.h.CarryIssues(e.ctx, hist0.UnixMilli()+8*24*3_600_000)
+	},
+	"MarkIssueRun": func(e *henv) error {
+		return e.h.MarkIssueRun(e.ctx, 0, hist0.UnixMilli()+8*24*3_600_000)
+	},
 }
 
 var readCalls = map[string]func(e *henv) error{
+	"OpenIssues": func(e *henv) error {
+		_, err := e.h.OpenIssues(e.ctx)
+		return err
+	},
+	"IssueLevels": func(e *henv) error {
+		_, err := e.h.IssueLevels(e.ctx, hist0.UnixMilli(), hist0.UnixMilli()+3_600_000, 4)
+		return err
+	},
 	"Captures": func(e *henv) error {
 		cs, err := e.h.Captures(e.ctx, 0, hist0.UnixMilli()+3_600_000, 10)
 		return wantRows(err, len(cs))
@@ -340,6 +371,13 @@ var readCalls = map[string]func(e *henv) error{
 		return wantRows(err, len(m))
 	},
 	"SetGapOver": func(e *henv) error { e.h.SetGapOver(time.Minute); return nil },
+	"CaptureAt": func(e *henv) error {
+		c, err := e.h.CaptureAt(e.ctx, hist0.UnixMilli()+60_000)
+		if err == nil && c == nil {
+			err = errors.New("no capture")
+		}
+		return err
+	},
 	"StateAt": func(e *henv) error {
 		topo, _, err := e.h.StateAt(e.ctx, hist0.UnixMilli()+60_000)
 		if err == nil && topo == nil {

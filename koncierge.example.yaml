@@ -83,3 +83,11 @@ clusters:
     # (PKCS12), with truststore_file and truststore_password for the CA; the
     # store passwords may come from truststore_password_file and
     # keystore_password_file. Every certificate file needs enabled: true.
+    # Changes are closed by default: Koncierge only reads the cluster. To open
+    # them, remove the "# " and set enabled: true. Each action then shows a
+    # preview, asks for a confirmation and leaves a trace in the journal.
+    # actions:
+      # enabled: false     # the default; true opens topics, offsets, placement, schemas, Connect
+      # security: false    # the default; true also opens ACLs, SCRAM accounts and quotas
+      # produce: false     # the default; true also opens the writing of messages
+      # approval: []       # families that wait for a second operator, such as [destructive, security]

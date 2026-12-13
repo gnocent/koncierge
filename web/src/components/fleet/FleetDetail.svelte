@@ -11,7 +11,7 @@
   import { clusters } from '../../lib/clusters.svelte';
   import { fleetView } from '../../lib/fleetView.svelte';
   import ObjectMenu, { type Entree } from '../frame/ObjectMenu.svelte';
-  import HealthBand from '../HealthBand.svelte';
+  import LevelStrip from './LevelStrip.svelte';
   import Ecosystem from './Ecosystem.svelte';
   import FleetFigures from './FleetFigures.svelte';
   import FleetOps from './FleetOps.svelte';
@@ -59,7 +59,7 @@
       {#if c.state === 'failed'}<span class="badge" data-testid={`fleet-detail-failed-${c.id}`}>{t('home.failed')}</span>{/if}
       {#if !clusters.byId(c.id)?.actions}<span class="badge" data-testid={`fleet-detail-readonly-${c.id}`}>{t('cluster.readonly')}</span>{/if}
     </div>
-    {#if body?.band.length}<div class="dband" data-testid={`fleet-detail-band-${c.id}`}><HealthBand buckets={body.band} height={14} /></div>{/if}
+    {#if c.levels}<div class="dband" data-testid={`fleet-detail-band-${c.id}`}><LevelStrip levels={c.levels} testid={`fleet-detail-strip-${c.id}`} /></div>{/if}
     <div class="acts">
       {#if lost}
         <a class="enter" href={href(`/c/${enc(c.id)}`)} data-testid={`fleet-detail-open-${c.id}`}>{t('fleet.openAnyway')} →</a>

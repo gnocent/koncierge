@@ -2,6 +2,7 @@
 // only): the specs without a browser read it. Nothing is ordered or counted again here beyond what the server gave.
 import type { FleetEnv, FleetItem, FleetTotals } from './api';
 import type { Niveau } from './frame.svelte';
+import { isLostState, lostCount } from './fleetSummary.ts';
 
 export type FleetIndicatorId = 'clusters' | 'severe' | 'warn' | 'info' | 'upcoming' | 'unreachable';
 
@@ -21,7 +22,7 @@ const share = (n: number, of: number): number => (of > 0 ? n / of : 0);
 /** The six indicators, in the order of the screen. */
 export function fleetIndicators(totals: FleetTotals, envs: FleetEnv[], items: Pick<FleetItem, 'id' | 'state' | 'counts'>[]): FleetIndicator[] {
   const findings = totals.severe + totals.warn + totals.info + totals.upcoming;
-  const lost = totals.unreachable + totals.never;
+  const lost = lostCount(totals);
   const firstOf = (has: (c: Pick<FleetItem, 'state' | 'counts'>) => boolean): string | null => items.find(has)?.id ?? null;
   const level = (id: 'severe' | 'warn' | 'info' | 'upcoming'): FleetIndicator => {
     const value = totals[id];
@@ -34,6 +35,6 @@ export function fleetIndicators(totals: FleetTotals, envs: FleetEnv[], items: Pi
     level('warn'),
     level('info'),
     level('upcoming'),
-    { id: 'unreachable', value: lost, parts: [{ key: 'unreachable', share: share(lost, totals.clusters) }], first: firstOf((c) => c.state === 'unreachable' || c.state === 'never') },
+    { id: 'unreachable', value: lost, parts: [{ key: 'unreachable', share: share(lost, totals.clusters) }], first: firstOf((c) => isLostState(c.state)) },
   ];
 }

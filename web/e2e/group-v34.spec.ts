@@ -442,7 +442,6 @@ test.describe('critères de l’écran', () => {
   });
 
   test('1440 x 900: the summary holds in the screen with its sankey, no scrolling of the page', async ({ page }) => {
-    test.fixme(true, '42 px of page below the screen at 1440 x 900 (summary of billing), for 0: it is the 3rem under the main of App.svelte; without it reset-axis:212 loses its axis');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(groupUrl('demo', 'billing'));
     await expect(page.getByTestId('group-sankey')).toBeVisible();
@@ -969,7 +968,7 @@ test.describe('Réglages et Activité: le contenu du volet', () => {
   });
 
   test('1440 x 900: Réglages holds in the screen without scrolling of the page, with 35 commands at most', async ({ page }) => {
-    test.fixme(true, '42 px of page below the screen at 1440 x 900, as on the summary: it is the 3rem under the main of App.svelte (see the fixme of the summary); the commands count is met, only the scroll of the page is not');
+    test.fixme(true, 'v35 F: the 3rem under main is gone (the Summary and Activité now hold), but the content of Réglages itself is 74 px too tall at 1440 x 900: a layout of the Réglages pane, not of the frame');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(groupUrl('demo', 'billing', 'access'));
     await expect(page.getByTestId('group-alerts')).toBeVisible();
@@ -981,7 +980,6 @@ test.describe('Réglages et Activité: le contenu du volet', () => {
   });
 
   test('1440 x 900: Activité holds in the screen without scrolling of the page, with 35 commands at most', async ({ page }) => {
-    test.fixme(true, '42 px of page below the screen at 1440 x 900, as on the summary: it is the 3rem under the main of App.svelte (see the fixme of the summary); the commands count is met, only the scroll of the page is not');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(groupUrl('demo', 'billing', 'activity'));
     await expect(page.getByTestId('group-ribbon')).toBeVisible();

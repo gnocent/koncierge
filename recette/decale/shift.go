@@ -36,11 +36,13 @@ var weekTables = map[string]tableSpec{
 	"group_iv": {dates: []string{"valid_from", "valid_to"},
 		others: []string{"name", "state", "type", "protocol_type", "protocol", "coordinator", "members_json"}},
 	"broker_stale_iv": {dates: []string{"since", "values_at", "valid_from", "valid_to"}, others: []string{"broker"}},
-	"logdir_metric":   {custom: true, dates: []string{"ts"}, others: []string{"broker", "dir", "total", "usable", "used"}}, // ts is in the key
-	"replica_size":    {dates: []string{"ts"}, others: []string{"topic", "partition", "broker", "size"}},
-	"event":           {dates: []string{"ts_lo", "ts_hi"}, others: []string{"id", "type", "severity", "subject", "details_json"}}, // details_json: see lastFetch
-	"series_key":      {others: []string{"id", "kind", "key"}},
-	"series_block":    {custom: true, dates: []string{"start", "seg"}, others: []string{"step", "kid", "data"}}, // data: a header with the start, and the values of capture_at
+	// The intervals of the problems (v35): closed_ms NULL is still open, and stays NULL. Their markers are in meta (issues_since, issues_gap:<from> = <to>).
+	"issue_iv":      {dates: []string{"opened_ms", "closed_ms"}, others: []string{"key", "kind", "level"}},
+	"logdir_metric": {custom: true, dates: []string{"ts"}, others: []string{"broker", "dir", "total", "usable", "used"}}, // ts is in the key
+	"replica_size":  {dates: []string{"ts"}, others: []string{"topic", "partition", "broker", "size"}},
+	"event":         {dates: []string{"ts_lo", "ts_hi"}, others: []string{"id", "type", "severity", "subject", "details_json"}}, // details_json: see lastFetch
+	"series_key":    {others: []string{"id", "kind", "key"}},
+	"series_block":  {custom: true, dates: []string{"start", "seg"}, others: []string{"step", "kid", "data"}}, // data: a header with the start, and the values of capture_at
 }
 
 var marksTables = map[string]tableSpec{
@@ -170,8 +172,18 @@ func shiftTables(ctx context.Context, db *sql.DB, d int64) error {
 	defer tx.Rollback()
 	// The markers of the file. moves_at is 0 when no reading of the moves ever succeeded: that stays 0.
 	if _, err := tx.ExecContext(ctx, `UPDATE meta SET value = CAST(CAST(value AS INTEGER) + ? AS TEXT)
-		WHERE key IN ('last_ts', 'last_seen_ts', 'compacted') OR (key = 'moves_at' AND value <> '0')`, d); err != nil {
+		WHERE key IN ('last_ts', 'last_seen_ts', 'compacted', 'issues_since') OR (key = 'moves_at' AND value <> '0')`, d); err != nil {
 		return err
+	}
+	// The gaps of the tracking of the problems: the start is in the key, the end in the value. Renamed in two steps, so that a
+	// shifted key never meets one not yet shifted.
+	for _, q := range []string{
+		`UPDATE meta SET key = 'issues_shift:' || (CAST(substr(key, 12) AS INTEGER) + ?1), value = CAST(CAST(value AS INTEGER) + ?1 AS TEXT) WHERE key LIKE 'issues_gap:%'`,
+		`UPDATE meta SET key = 'issues_gap:' || substr(key, 14) WHERE key LIKE 'issues_shift:%'`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, d); err != nil {
+			return err
+		}
 	}
 	names := make([]string, 0, len(weekTables))
 	for name := range weekTables {
@@ -361,6 +373,10 @@ func cutWeek(ctx context.Context, w, r *sql.DB, cut int64, holds bool) (first, l
 			`DELETE FROM event WHERE ts_hi > ?1`,
 			`DELETE FROM logdir_metric WHERE ts > ?1`,
 			`UPDATE replica_size SET ts = ?1 WHERE ts > ?1`,
+			`DELETE FROM issue_iv WHERE opened_ms > ?1`,
+			`UPDATE issue_iv SET closed_ms = NULL WHERE closed_ms > ?1`,
+			`DELETE FROM meta WHERE key LIKE 'issues_gap:%' AND CAST(substr(key, 12) AS INTEGER) > ?1`,
+			`UPDATE meta SET value = CAST(?1 AS TEXT) WHERE key LIKE 'issues_gap:%' AND CAST(value AS INTEGER) > ?1`,
 		}
 		for _, name := range intervalTables {
 			stmts = append(stmts, `DELETE FROM `+name+` WHERE valid_from > ?1`, `UPDATE `+name+` SET valid_to = NULL WHERE valid_to > ?1`)

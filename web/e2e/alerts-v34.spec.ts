@@ -308,4 +308,56 @@ test.describe('barre d’actions de chaque volet', () => {
     await page.getByTestId('silence-open').click();
     await expect(page.getByTestId('silence-object')).toBeFocused();
   });
+  test('« Tout marquer comme vu » marks every alert going on as seen by the caller, and is closed when there is nothing left to mark', async ({ page }) => {
+    test.setTimeout(90_000);
+    await login(page);
+    // One alert going on that nobody has opened, for certain: the list is given, and it turns seen once the gesture was posted.
+    const at = Date.now();
+    let marked = false;
+    const episode = () => ({ id: 7900, ref: 'a-7900', cluster: 'banc', alert: 'growing_lag:1', kind: 'growing_lag', severity: 'warn', total: 1, total_peak: 1, opened: at - 3_600_000, notified: at - 3_600_000, closed: 0, status: marked ? 'seen' : 'not_seen', resolved_alone: false, seen: marked ? [{ user: 'admin', at }] : [], deliveries: [] });
+    await page.route('**/api/v1/alerts?*', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const item = { cluster: 'banc', id: 'growing_lag:1', kind: 'growing_lag', severity: 'warn', subject: '', items: ['topic-1'], total: 1, since: at - 3_600_000, notified: at - 3_600_000, episode: episode() };
+      await route.fulfill({ json: { items: [item], silences: [], channels: [], min_duration_ms: 120_000, public_url: '', channel_settings: [] } });
+    });
+    await page.route('**/api/v1/alerts/seen', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      marked = true;
+      await route.fulfill({ json: { marked: 1 } });
+    });
+    await page.goto('/c/banc/alerts');
+    await expect(page.getByTestId('alert').first()).toBeVisible({ timeout: 45_000 });
+    const button = page.getByTestId('action-bar').getByTestId('alerts-seen-all');
+    await expect(button).toHaveCount(1);
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    const done = page.waitForRequest((r) => r.url().includes('/api/v1/alerts/seen') && r.method() === 'POST');
+    await button.click();
+    await done;
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('« Mettre en sourdine 1 h » in the alerts going on: it asks first, then says until when, with « Lever », and a refusal shows', async ({ page }) => {
+    test.setTimeout(90_000);
+    await login(page);
+    await page.goto('/c/banc/alerts');
+    await expect(page.getByTestId('alerts-band')).toBeVisible({ timeout: 45_000 });
+    const bar = page.getByTestId('action-bar');
+    // Asked first: nothing is written before the confirmation, and « Annuler » leaves it so.
+    await bar.getByTestId('alerts-mute-hour').click();
+    await expect(page.getByTestId('mute-ask')).toBeVisible();
+    await page.getByTestId('mute-no').click();
+    await expect(page.getByTestId('mute-ask')).toHaveCount(0);
+    await expect(page.getByTestId('mute-done')).toHaveCount(0);
+    await bar.getByTestId('alerts-mute-hour').click();
+    await page.getByTestId('mute-yes').click();
+    await expect(page.getByTestId('mute-done')).toContainText(/Sourdine sur tout le cluster jusqu|Whole cluster muted until/i, { timeout: 15_000 });
+    await page.getByTestId('mute-lift').click();
+    await expect(page.getByTestId('mute-done')).toHaveCount(0);
+    // A refusal is said in this pane too.
+    await page.route('**/api/v1/alerts/silences', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { error: 'refused' } }) : route.fallback()));
+    await bar.getByTestId('alerts-mute-hour').click();
+    await page.getByTestId('mute-yes').click();
+    await expect(page.getByTestId('alerts-failure')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('mute-done')).toHaveCount(0);
+  });
 });

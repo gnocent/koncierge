@@ -659,3 +659,49 @@ func TestEveryColumnIsClassified(t *testing.T) {
 		}
 	}
 }
+
+// TestShiftMovesTheProblemsAndTheirMarkers: the intervals of the problems (v35) and the markers of their tracking move with the
+// rest of the week, an open interval stays open, and a gap keeps its start (in the key) and its end (in the value).
+func TestShiftMovesTheProblemsAndTheirMarkers(t *testing.T) {
+	ctx := context.Background()
+	src := filepath.Join(build(t), "clusters", "sim", "2026-W44.db")
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(t.TempDir(), "w.db")
+	if err := os.WriteFile(f, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.OpenDB(f, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`DELETE FROM issue_iv`,
+		`DELETE FROM meta WHERE key = 'issues_since' OR key LIKE 'issues_gap:%'`,
+		`INSERT INTO issue_iv (key, kind, level, opened_ms, closed_ms) VALUES ('a', 'k', 'high', 1000, 2000), ('b', 'k', 'low', 1500, NULL)`,
+		`INSERT INTO meta (key, value) VALUES ('issues_since', '900'), ('issues_gap:1100', '1200'), ('issues_gap:1300', '1400')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := shiftTables(ctx, db, 100); err != nil {
+		t.Fatal(err)
+	}
+	var iv, marks string
+	if err := db.QueryRow(`SELECT group_concat(key || ':' || opened_ms || '-' || IFNULL(closed_ms, 'open'), ' ') FROM (SELECT * FROM issue_iv ORDER BY key)`).Scan(&iv); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT group_concat(key || '=' || value, ' ') FROM (SELECT key, value FROM meta WHERE key = 'issues_since' OR key LIKE 'issues_%' ORDER BY key)`).Scan(&marks); err != nil {
+		t.Fatal(err)
+	}
+	if want := "a:1100-2100 b:1600-open"; iv != want {
+		t.Errorf("intervals %q, want %q", iv, want)
+	}
+	if want := "issues_gap:1200=1300 issues_gap:1400=1500 issues_since=1000"; marks != want {
+		t.Errorf("markers %q, want %q", marks, want)
+	}
+}

@@ -15,10 +15,14 @@
     w = 64,
     h = 14,
     na,
+    fade = false,
     fmt = num,
     testid = 'spark',
-  }: { cells: (number | null)[]; from: number; step: number; max?: number; w?: number; h?: number; na?: string; fmt?: (n: number) => string; testid?: string } = $props();
+  }: { cells: (number | null)[]; from: number; step: number; max?: number; w?: number; h?: number; na?: string; fade?: boolean; fmt?: (n: number) => string; testid?: string } = $props();
 
+  // `fade`: the area under the curve fades from the colour of the curve to transparent (a gradient of its own per instance).
+  const uid = $props.id();
+  const gid = $derived(`spark-fade-${uid}`);
   const PAD = 1;
   const n = $derived(cells.length);
   const first = $derived(cells.findIndex((v) => v !== null));
@@ -53,6 +57,7 @@
 <span class="spark" class:na={na !== undefined} role="img" aria-label={said} data-testid={testid} data-points={points} data-na={na !== undefined ? '' : undefined} style:width={`${w}px`} style:height={`${h}px`} use:tip={said}>
   <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
     {#if na === undefined}
+      {#if fade}<defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0" /><stop offset="1" class="g1" /></linearGradient></defs>{/if}
       <!-- Before the first measure (or all along when there is none): a dotted line at the foot. -->
       {#if first !== 0}
         <line class="pre" x1="0" x2={first < 0 ? w : f(x(first))} y1={h - PAD} y2={h - PAD} />
@@ -61,7 +66,7 @@
         {#if r.dot}
           <circle class="dot" cx={r.dot[0]} cy={r.dot[1]} r="1.3" />
         {:else}
-          <path class="ar" d={r.area} />
+          <path class="ar" d={r.area} style:fill={fade ? `url(#${gid})` : undefined} />
           <path class="ln" d={r.line} />
         {/if}
       {/each}
@@ -86,6 +91,14 @@
   }
   .ar {
     fill: color-mix(in srgb, var(--series-1) 16%, transparent);
+  }
+  .g0 {
+    stop-color: var(--series-1);
+    stop-opacity: 0.38;
+  }
+  .g1 {
+    stop-color: var(--series-1);
+    stop-opacity: 0;
   }
   .ln {
     fill: none;

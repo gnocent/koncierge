@@ -17,7 +17,7 @@ const frameDir = 'src/components/frame/';
 const SIZES = new Set(['12', '13', '15', '18', '24']);
 const space = /^(0(px|rem|em|%)?|auto|inherit|var\(--s[1-5]\)|calc\(\s*-1\s*\*\s*var\(--s[1-5]\)\s*\)|calc\(\s*var\(--s[1-5]\)\s*\*\s*-1\s*\))$/;
 const radius = /^(0(px|rem|em|%)?|inherit|var\(--r[12]\)|50%|999px)$/;
-const fontSize = /^(var\(--t[1-5]\)|inherit)$/;
+const fontSize = /^(var\(--t[1-6]\)|inherit)$/;
 
 /** The terms of a value, split on whitespace (or a slash for a radius) outside parentheses. */
 function terms(value, slash = false) {

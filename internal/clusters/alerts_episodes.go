@@ -262,6 +262,30 @@ func (h *handlers) alertEpisode(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, views[0])
 }
 
+// alertsSeen notes that the caller opened every alert going on of a cluster ("Tout marquer comme vu"): the same
+// right as for one (any role on the cluster), the first time of each alert is kept. It says how many were newly seen.
+func (h *handlers) alertsSeen(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cluster string `json:"cluster"`
+	}
+	if err := api.DecodeJSON(r, &body); err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	if !h.visible(r, body.Cluster) {
+		h.s.Fail(w, r, api.NotFound("unknown cluster"))
+		return
+	}
+	n, err := h.s.Store().MarkAllSeen(r.Context(), body.Cluster, h.s.User(r).Name, h.reg.clk.Now().UnixMilli())
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, struct {
+		Marked int `json:"marked"`
+	}{n})
+}
+
 // maxTakeNote bounds the word that goes with taking an alert, in characters.
 const maxTakeNote = 200
 

@@ -706,6 +706,7 @@ paths:
         - {name: q, in: query, schema: {type: string}, description: The text to search, without case.}
         - {name: sort, in: query, schema: {type: string, enum: [sick, env, name, activity]}, description: The order of the list; sick when absent.}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}, description: The lines of the next actions to give, after the filter; 200 at most, which is the default.}
+        - {name: span, in: query, schema: {type: string, enum: [24h, 7d]}, description: "The span of the strip `levels` of each cluster: 24h (48 slots of 30 minutes, the default) or 7d (56 slots of 3 hours)."}
       responses:
         "200":
           description: The clusters, in order, with the counts of the fleet and of each environment.
@@ -1538,6 +1539,26 @@ components:
         memo_at: {type: integer, format: int64, description: When the memo that the line is made of was made, Unix ms.}
         failing_since: {type: integer, format: int64, description: "When the pass that makes the memo began to fail, without a success since, Unix ms; absent while it goes through. What the item says is then the state of `memo_at`, not of now."}
         found: {type: string, enum: [identity, lines], description: Why a search kept the cluster.}
+        levels:
+          $ref: "#/components/schemas/FleetLevels"
+    FleetLevels:
+      type: object
+      description: The strip of the levels of a cluster over [from_ms, to_ms), from the history of the problems (kept a minute). Absent when the cluster has no history.
+      required: [span, from_ms, to_ms, slots]
+      properties:
+        span: {type: string, enum: [24h, 7d]}
+        from_ms: {type: integer, format: int64, description: Start of the first slot, Unix ms (the clock of the cluster).}
+        to_ms: {type: integer, format: int64, description: End of the last slot, Unix ms.}
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/FleetLevelSlot"
+    FleetLevelSlot:
+      type: object
+      required: [level]
+      properties:
+        level: {type: string, enum: ["", unreachable, high, medium, low], description: The worst level of the service-health problems open in the slot (brokers, partitions, replicas, full disks, collection); empty when none.}
+        no_history: {type: boolean, description: The history held nothing of this slot yet.}
     FleetTotals:
       type: object
       description: The clusters of the caller by state and their problems by level. There is no sum of the levels into a score.
@@ -1602,6 +1623,45 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Bucket"
+        rates:
+          type: object
+          description: "The last 24 hours of the flow of the cluster in msg/s, 48 points of half an hour, the last one ending now (internal topics left out of `produced`, as in the summary). A point without a measure is null, never zero. Absent when the cluster has no history."
+          required: [produced, read]
+          properties:
+            produced:
+              type: array
+              items: {type: number, nullable: true}
+            read:
+              type: array
+              items: {type: number, nullable: true}
+        topology:
+          type: object
+          description: "Racks, hosts and brokers of the last reading kept in memory, never read from the cluster. A cluster that declares no rack has one rack whose name is empty. Absent before a first reading."
+          required: [racks]
+          properties:
+            racks:
+              type: array
+              items:
+                type: object
+                required: [name, hosts]
+                properties:
+                  name: {type: string}
+                  hosts:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, brokers]
+                      properties:
+                        name: {type: string}
+                        brokers:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, online]
+                            properties:
+                              id: {type: integer, format: int32}
+                              online: {type: boolean, description: "False when the collection set the broker aside (it is silent)."}
+                              disk: {type: integer, description: "Share used (0-100) of the fullest log directory of the broker in the last reading; absent when not known."}
     FleetOperation:
       type: object
       description: "Work in progress on a cluster. Neither counted with the problems nor a next action. `reassignment`: the partitions being moved now, whoever started them; `job`, `done`, `of` and `percent` only when Koncierge runs the move (a job of its own), then `eta_state` and the ends `end_ms`, `end_low_ms`, `end_high_ms`: an estimate, computed as on the page of the job (`eta_state` measuring, paused, stalled, interrupted, partial: no end); `external` is true for a move that Koncierge does not run, whose progress and end are not known. `throttle`: a limit on the replication of brokers, `rate` in bytes per second; since when it holds is not said. `declared`: the operation a person declared and that is in progress, always first, worked out by Koncierge alone (so present for a cluster out of reach, then with an old advice): `operation` its number, `op` its kind, `done` of `of` units followed, `advice` and `advice_unit` (the unit it names), `expected` the problems it expects now."

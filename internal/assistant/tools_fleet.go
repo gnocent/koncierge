@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"sort"
@@ -17,8 +18,10 @@ func fleetTools() []*Tool {
 			Description: "The clusters that Koncierge watches, each with its environment (empty when undeclared) and its priority (1 production first, 7 undeclared), its size, its problems by severity and the worst of them (three at most, all for a single cluster; problems_not_listed counts the others): " +
 				"the first call to answer \"is everything fine?\" over the whole fleet. Also gives the current date. " +
 				"Each cluster says its state: ok, or unreachable, never (never joined), reading (not read yet) and failed (did not start), which are not problems and are never counted as such; its problems by level (high, medium, low) and the risks to come that are not counted with them; the lags being absorbed; the operations under way (the one a person declared, first, with its units done and its advice; a reassignment; a limit of rate). " +
-				"environment keeps one environment (production, backup, preproduction, qualification, integration, development, none), q the clusters by name, or by an object of their problems.",
-			Params: object(nil, map[string]any{"environment": argEnvironment, "q": argFleetQuery}),
+				"environment keeps one environment (production, backup, preproduction, qualification, integration, development, none), q the clusters by name, or by an object of their problems. " +
+				"Each cluster also carries what the home screen draws, as /fleet and /fleet/blocks give it: levels_strip, the strip of its levels over span (24h: 48 slots of 30 minutes, the default; 7d: 56 slots of 3 hours; a slot's level \"\" is nothing open, no_history is no record; absent without a history); " +
+				"rates, its throughput over the last 24 hours (48 points of 30 minutes, null is a gap); topology, its racks, each with its hosts, each with its brokers.",
+			Params: object(nil, map[string]any{"environment": argEnvironment, "q": argFleetQuery, "span": argFleetSpan}),
 			run:    listClusters,
 		},
 		{
@@ -42,6 +45,7 @@ func fleetTools() []*Tool {
 
 var (
 	argEnvironment = prop("string", "Keep one environment: production, backup, preproduction, qualification, integration, development, or none for the clusters that declare none.")
+	argFleetSpan   = prop("string", "Span of levels_strip: 24h (default) or 7d.")
 	argFleetQuery  = prop("string", "Keep the clusters whose name, id or environment contains this text, or an object (topic, group, connector) of whose problems does, without case.")
 )
 
@@ -276,10 +280,12 @@ type fleetState struct {
 		Info     int `json:"info"`
 		Upcoming int `json:"upcoming"`
 	} `json:"counts"`
-	Totals      counts `json:"totals"`
-	LastContact int64  `json:"last_contact"`
-	Error       string `json:"error"`
-	MemoAt      int64  `json:"memo_at"`
+	Totals counts `json:"totals"`
+	// Levels is the strip of the levels over the span asked, as /fleet gives it (kept as is).
+	Levels      json.RawMessage `json:"levels"`
+	LastContact int64           `json:"last_contact"`
+	Error       string          `json:"error"`
+	MemoAt      int64           `json:"memo_at"`
 	// FailingSince is when the pass that makes the memo began to fail: what is said is then the state of MemoAt.
 	FailingSince int64 `json:"failing_since"`
 }
@@ -292,9 +298,12 @@ type fleetLine struct {
 
 // fleetBody is the body of the block of a cluster.
 type fleetBody struct {
-	ID         string      `json:"id"`
-	Lines      []fleetLine `json:"lines"`
-	Operations []fleetOp   `json:"operations"`
+	ID string `json:"id"`
+	// Rates and Topology are kept as /fleet/blocks gives them.
+	Rates      json.RawMessage `json:"rates"`
+	Topology   json.RawMessage `json:"topology"`
+	Lines      []fleetLine     `json:"lines"`
+	Operations []fleetOp       `json:"operations"`
 	Summary    struct {
 		Resorbing     []fleetResorbing `json:"resorbing"`
 		ResorbingMore int              `json:"resorbing_more"`
@@ -330,13 +339,16 @@ type fleetOp struct {
 
 // readFleet asks Koncierge for the states of the clusters that match, then for their bodies, in as many calls as the blocks
 // take (60 at once). ids are those to keep, in order. A fleet that cannot be read is an error only when a filter was asked.
-func readFleet(x *exec, env, q string) (ids []string, f fleetRead, err error) {
+func readFleet(x *exec, env, q, span string) (ids []string, f fleetRead, err error) {
 	query := url.Values{}
 	if env != "" {
 		query.Set("env", env)
 	}
 	if q != "" {
 		query.Set("q", q)
+	}
+	if span != "" {
+		query.Set("span", span)
 	}
 	var list struct {
 		Items []struct {
@@ -367,6 +379,14 @@ func readFleet(x *exec, env, q string) (ids []string, f fleetRead, err error) {
 	return ids, f, nil
 }
 
+// nonNull is nil for an absent or null field, so that omitempty leaves it out.
+func nonNull(m json.RawMessage) json.RawMessage {
+	if len(m) == 0 || string(m) == "null" {
+		return nil
+	}
+	return m
+}
+
 // clusterRow is a cluster of the list of the clusters.
 type clusterRow struct {
 	ID      string `json:"id"`
@@ -386,8 +406,11 @@ func listClusters(x *exec, a args) (any, error) {
 	// The state of the fleet comes from what Koncierge keeps (/fleet and /fleet/blocks: no cluster is read, and no call is made
 	// for each of them). Without a filter a fleet that cannot be read leaves the answer as it was, a call to /issues for each
 	// cluster; with one it is an error, for the filter is the fleet's. A cluster that has no memo yet is read as ever.
-	env, q := a.str("environment"), a.str("q")
-	ids, fleet, err := readFleet(x, env, q)
+	env, q, span := a.str("environment"), a.str("q"), a.str("span")
+	if span != "" && span != "24h" && span != "7d" {
+		return nil, fmt.Errorf("span must be 24h or 7d, not %q", span)
+	}
+	ids, fleet, err := readFleet(x, env, q, span)
 	if err != nil {
 		if env != "" || q != "" {
 			return nil, err
@@ -460,6 +483,10 @@ func listClusters(x *exec, a args) (any, error) {
 		// LeadersOffPercent is the share of the partitions led away from their preferred replica, when it is a problem.
 		LeadersOffPercent float64 `json:"leaders_off_percent,omitempty"`
 		LastContact       string  `json:"last_contact,omitempty"`
+		// LevelsStrip, Rates and Topology are what /fleet and /fleet/blocks give (levels is already the counts here).
+		LevelsStrip json.RawMessage `json:"levels_strip,omitempty"`
+		Rates       json.RawMessage `json:"rates,omitempty"`
+		Topology    json.RawMessage `json:"topology,omitempty"`
 		// MemoAt is when the memo says what it says; ReadingFailsSince, when the reading of the problems began to fail (the
 		// answer is then the state of MemoAt, not of now).
 		MemoAt            string `json:"memo_at,omitempty"`
@@ -504,6 +531,7 @@ func listClusters(x *exec, a args) (any, error) {
 				res = append(res, o)
 				continue
 			}
+			o.LevelsStrip, o.Rates, o.Topology = nonNull(fs.Levels), nonNull(body.Rates), nonNull(body.Topology)
 			o.Operations, o.Resorbing, o.ResorbingMore = body.Operations, body.Summary.Resorbing, body.Summary.ResorbingMore
 			o.LeadersOffPercent = body.Summary.LeadersOff
 			var problems []issue

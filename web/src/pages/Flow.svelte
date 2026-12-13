@@ -376,13 +376,15 @@
     const f = flowFigures(flow);
     const self = flowAt({ family, topic, group, group_family: groupFamily });
     const topicsList = keep(`${base}/org`, { tab: 'topics' });
+    // Silent collection: the live rates are not known (the ribbons keep the last reading, the tiles do not pass it off as the present).
+    const off = mute ? { indisponible: true, bulle: t('flow.band.muteWhy') } : {};
     return [
       { id: 'producers', valeur: `${f.producers.approx ? '≥ ' : ''}${f.producers.n}`, libelle: t('flow.band.producers'), href: self, testid: 'flow-band-producers' },
       { id: 'topics', valeur: String(f.topics.total), libelle: f.topics.unread ? t('flow.band.topicsUnread', { n: f.topics.unread }) : t('flow.band.topics'), href: f.topics.unread ? keep(`${base}/org`, { tab: 'topics', readers: 'none' }) : topicsList, testid: 'flow-band-topics' },
       { id: 'groups', valeur: String(f.groups.total), libelle: f.groups.toTreat ? t('flow.band.groupsToTreat', { n: f.groups.toTreat }) : t('flow.band.groups'), niveau: f.groups.toTreat ? 'bad' : undefined, href: keep(`${base}/org`, { tab: 'groups', sort: 'lag', dir: 'desc' }), testid: 'flow-band-groups' },
-      { id: 'produced', valeur: rateWords(f.produced.rate), libelle: t('flow.band.produced'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'produced' }), testid: 'flow-band-produced' },
-      { id: 'read', valeur: rateWords(f.read.rate), libelle: t('flow.band.read'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'read' }), testid: 'flow-band-read' },
-      { id: 'replication', valeur: rateWords(f.replication.rate), libelle: t('flow.band.replication'), href: self, testid: 'flow-band-replication' },
+      { id: 'produced', valeur: rateWords(f.produced.rate), libelle: t('flow.band.produced'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'produced' }), testid: 'flow-band-produced', ...off },
+      { id: 'read', valeur: rateWords(f.read.rate), libelle: t('flow.band.read'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'read' }), testid: 'flow-band-read', ...off },
+      { id: 'replication', valeur: rateWords(f.replication.rate), libelle: t('flow.band.replication'), href: self, testid: 'flow-band-replication', ...off },
     ];
   });
   // The testids of the two views are written here for the guard of the identifiers: flow-as-flow, flow-as-table.

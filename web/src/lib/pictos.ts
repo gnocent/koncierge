@@ -189,7 +189,7 @@ export const pictos = {
   // of a state here: it is the warning of the problem that the drawing flags.
   fence:
     '<path class="k w" d="M12 2.4L19.6 5.2V11.6C19.6 16 16.4 19.6 12 21.2C7.6 19.6 4.4 16 4.4 11.6V5.2Z"/>' +
-    '<path stroke="#d98a12" stroke-width="3.2" stroke-linecap="round" d="M8.2 12H15.8"/>',
+    '<path stroke="#f0a93b" stroke-width="3.2" stroke-linecap="round" d="M8.2 12H15.8"/>',
   // A triangle with its mark: something an answer leaves out, or a limit. Amber, like the states.
   caution:
     '<path class="k" d="M12 3.2L21.2 19.6H2.8Z" fill="#f0bf63"/>' +

@@ -24,6 +24,7 @@ func registerAlerts(s *api.Server, h *handlers) {
 	s.Handle("GET /api/v1/alerts/history", api.Reader, h.alertHistory)
 	s.Handle("GET /api/v1/alerts/episodes/{episode}", api.Reader, h.alertEpisode)
 	s.Handle("POST /api/v1/alerts/episodes/{episode}/seen", api.Reader, h.alertSeen)
+	s.Handle("POST /api/v1/alerts/seen", api.Reader, h.alertsSeen)
 	s.Handle("POST /api/v1/alerts/take", api.OperatorAnywhere, h.alertTake)
 	s.Handle("POST /api/v1/alerts/channels/test", api.OperatorAnywhere, h.channelTest)
 	s.Handle("POST /api/v1/alerts/channels/preview", api.Super, h.channelPreview)

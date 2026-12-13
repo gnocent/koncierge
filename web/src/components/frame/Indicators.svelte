@@ -1,7 +1,7 @@
 <script lang="ts">
   // The strip of indicators: one line, each indicator a link to the screen that explains it. The level is said by a word and a shape
   // (as in `StatePill`), the trend by an arrow and a word, so that no color is alone to say it. An indicator may carry its
-  // series over the period (`serie`, the shape of the `grid` route), drawn as a micro-curve after the value; the label has a line of its own under it (two at most), so that it reads whole from 1280 px.
+  // series over the period (`serie`, the shape of the `grid` route), drawn as a micro-curve after the value; the label has a line of its own under it and wraps (never cut), so that it reads whole from 1280 px.
   import type { Snippet } from 'svelte';
   import { t } from '../../lib/i18n';
   import Spark from '../Spark.svelte';
@@ -29,6 +29,8 @@
     testid: string;
     /** The identifier of the figure alone, when a spec reads it whole (the figure of a v33 counter kept its own). */
     valeurTestid?: string;
+    /** The value is not known (collection absent or failed): the tile shows a dash, quieter, and `bulle` says why (a default reason if none). Never a zero. */
+    indisponible?: boolean;
   };
 
   let { items, testid = 'indicators' }: { items: Indicateur[]; testid?: string } = $props();
@@ -37,11 +39,11 @@
 
 <nav class="indicateurs" aria-label={t('frame.indicators.label')} data-testid={testid}>
   {#each items as it (it.id)}
-    <a class="ind {it.niveau ?? ''}" href={it.href} data-testid={it.testid} data-niveau={it.niveau} use:tip={it.bulle}>
+    <a class="ind {it.indisponible ? '' : (it.niveau ?? '')}" class:off={it.indisponible} href={it.href} data-testid={it.testid} data-niveau={it.indisponible ? undefined : it.niveau} data-indisponible={it.indisponible ? 'true' : undefined} use:tip={it.indisponible ? (it.bulle ?? t('frame.indicator.unavailable')) : it.bulle}>
       {#if it.picto}<CurveIcon name={it.picto} size={18} testid="{it.testid}-icon" />{/if}
       <span class="corps">
         <span class="ligne">
-          {#if it.niveau}
+          {#if it.niveau && !it.indisponible}
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               {#if it.niveau === 'ok'}
                 <circle cx="6" cy="6" r="5" fill="currentColor" />
@@ -54,14 +56,14 @@
               {/if}
             </svg>
           {/if}
-          <span class="valeur" data-testid={it.valeurTestid}>{it.valeur}</span>
-          {#if it.tendance}
+          <span class="valeur" data-testid={it.valeurTestid}>{it.indisponible ? '—' : it.valeur}</span>
+          {#if it.tendance && !it.indisponible}
             <span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>
           {/if}
-          {#if it.serie && it.serie.cells.length > 1}
+          {#if it.serie && !it.indisponible && it.serie.cells.length > 1}
             <span class="serie"><Spark cells={it.serie.cells} from={it.serie.from} step={it.serie.step} w={40} h={14} testid="{it.testid}-serie" /></span>
           {/if}
-          {#if it.niveau}<span class="mot">{t(`frame.state.${it.niveau}`)}</span>{/if}
+          {#if it.niveau && !it.indisponible}<span class="mot">{t(`frame.state.${it.niveau}`)}</span>{/if}
         </span>
         <span class="ligne">
           <span class="libelle">{it.libelle}</span>
@@ -77,19 +79,20 @@
   .indicateurs {
     display: flex;
     flex-wrap: nowrap;
-    gap: var(--s3);
+    gap: var(--s2);
     overflow-x: auto;
   }
   .ind {
     display: inline-flex;
     flex: 1 1 0;
     align-items: center;
-    gap: var(--s2);
+    gap: var(--s1);
     min-width: 0;
-    padding: var(--s2) var(--s3);
+    /* Close gaps: with the right column open at 1280 px the six tiles are 150 px wide, and « Consommateurs » must fit on one line (a second line costs 16 px of height, and the 36th broker of the large cluster goes under the foot). */
+    padding: var(--s2);
     border: 1px solid var(--border);
     border-radius: var(--r2);
-    background: var(--surface);
+    background: var(--chrome);
     color: var(--text);
     text-decoration: none;
     white-space: nowrap;
@@ -110,6 +113,14 @@
       flex-wrap: wrap;
       row-gap: 0;
     }
+  }
+  .off {
+    border-style: dashed;
+  }
+  .off .valeur,
+  .off .libelle {
+    color: var(--muted);
+    opacity: 0.75;
   }
   .ind:hover {
     border-color: var(--accent);
@@ -137,12 +148,10 @@
     font-weight: 600;
   }
   .libelle {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
+    min-width: 0;
     white-space: normal;
+    overflow-wrap: anywhere;
+    hyphens: auto;
     font-size: var(--t2);
     line-height: 1.2;
     color: var(--muted);

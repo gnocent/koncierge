@@ -44,7 +44,7 @@ async function signIn(page: Page, who: Exclude<Who, 'anon'>) {
     await page.getByLabel('Utilisateur').fill(who);
     await page.getByLabel('Mot de passe').fill(process.env.KONCIERGE_BOOTSTRAP_PASSWORD ?? '');
     await page.getByRole('button', { name: 'Se connecter' }).click();
-    const heading = page.getByRole('heading', { name: 'Clusters' });
+    const heading = page.getByRole('heading', { name: 'Clusters', level: 1 });
     const refused = page.locator('[role="alert"]');
     await heading.or(refused).first().waitFor({ timeout: 30_000 });
     if (await heading.isVisible()) return;

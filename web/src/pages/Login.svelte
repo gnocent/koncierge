@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ApiError } from '../lib/api';
+  import BrandMark from '../components/BrandMark.svelte';
   import { session } from '../lib/session.svelte';
   import { t } from '../lib/i18n';
 
@@ -29,7 +30,7 @@
 </script>
 
 <div class="welcome">
-  <p class="brand"><img src="/favicon.svg" alt="" width="26" height="26" /> <span>{t('app.title')}</span></p>
+  <p class="brand"><BrandMark size={76} /> <span>{t('app.title')}</span></p>
   <p class="muted">{t('app.subtitle')}</p>
 </div>
 <form class="card login" onsubmit={submit}>
@@ -57,16 +58,11 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: var(--s2);
-    font-size: var(--t5);
-    font-weight: 600;
-  }
-  .brand span {
-    background: var(--grad);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    padding-right: 0;
+    gap: var(--s3);
+    font-size: var(--t6);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
   }
   .login {
     max-width: 360px;

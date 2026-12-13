@@ -245,6 +245,9 @@ test.describe('the card of a broker on the versions', () => {
     expect(await sheet.getByTestId('version-sheet-restarts').getAttribute('href')).toContain('tab=restarts');
     expect(await sheet.getByTestId('version-sheet-config').getAttribute('href')).toContain('tab=config');
     await expect(page.locator('[data-testid="versions-broker"][data-broker="1"]')).toHaveAttribute('data-open', 'true');
+    // The open menu of the card covers the head of « Que faire ? » below it: it is closed first, as a person would.
+    await page.keyboard.press('Escape');
+    await expect(sheet.locator('[role="menu"]:popover-open')).toHaveCount(0);
     const box = await todo(page);
     await expect(box.getByTestId('phys-versions-mixed')).toBeVisible();
     await page.reload();

@@ -118,6 +118,8 @@ function replayBrowser() {
     let replay = { error: 'not replayed (the 30 minutes are spent)' };
     if (left() > 0) {
       const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: out };
+      // a pass on its own ports (VERIF_E2E_PORT0) replays on its own ports too: two passes at once no longer meet on 18094
+      if (process.env.VERIF_E2E_PORT0) env.KONCIERGE_E2E_PORT_BASE = String(Number(process.env.VERIF_E2E_PORT0) + 990);
       // the file alone, on a fresh server; a young spec in the young mode (no wait for `large` and `wide`, which would age the server)
       if (young().has(file)) env.KONCIERGE_E2E_YOUNG = 'only';
       else delete env.KONCIERGE_E2E_YOUNG;

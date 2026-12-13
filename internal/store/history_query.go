@@ -53,6 +53,13 @@ func (h *History) lastCapture(ctx context.Context, at int64, cond string) (*Capt
 	return nil, nil, nil
 }
 
+// CaptureAt is the capture that StateAt would rebuild for t (the last one ≤ t that read the cluster, not a failed one),
+// without rebuilding the state; nil when there is none.
+func (h *History) CaptureAt(ctx context.Context, t int64) (*Capture, error) {
+	c, _, err := h.lastCapture(ctx, t, ` AND status != 'failed'`)
+	return c, err
+}
+
 // LastCapture returns the last capture of any status, nil when there is none.
 func (h *History) LastCapture(ctx context.Context) (*Capture, error) {
 	c, _, err := h.lastCapture(ctx, 1<<62, "")

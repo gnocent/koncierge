@@ -79,13 +79,70 @@
     await tick();
     silenceInput?.focus();
   }
+  const me = $derived(session.info?.user ?? '');
+  // « Tout marquer comme vu »: the alerts going on that this person has not opened yet; the button is closed when there are none.
+  const unseenByMe = $derived((list?.items ?? []).filter((a) => a.episode && !a.episode.seen.some((v) => v.user === me)).length);
+  async function seenAll() {
+    if (busy || !unseenByMe) return;
+    busy = true;
+    try {
+      await api.alertsSeenAll(cluster);
+      poll.reload();
+    } catch (e) {
+      if (writeRefused(e)) writeBlocked = true;
+      else failure = alertError(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // « Mettre en sourdine 1 h »: a silence of the whole cluster (no object), one hour, traced and lifted as any other.
+  // It stops every notification of the cluster: the bar asks first (`muteAsk`), then the page says what was done, with « Lever ».
+  let muteAsk = $state(false);
+  let muted = $state<{ id: number; until: number } | null>(null);
+  const askMute = () => {
+    failure = '';
+    muted = null;
+    muteAsk = true;
+  };
+  async function muteHour() {
+    if (busy) return;
+    busy = true;
+    failure = '';
+    muteAsk = false;
+    try {
+      muted = await api.silence({ cluster, object: '', minutes: 60, reason: '' });
+      poll.reload();
+    } catch (e) {
+      failure = alertError(e);
+    } finally {
+      busy = false;
+    }
+  }
+  // The address of a silence prepared elsewhere (the assistant): `silence=cluster` opens the form filled, nothing is posted.
+  $effect(() => {
+    if (router.query.get('silence') !== 'cluster' || !canSilence) return;
+    untrack(() => {
+      const m = Number(router.query.get('minutes'));
+      if (Number.isInteger(m) && m > 0) minutes = m;
+      reason = router.query.get('reason') ?? '';
+      adding = true;
+      // Filled once: the address no longer holds it, or the form would open again over what is typed.
+      router.set({ silence: null, minutes: null, reason: null });
+    });
+  });
   // The bar of each pane: the gestures of the pane and nothing else (the export button comes after them).
   const barItems = $derived<ActionItem[]>(
     pane === 'now'
-      ? [{ id: 'set', libelle: t('al.channels.set'), href: paneHref('channels'), testid: 'alerts-set' }]
+      ? [
+          { id: 'set', libelle: t('al.channels.set'), href: paneHref('channels'), testid: 'alerts-set' },
+          ...(canSilence ? [{ id: 'mute-hour', libelle: t('al.muteHour'), onclick: askMute, testid: 'alerts-mute-hour' }] : []),
+          { id: 'seen-all', libelle: t('al.seenAll'), onclick: seenAll, ferme: unseenByMe ? undefined : t('al.seenAll.none'), testid: 'alerts-seen-all' },
+        ]
       : pane === 'rules'
         ? [
             ...(rulesWritable ? [{ id: 'new', libelle: t('rules.new'), primaire: true, onclick: () => router.set({ new: 1 }), testid: 'rules-new' }] : []),
+            ...(canSilence ? [{ id: 'mute-hour', libelle: t('al.muteHour'), onclick: askMute, testid: 'alerts-mute-hour' }] : []),
             ...(canSilence ? [{ id: 'silence', libelle: t('al.silence.open'), onclick: openSilence, testid: 'silence-open' }] : []),
           ]
         : [],
@@ -111,7 +168,6 @@
   let claimFailure = $state('');
   /** Said under the card of a root that was taken alone, because an alert linked to it had closed. */
   let takeNote = $state<{ ep: number; text: string } | null>(null);
-  const me = $derived(session.info?.user ?? '');
   // The alert that the address asks for (?a=<n>): going on, it opens in the list; closed, it is read apart and kept.
   const wanted = $derived(router.num('a'));
   let pinned = $state<AlertEpisode | 'gone' | null>(null);
@@ -430,6 +486,7 @@
     failure = '';
     try {
       await api.silenceEnd(id);
+      if (muted?.id === id) muted = null;
       poll.reload();
     } catch (e) {
       failure = alertError(e);
@@ -479,6 +536,20 @@
     </div>
     {#if list.channels.length}<span class="muted small" data-testid="alerts-channels">{t('al.channels.line', { list: list.channels.join(', ') })}</span>{/if}
   </div>
+  {#if canSilence && muteAsk}
+    <p class="banner warn mute" data-testid="mute-ask">
+      {t('al.mute.ask')}
+      <button type="button" onclick={muteHour} disabled={busy} data-testid="mute-yes">{t('al.mute.yes')}</button>
+      <button type="button" onclick={() => (muteAsk = false)} data-testid="mute-no">{t('al.mute.no')}</button>
+    </p>
+  {/if}
+  {#if canSilence && muted && muted.until > now}
+    <p class="banner mute" data-testid="mute-done">
+      {t('al.mute.done', { time: timeOfDay(muted.until) })}
+      <button type="button" onclick={() => lift(muted!.id)} disabled={busy} data-testid="mute-lift">{t('alerts.lift')}</button>
+    </p>
+  {/if}
+  {#if failure}<p class="banner warn" data-testid="alerts-failure">{t('common.error', { msg: failure })}</p>{/if}
   {#if pane === 'rules'}
     <p class="small" data-testid="alerts-rules-head">
       <b>{t('al.rules.link')}</b>
@@ -498,7 +569,6 @@
         <button type="submit" disabled={busy} data-testid="silence-add">{t('alerts.add')}</button>
       </form>
     {/if}
-    {#if canSilence && failure}<p class="banner warn">{t('common.error', { msg: failure })}</p>{/if}
   </section>
   {:else if pane === 'history'}
     <AlertHistory bind:exporter={historyExport} {cluster} {visits} publicUrl={list.public_url} onopen={(e) => router.set({ a: e.id, view: null })} />

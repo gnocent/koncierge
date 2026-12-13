@@ -1,5 +1,6 @@
 <script lang="ts">
   import { menuOuvert } from '../lib/menu';
+  import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
   import CurveIcon from './CurveIcon.svelte';
   import { tip } from '../lib/tip';
@@ -83,7 +84,7 @@
 
 <header class="ln1">
   <a class="brand" href="/">
-    <img src="/favicon.svg" alt="" width="20" height="20" />
+    <BrandMark size={28} />
     <span>{t('app.title')}</span>
   </a>
   <div class="nav">
@@ -148,6 +149,7 @@
         {prefs.theme === 'auto' ? '◐' : prefs.theme === 'light' ? '☀' : '☾'}
         <span>{themeLabel}</span>
       </button>
+      <label class="mesh"><input type="checkbox" checked={prefs.mesh} onchange={(e) => prefs.setMesh(e.currentTarget.checked)} data-testid="menu-mesh" />{t('mesh.label')}</label>
       <button class="lang" onclick={() => prefs.setLang(prefs.lang === 'fr' ? 'en' : 'fr')}>{t('lang.switch')}</button>
       {#if named && session.info}
         {#if clusters.list.some((c) => clusters.operates(c.id))}
@@ -206,19 +208,17 @@
   .brand {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
-    font-weight: 600;
+    gap: 0.5rem;
+    font-size: 1.45rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
     color: var(--text);
   }
   .brand:hover {
     text-decoration: none;
   }
   .brand span {
-    background: var(--grad);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    padding-right: 0.1em;
+    color: var(--text);
   }
   .nav {
     /* It gives way (to its ellipsis) only once the search is at its smallest (Search.svelte). */
@@ -284,10 +284,24 @@
     border-bottom: 1px solid var(--border);
     margin-bottom: var(--s1);
   }
-  /* Under 1700 px (the width at which everything holds in words) line 1 keeps the room for the domains: the brand is its logo, the account its
-     icon; the words stay for the readers of screens (the menu says the name and the role). */
+  /* Under 1700 px (the width at which everything holds in words) line 1 keeps the room for the domains: the account is its icon; under 1400 px
+     the brand is its mark alone, and always visible; the words stay for the readers of screens (the menu says the name and the role). */
+  @media (max-width: 1400px) {
+    /* the mark goes back to its small size: at 1280 px the search keeps its 100 px */
+    .brand :global(.mark) {
+      width: 20px;
+      height: 20px;
+    }
+    .brand span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
   @media (max-width: 1700px) {
-    .brand span,
     .user summary .name,
     .user summary .badge {
     position: absolute;
@@ -376,7 +390,8 @@
     }
   }
   .menu a,
-  .menu > button {
+  .menu > button,
+  .menu > label.mesh {
     color: var(--text);
     font-size: inherit;
     text-align: left;
@@ -386,8 +401,15 @@
     padding: 0.4rem 0.6rem;
     border-radius: var(--radius);
   }
+  .menu > label.mesh {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    cursor: pointer;
+  }
   .menu a:hover,
-  .menu > button:hover {
+  .menu > button:hover,
+  .menu > label.mesh:hover {
     text-decoration: none;
     background: var(--surface-2);
   }

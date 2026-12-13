@@ -28,6 +28,7 @@
     volets,
     actions,
     droite,
+    droiteSansTitre = false,
     children,
   }: {
     /** The line of the table of the tree: domain, parent screen, default title. */
@@ -44,6 +45,8 @@
     actions?: Snippet;
     /** The detail of the object that was clicked. */
     droite?: Snippet;
+    /** The column on the right brings its own title: no « Détail » above it. */
+    droiteSansTitre?: boolean;
     children?: Snippet;
   } = $props();
 
@@ -219,7 +222,7 @@
   </div>
   <div class="corps">
     <div class="contenu">{@render children?.()}</div>
-    <SidePanel etat={lateral} apercu={apercu.rappel ? rappel : undefined} {droite} large={LARGE.has(id)} />
+    <SidePanel etat={lateral} apercu={apercu.rappel ? rappel : undefined} {droite} large={LARGE.has(id)} detailSansTitre={droiteSansTitre} />
   </div>
 </div>
 
@@ -243,7 +246,8 @@
     /* The height of one line, whatever the screen measured (`--ln3-h` follows a header that wraps). */
     min-height: var(--ln3-min);
     padding: 0 var(--s4);
-    background: var(--surface);
+    background: var(--frame);
+    backdrop-filter: var(--frame-blur);
   }
   /* The line of an object: the way up, the name, the panes, the state, the actions; one row, never wrapped. */
   .entete.objet {

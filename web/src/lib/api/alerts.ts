@@ -541,6 +541,8 @@ export const alertsApi = {
   /** One episode, closed ones included, with its objects, diagnosis and comment. */
   alertEpisode: (cluster: string, id: number, s?: AbortSignal) => get<AlertEpisode>(`/alerts/episodes/${id}`, { cluster }, s),
   /** Notes that the caller opened the detail: only the first time counts. */
+  /** « Tout marquer comme vu »: every alert going on of the cluster, for the caller. */
+  alertsSeenAll: (cluster: string) => post<{ marked: number }>('/alerts/seen', { cluster }),
   alertSeen: (id: number) => post<{ first: boolean }>(`/alerts/episodes/${id}/seen`, {}),
   /** Takes charge of alerts, with a word; an operator of the cluster. */
   alertTake: (body: { cluster: string; ids: number[]; note: string }) => post<{ taken: number }>('/alerts/take', body),

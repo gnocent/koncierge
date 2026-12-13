@@ -294,6 +294,39 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/alerts/seen:
+    post:
+      summary: Note that the caller opened every alert going on of a cluster
+      description: >-
+        « Tout marquer comme vu »: the same right as for one episode (any role on the cluster, a reader
+        included; without one the cluster is not found, 404). The first time of each alert is kept; `marked`
+        says how many were newly seen. Closed episodes are left alone. Nothing goes to Kafka.
+      tags: [alerts]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cluster]
+              properties:
+                cluster: {type: string}
+      responses:
+        "200":
+          description: Noted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [marked]
+                properties:
+                  marked: {type: integer}
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/alerts/take:
     post:
       summary: Take charge of alerts

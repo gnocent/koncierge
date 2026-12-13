@@ -192,6 +192,21 @@ test.describe('règles, silences en frise', () => {
     await expect(line).toHaveCount(0);
   });
 
+  test('« Mettre en sourdine 1 h » silences the whole cluster: a line of the frieze says so, with who and until when, and « Lever » takes it off', async ({ page }) => {
+    test.setTimeout(90_000);
+    await login(page);
+    await page.goto(RULES);
+    await expect(page.getByTestId('rules-section')).toBeVisible({ timeout: 45_000 });
+    const before = await page.getByTestId('silence').filter({ hasText: /Tout le cluster|whole cluster/i }).count();
+    await page.getByTestId('action-bar').getByTestId('alerts-mute-hour').click();
+    await page.getByTestId('mute-yes').click();
+    const line = page.getByTestId('silence').filter({ hasText: /Tout le cluster|whole cluster/i });
+    await expect(line).toHaveCount(before + 1, { timeout: 15_000 });
+    await expect(line.last()).toContainText('admin');
+    await line.last().getByTestId('silence-end').click();
+    await expect(line).toHaveCount(before);
+  });
+
   test('no silence: the empty line, and « Ajouter un silence » opens the form with the focus on the object', async ({ page }) => {
     test.setTimeout(90_000);
     await login(page);

@@ -438,6 +438,8 @@ test.describe('the entry and the form are closed as the page of a topic closes a
     let broken = false;
     await page.route('**/api/v1/clusters/atelier/replays**', (route) => (broken ? route.fulfill({ status: 500, json: { error: 'down' } }) : route.fulfill({ json: { items: [] } })));
     await page.goto('/c/atelier/replays');
+    // The first reading must be in hand before the source falls silent (a silent source with no reading at all is the other case, tested below).
+    await expect(page.getByTestId('replays-indicators')).toBeVisible();
     broken = true;
     await expect(page.getByTestId('replays-start')).toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
     // The button is shut: the address is posed as a link followed would pose it.

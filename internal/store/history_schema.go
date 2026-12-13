@@ -187,4 +187,17 @@ INSERT INTO series_block_by_time (step, start, kid, seg, data)
 DROP TABLE series_block;
 ALTER TABLE series_block_by_time RENAME TO series_block;
 DELETE FROM meta WHERE key = 'compacted';
+`, `
+-- The intervals of the problems of the cluster (history_issues.go): level is
+-- high, medium, low or unreachable; closed_ms IS NULL means open at the end of
+-- what this file covers (an open interval is carried over to the next week).
+CREATE TABLE issue_iv (
+  key       TEXT NOT NULL,
+  kind      TEXT NOT NULL,
+  level     TEXT NOT NULL,
+  opened_ms INTEGER NOT NULL,
+  closed_ms INTEGER
+);
+CREATE INDEX issue_iv_open ON issue_iv (opened_ms, closed_ms);
+CREATE INDEX issue_iv_key ON issue_iv (key, closed_ms);
 `}

@@ -25,6 +25,11 @@ type oldBlock struct {
 
 // oldWeekFile builds, in a data directory, a week file of the format before the order by time (the schema
 // without its last step), holding blocks of several kinds, steps, slices and runs.
+
+// bytimeStep is the index of the step of weekSchema that converts a week to the order by time; later steps (the
+// intervals of problems) come after it.
+const bytimeStep = 5
+
 func oldWeekFile(t *testing.T, begin time.Time) (dir string, path string, blocks []oldBlock) {
 	t.Helper()
 	ctx := context.Background()
@@ -39,11 +44,11 @@ func oldWeekFile(t *testing.T, begin time.Time) (dir string, path string, blocks
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := Migrate(ctx, db, weekSchema[:len(weekSchema)-1]); err != nil {
+	if err := Migrate(ctx, db, weekSchema[:bytimeStep]); err != nil {
 		t.Fatal(err)
 	}
 	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != len(weekSchema)-1 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != bytimeStep {
 		t.Fatalf("the old file is at step %d, %v", v, err)
 	}
 	type tier struct {
@@ -186,10 +191,10 @@ func TestAConversionThatFailsLeavesTheOldFileAndIsTakenAgain(t *testing.T) {
 	begin := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
 	dir, path, blocks := oldWeekFile(t, begin)
 
-	// The last step of the schema, cut after its copy of the blocks: the table of the old key is dropped, the new
+	// The step by time of the schema, cut after its copy of the blocks: the table of the old key is dropped, the new
 	// one is filled, and then the statement that follows fails: the whole step is rolled back.
 	broken := slices.Clone(weekSchema)
-	broken[len(broken)-1] += `; INSERT INTO a_table_that_does_not_exist VALUES (1);`
+	broken[bytimeStep] += `; INSERT INTO a_table_that_does_not_exist VALUES (1);`
 	db, err := OpenDB(path, true)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +204,7 @@ func TestAConversionThatFailsLeavesTheOldFileAndIsTakenAgain(t *testing.T) {
 	}
 	var v, n int
 	var table string
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != len(weekSchema)-1 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != bytimeStep {
 		t.Fatalf("after the failure the file is at step %d, %v", v, err)
 	}
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE name = 'series_block'`).Scan(&table); err != nil || !strings.Contains(table, "PRIMARY KEY (kid, step, start, seg)") {
