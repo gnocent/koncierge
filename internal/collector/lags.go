@@ -22,6 +22,10 @@ const (
 	// lagMinSamples is the fewest samples before a lag can be called
 	// growing: 2 minutes at 15 s, so that a burst does not qualify.
 	lagMinSamples = 8
+	// lagNoiseSeconds is the floor of a lag that grows, in seconds of reading: under it, the lag is what the group reads
+	// between two commits (twice the 5 s of the default auto-commit of the clients), seen at a different moment of that
+	// sawtooth from one reading to the next, and not a group that falls behind.
+	lagNoiseSeconds = 10
 	// lagPastWindow is how far back the lag of a date may be: past it, the
 	// group had stopped reporting.
 	lagPastWindow = 3600
@@ -294,25 +298,43 @@ func (c *Cluster) trackTopic(topic string, end, at int64) {
 	tr.seen = at
 }
 
-func growing(samples []int64) bool {
-	return len(samples) >= lagMinSamples && diag.Growing(samples)
-}
-
-// judge is the verdict "growing" of a track, with a hysteresis so that it does not blink: it enters when every value of the
-// second half of the window is above every value of the first (diag.Growing), and it holds while the second half still goes
-// above the peak of the first. A lag that rises with the noise of the commits (every 5 s, read every 15 s) falls back under
-// that strict test from time to time without having stopped rising; a group that catches up has its peak go into the first
-// half and leaves within half a window (12 readings, 3 minutes).
-func (tr *lagTrack) judge() bool {
-	if !tr.slow {
-		return growing(tr.lags)
-	}
-	n := len(tr.lags)
-	if n < lagMinSamples {
+// judgeLags is the verdict "growing" of a window of lags, for a live track (lagTrack.judge) and for a date in the past
+// (AggregatesAt) alike. noise is what the group reads between two commits (lagNoise): a lag or a fall under it tells nothing.
+//   - A lag below the peak of the first half of the window is no longer growing, whatever it did before.
+//   - It enters when every value of the second half is above every value of the first (diag.Growing), the last is the
+//     highest of them (a lag that has just turned down is not growing) and it is above the noise: a lag of a few dozen
+//     messages, read at another moment of the sawtooth of the commits from one reading to the next, does not enter.
+//   - It holds (slow) while the second half still goes above the peak of the first: a lag that rises with the noise of the
+//     commits falls back under the strict test from time to time without having stopped rising. It leaves the hold on three
+//     readings in a row going down by more than the noise in all: the lag is being caught up, however high its peak was
+//     (else it would take half a window for the peak to leave the second half).
+func judgeLags(lags []int64, slow bool, minSamples int, noise int64) bool {
+	n := len(lags)
+	if n < minSamples || n < 4 {
 		return false
 	}
 	half := n / 2
-	return slices.Max(tr.lags[n-half:]) > slices.Max(tr.lags[:n-half])
+	first, second, last := slices.Max(lags[:n-half]), lags[n-half:], lags[n-1]
+	if last < first {
+		return false
+	}
+	if slow {
+		caughtUp := last < lags[n-2] && lags[n-2] < lags[n-3] && lags[n-3] < lags[n-4] && lags[n-4]-last > noise
+		return slices.Max(second) > first && !caughtUp
+	}
+	return slices.Min(second) > first && last == slices.Max(second) && last >= noise
+}
+
+// lagNoise is what a group reads in lagNoiseSeconds at its speed, in messages; 0 (no floor) when the speed is unknown or nil.
+func lagNoise(rate float64, rateUnknown bool) int64 {
+	if rateUnknown || rate <= 0 {
+		return 0
+	}
+	return int64(rate * lagNoiseSeconds)
+}
+
+func (tr *lagTrack) judge() bool {
+	return judgeLags(tr.lags, tr.slow, lagMinSamples, lagNoise(speed(tr.commits), len(tr.commits) < 2))
 }
 
 // dropTracks forgets what is absent from a sample. A group not read is not
@@ -572,7 +594,7 @@ func (c *Cluster) AggregatesAt(ctx context.Context, atMs int64) (*Aggregates, er
 			values[i] = p.V
 		}
 		group, topic := splitPair(key)
-		a.Lags = append(a.Lags, diag.GroupLag{Group: group, Topic: topic, Lag: values[len(values)-1], Rate: pointSpeed(commits[key]), RateUnknown: len(commits[key]) < 2, Growing: diag.Growing(values)})
+		a.Lags = append(a.Lags, diag.GroupLag{Group: group, Topic: topic, Lag: values[len(values)-1], Rate: pointSpeed(commits[key]), RateUnknown: len(commits[key]) < 2, Growing: judgeLags(values, false, 4, lagNoise(pointSpeed(commits[key]), len(commits[key]) < 2))})
 	}
 	sortLags(a.Lags)
 	c.aggs.put(slot, a)

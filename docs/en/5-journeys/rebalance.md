@@ -8,6 +8,10 @@ Who and when: brokers are unevenly loaded, or a broker was added or must be empt
 4. If the cluster asks for it, the request waits in [Approvals](../4-use/operations/approvals.md).
 5. After the move, open the report in the Operations History, and elect the preferred leaders.
 
+## On the lab
+
+The [Docker lab](../2-install/lab.md) replays this on real brokers. `bash lab/scenario.sh unbalance` creates a topic whose 48 partitions all sit on brokers 1 and 2: preview a rebalance of the cluster, launch it and watch broker 3 take its share. `unbalance-reset` deletes the topic.
+
 ## See also
 
 - [Disk filling](disk-filling.md)

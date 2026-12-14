@@ -1,0 +1,19 @@
+# Koncierge configuration for the lab, when Koncierge itself runs in a container (lab/compose.yaml, profile koncierge).
+#   docker compose -f lab/compose.yaml --profile koncierge up -d --build --wait   (or: lab/scenario.sh up-all)
+server:
+  # The container must listen on all its addresses; compose publishes the port on the loopback of this machine only.
+  listen: 0.0.0.0:8090
+  data_dir: /var/lib/koncierge
+
+auth:
+  # No sign-in: everyone is an operator. Accepted only because compose publishes the port on 127.0.0.1 of this machine.
+  mode: none
+  allow_unauthenticated_network: true
+
+clusters:
+  - id: lab
+    name: Lab
+    # The INTERNAL listeners, reached through the compose network.
+    bootstrap: [kafka-1:9092, kafka-2:9092, kafka-3:9092]
+    # Actions are open here because the lab is disposable: nothing in it matters, so a tester can rebalance a topic.
+    actions: {enabled: true}

@@ -120,6 +120,9 @@ test.describe('règles, cartes', () => {
     test.setTimeout(90_000);
     await login(page, 'supa');
     await page.goto(URL);
+    // Wait for the cards to be laid before counting them: count() does not wait.
+    await expect(page.getByTestId('rule-card').first()).toBeVisible();
+    await expect(page.getByTestId('rule-card-edit').first()).toBeVisible();
     const total = await page.getByTestId('rule-card').count();
     expect(total).toBeGreaterThan(0);
     await expect(page.getByTestId('rule-card-edit')).toHaveCount(total);

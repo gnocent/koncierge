@@ -98,8 +98,9 @@ Ouvrir <http://127.0.0.1:8090>. Pour le tour complet, quatre clusters simulés e
 `recette/demo-video.sh` (Node.js est nécessaire pour construire l'interface).
 
 **Sur de vrais brokers** : le [labo Docker](docs/fr/2-install/lab.md) démarre trois brokers Kafka sur votre poste et
-permet de provoquer deux incidents (un groupe qui décroche, un broker qui tombe), pour comparer avec ce que montre
-Koncierge.
+permet de provoquer quatre incidents (un groupe qui décroche, un broker qui tombe, un disque qui se remplit, un topic posé
+sur deux brokers sur trois), chacun avec son retour, pour comparer avec ce que montre Koncierge. `lab/scenario.sh up-all`
+lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre que Docker.
 
 ## Documentation
 
@@ -114,17 +115,18 @@ Koncierge.
 
 ## État
 
-Version 0.35, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; la version 0.35 l'a été par les suites de tests
+Version 0.36, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 et 0.36 l'ont été par les suites de tests
 complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc. Koncierge n'a pas
 encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
 
 ## La suite
 
-- D'autres scénarios du labo : un disque qui se remplit, un rééquilibrage et ses garde-fous.
 - Une courte vidéo par cas d'usage, tournée sur le labo.
 - Un essai de l'assistant avec un serveur de modèle local.
 - L'assistant dans le panneau latéral.
+- Un seul verdict par objet d'un écran à l'autre, une seule échelle de niveaux, un seul dessin du bandeau d'indicateurs.
+- Un point `/metrics` et un webhook authentifié.
 
 Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)
 pour les avis et les questions, les [issues](https://github.com/gnocent/koncierge/issues) pour les bugs.

@@ -1,6 +1,7 @@
 # Koncierge lab: a real Kafka 4.4.0 cluster (KRaft) on your machine, for trying Koncierge on real brokers.
 #
 #   3 brokers, each also a KRaft controller, one per rack (lab-a, lab-b, lab-c); replication 3, min ISR 2.
+#   Log directories on a 192 MB tmpfs each: a broker that is stopped comes back with an empty disk and catches up.
 #   3 topics (orders, payments, audit), a steady producer, and two consumer groups (billing, ledger).
 #   Nothing is authenticated: every port is published on 127.0.0.1 only.
 #
@@ -27,6 +28,12 @@ x-kafka-common: &kafka-common
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "2"
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
   KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  # The log dirs are 192 MB disks in memory: small segments and a cap by partition, so that the steady producer does not
+  # fill them in a few hours (15 partitions of data by broker, 3 MB each at most). lab-fill sets its own retention.
+  KAFKA_LOG_SEGMENT_BYTES: "1048576"
+  KAFKA_LOG_RETENTION_BYTES: "2097152"
+  KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "60000"
+  KAFKA_OFFSETS_TOPIC_SEGMENT_BYTES: "1048576"
   KAFKA_LOG_DIRS: /tmp/kraft-logs
   # A small heap and few threads: the lab runs on a workstation.
   KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
@@ -59,7 +66,9 @@ services:
     image: apache/kafka:4.4.0
     container_name: lab-kafka-1
     hostname: kafka-1
-    mem_limit: 640m
+    mem_limit: 832m
+    # The log directory is a 192 MB tmpfs (counted in the memory of the container): a disk that fills in seconds (scenario.sh disk-fills).
+    tmpfs: ["/tmp/kraft-logs:size=192m,mode=1777"]
     ports: ["127.0.0.1:19092:19092"]
     environment:
       <<: *kafka-common
@@ -75,7 +84,9 @@ services:
     image: apache/kafka:4.4.0
     container_name: lab-kafka-2
     hostname: kafka-2
-    mem_limit: 640m
+    mem_limit: 832m
+    # The log directory is a 192 MB tmpfs (counted in the memory of the container): a disk that fills in seconds (scenario.sh disk-fills).
+    tmpfs: ["/tmp/kraft-logs:size=192m,mode=1777"]
     ports: ["127.0.0.1:19093:19093"]
     environment:
       <<: *kafka-common
@@ -91,7 +102,9 @@ services:
     image: apache/kafka:4.4.0
     container_name: lab-kafka-3
     hostname: kafka-3
-    mem_limit: 640m
+    mem_limit: 832m
+    # The log directory is a 192 MB tmpfs (counted in the memory of the container): a disk that fills in seconds (scenario.sh disk-fills).
+    tmpfs: ["/tmp/kraft-logs:size=192m,mode=1777"]
     ports: ["127.0.0.1:19094:19094"]
     environment:
       <<: *kafka-common
@@ -148,3 +161,23 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - exec /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 --topic payments --group ledger > /dev/null
+
+  # Koncierge itself, built from this repository (profile koncierge: scenario.sh up-all).
+  koncierge:
+    profiles: ["koncierge"]
+    build:
+      context: ..
+    image: koncierge-lab:dev
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 256m
+    # On this machine only: the configuration has no sign-in.
+    ports: ["127.0.0.1:8090:8090"]
+    volumes:
+      - ./koncierge-docker.yaml:/etc/koncierge/koncierge.yaml:ro
+      - koncierge-data:/var/lib/koncierge
+
+volumes:
+  koncierge-data:

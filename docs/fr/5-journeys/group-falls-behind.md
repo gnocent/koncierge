@@ -8,6 +8,10 @@ Qui et quand : une alerte dit qu'un consumer group est en retard, bloqué ou se
 4. Compare le groupe à une date plus ancienne ([voyage dans le temps](../4-use/time-travel.md)) pour voir quand cela a commencé.
 5. Si la rétention risque d'emporter des données non lues, prévois le correctif depuis la page du groupe et lis l'aperçu.
 
+## Sur le labo
+
+Le [labo Docker](../2-install/lab.md) rejoue ce cas sur de vrais brokers. `bash lab/scenario.sh group-stalls` arrête le consommateur `billing` pendant que le producteur continue : le problème `stopped_with_lag` se lève en une minute. `group-recovers` le redémarre.
+
 ## Voir aussi
 
 - [Astreinte](on-call.md)

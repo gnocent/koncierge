@@ -4,7 +4,7 @@ This folder takes you from nothing to a Koncierge that watches your cluster, the
 
 - [requirements.md](requirements.md): what the machine, Kafka and the account need.
 - [try-without-kafka.md](try-without-kafka.md): run a simulated cluster in two minutes.
-- [lab.md](lab.md): try it on three real brokers in Docker, with two incidents to cause.
+- [lab.md](lab.md): try it on three real brokers in Docker, with four incidents to cause.
 - [first-run.md](first-run.md): start with the example configuration and sign in.
 - [add-a-cluster.md](add-a-cluster.md): point Koncierge at your own cluster.
 - [connect.md](connect.md): each way of connecting to Kafka (plaintext, SASL, TLS, mTLS).

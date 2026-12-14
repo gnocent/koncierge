@@ -162,7 +162,8 @@ func TestTheApproverReadsTheMessagesThroughTheirOwnMasking(t *testing.T) {
 		if len(got) != 2 || got[0] == nil || got[1] == nil {
 			t.Fatalf("content: %s", out)
 		}
-		for _, leak := range []string{"zorglub", "lucie", "cus-", "4970"} {
+		// "4970-" and not "4970": the answer holds a ticket of 64 random hexadecimal characters, in which four digits fall once in a thousand; a ticket has no hyphen, and the prefix still catches a number leaked in part.
+		for _, leak := range []string{"zorglub", "lucie", "cus-", "4970-"} {
 			if strings.Contains(out, leak) {
 				t.Errorf("the approver reads %q: %s", leak, out)
 			}
@@ -197,8 +198,16 @@ func TestTheApproverReadsTheMessagesThroughTheirOwnMasking(t *testing.T) {
 		// The rights that count are the approver's: an author who reads in the clear does not lift the masking for them.
 		r := maskedProduceRig(t, "alice")
 		req := r.accepted(r.alice, "b", typed(), "")
-		if _, out := r.contents(r.carol, req.ID); strings.Contains(out, "zorglub") || strings.Contains(out, "4970") || strings.Contains(out, "cus-10492") {
+		got, out := r.contents(r.carol, req.ID)
+		if strings.Contains(out, "zorglub") || strings.Contains(out, "4970-") || strings.Contains(out, "cus-10492") {
 			t.Errorf("the approver reads what their rights hide: %s", out)
+		}
+		// The read succeeded and each field is masked: the fields, not only the absence of the clear text in the answer.
+		if len(got) != 2 || got[0] == nil {
+			t.Fatalf("content: %s", out)
+		}
+		if c := got[0]; c.Key.Text != "••••••492" || c.Headers["card"] != masking.Mark || !strings.Contains(c.Value.Text, "z•••@x.org") {
+			t.Errorf("message 0: %+v", c)
 		}
 	})
 }

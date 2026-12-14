@@ -48,6 +48,9 @@ const usage = `Usage:
   koncierge check [-config koncierge.yaml] [-cluster id]
       say what each cluster lets Koncierge read and what a cycle costs, and whether each
       target of the export answers; writes nothing
+  koncierge healthcheck [-config koncierge.yaml] [-url url]
+      ask the running server for /healthz (address from server.listen and server.tls) and
+      exit 0 when it answers ok, 1 otherwise; the HEALTHCHECK of the image
   koncierge user add <name> -role reader|operator|none [-cluster id=role,id=role] [-config koncierge.yaml]
       create a local account; the password comes from KONCIERGE_PASSWORD or stdin.
       -role is its role on the clusters that -cluster does not name: none sees
@@ -98,6 +101,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdin i
 		return serveCmd(ctx, args[1:], getenv, stdout, stderr)
 	case "check":
 		return checkCmd(ctx, args[1:], stdout, stderr)
+	case "healthcheck":
+		return healthcheckCmd(ctx, args[1:], stdout, stderr)
 	case "backup":
 		return backupCmd(ctx, args[1:], stdout, stderr)
 	case "user":

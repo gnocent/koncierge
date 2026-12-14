@@ -8,6 +8,10 @@ Qui et quand : les brokers sont inégalement chargés, ou un broker a été ajo
 4. Si le cluster le demande, la requête attend dans [Approbations](../4-use/operations/approvals.md).
 5. Après le déplacement, ouvre le rapport dans l'Historique des Opérations, et élis les leaders préférés.
 
+## Sur le labo
+
+Le [labo Docker](../2-install/lab.md) rejoue ce cas sur de vrais brokers. `bash lab/scenario.sh unbalance` crée un topic dont les 48 partitions sont toutes sur les brokers 1 et 2 : demandez l'aperçu d'un rééquilibrage du cluster, lancez-le et regardez le broker 3 prendre sa part. `unbalance-reset` supprime le topic.
+
 ## Voir aussi
 
 - [Un disque se remplit](disk-filling.md)

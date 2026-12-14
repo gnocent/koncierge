@@ -8,6 +8,10 @@ Who and when: an alert says a consumer group lags, is stuck or rebalances in a l
 4. Compare the group with an earlier date ([time travel](../4-use/time-travel.md)) to see when it began.
 5. If the retention may take unread data, plan the fix from the group page and read the preview.
 
+## On the lab
+
+The [Docker lab](../2-install/lab.md) replays this on real brokers. `bash lab/scenario.sh group-stalls` stops the `billing` consumer while the producer goes on: the problem `stopped_with_lag` rises within a minute. `group-recovers` restarts it.
+
 ## See also
 
 - [On-call](on-call.md)

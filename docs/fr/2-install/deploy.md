@@ -31,9 +31,23 @@ docker run -p 8090:8090 \
 La configuration doit écouter sur `0.0.0.0` (`server.listen: 0.0.0.0:8090`), ce qui n'est pas local : demandez `auth.mode: local` ou `ldap`,
 sinon le conteneur s'arrête au démarrage (sauf `auth.allow_unauthenticated_network: true`, pour un réseau fermé).
 
+L'image déclare un contrôle de santé : toutes les 10 secondes, Docker lance `koncierge healthcheck`, qui lit `server.listen`
+et `server.tls` dans `/etc/koncierge/koncierge.yaml` et appelle `/healthz` sur la boucle locale. `docker ps` affiche `healthy`
+en 20 secondes environ, et Compose peut l'attendre (`up --wait`, `depends_on` avec `condition: service_healthy`). Si la
+configuration est montée ailleurs, redéfinissez le contrôle dans sa forme exec (l'image n'a pas de shell, donc
+`--health-cmd` de `docker run`, qui en passe par un, ne marche pas), par exemple dans Compose :
+
+```yaml
+healthcheck:
+  test: ["CMD", "/koncierge", "healthcheck", "-config", "/config/koncierge.yaml"]
+```
+
+`-url https://hote:8090` à la place de `-config` sonde une adresse donnée.
+
 ## Santé et métriques
 
-`GET /healthz` dit que le processus vit et reste à 200 même si un cluster est en panne. L'état d'un cluster est dans
+`GET /healthz` dit que le processus vit et reste à 200 même si un cluster est en panne ; `koncierge healthcheck -config koncierge.yaml`
+le demande en ligne de commande et sort avec 0 ou 1. L'état d'un cluster est dans
 `GET /api/v1/clusters/{id}/summary`. `GET /metrics` n'exige pas de session et nomme les clusters : réservez-le au réseau de supervision.
 
 ## Derrière un reverse proxy

@@ -96,7 +96,9 @@ Open <http://127.0.0.1:8090>. For the full tour — four simulated clusters and 
 `recette/demo-video.sh` (Node.js is needed to build the interface).
 
 **On real brokers**: the [Docker lab](docs/en/2-install/lab.md) starts three Kafka brokers on your machine and lets you
-cause two incidents on purpose (a group that stalls, a broker that goes down), to compare what Koncierge shows.
+cause four incidents on purpose (a group that stalls, a broker that goes down, a disk that fills, a topic that sits on two
+brokers out of three), each with its way back, to compare what Koncierge shows. `lab/scenario.sh up-all` also runs Koncierge
+itself in a container: nothing to install but Docker.
 
 ## Documentation
 
@@ -111,17 +113,18 @@ cause two incidents on purpose (a group that stalls, a broker that goes down), t
 
 ## Status
 
-Version 0.35, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
-TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; version 0.35 was checked by the full test
+Version 0.36, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 and 0.36 were checked by the full test
 suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench. It has not run
 on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
 
 ## What's next
 
-- More lab scenarios: a disk that fills up, a rebalance with its safeguards.
 - One short video per use case, shot on the lab.
 - A try of the assistant with a local model server.
 - The assistant inside the side panel.
+- One verdict per object from one screen to the next, one scale of levels, one design of the indicator strip.
+- A `/metrics` endpoint and an authenticated webhook.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
 questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.

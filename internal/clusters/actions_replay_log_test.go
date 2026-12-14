@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -291,14 +292,25 @@ func TestAJobWhoseReadWentQuietWaitsAndIsNotDone(t *testing.T) {
 	if worked, err := r.c.replays.Step(r.ctx); !worked || err != nil {
 		t.Fatalf("the lot that read something: %v %v", worked, err)
 	}
+	// A silence is first waited for (a leader that changed): no failure, the job goes on.
+	for i := range 3 {
+		if worked, err := r.c.replays.Step(r.ctx); worked || err != nil {
+			t.Fatalf("the wait %d: %v %v", i, worked, err)
+		}
+	}
+	if job := r.replayJob(id); job.State != store.ReplayRunning || job.DoneMessages != 10 {
+		t.Fatalf("job while waiting: %+v", job)
+	}
+	// Once the wait (5 minutes, lsoWait of the replay package) is over, the lots fail.
+	r.clk.Advance(5 * time.Minute)
 	for i := range 3 {
 		worked, err := r.c.replays.Step(r.ctx)
-		if worked || err == nil || !strings.Contains(err.Error(), "silence") {
+		if worked || err == nil || !strings.Contains(err.Error(), "silen") {
 			t.Fatalf("step %d: %v %v", i, worked, err)
 		}
 	}
 	job := r.replayJob(id)
-	if job.State != store.ReplayPaused || !strings.HasPrefix(job.Reason, replay.ReasonError) || !strings.Contains(job.Reason, "silence") || job.DoneMessages != 10 {
+	if job.State != store.ReplayPaused || !strings.HasPrefix(job.Reason, replay.ReasonError) || !strings.Contains(job.Reason, "silen") || job.DoneMessages != 10 {
 		t.Fatalf("job: %+v", job)
 	}
 	if got := len(r.values("u", 0)); got != 10 {

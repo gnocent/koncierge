@@ -18,5 +18,7 @@ USER 65532:65532
 WORKDIR /var/lib/koncierge
 VOLUME ["/var/lib/koncierge"]
 EXPOSE 8090
+# No shell nor curl in the image: the binary probes its own /healthz.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=3 CMD ["/koncierge","healthcheck","-config","/etc/koncierge/koncierge.yaml"]
 ENTRYPOINT ["/koncierge"]
 CMD ["serve", "-config", "/etc/koncierge/koncierge.yaml"]

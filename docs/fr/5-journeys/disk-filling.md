@@ -9,6 +9,10 @@ Qui et quand : une alerte de disque, ou une projection qui atteint le plein en 
    la page du topic ; les deux passent par un aperçu.
 5. Relis le disque après le déplacement.
 
+## Sur le labo
+
+Le [labo Docker](../2-install/lab.md) rejoue ce cas sur de vrais brokers. `bash lab/scenario.sh disk-fills` remplit le disque du broker 3 à environ 90 % : le problème `disk_full` se lève en une minute. `disk-frees` rend l'espace.
+
 ## Voir aussi
 
 - [Capacité](capacity.md)
