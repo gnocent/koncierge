@@ -14,8 +14,8 @@ import (
 )
 
 // T15.2 of the v21 (recette/pass-meta.sh tls and mtls): Koncierge reads the log of the metadata through a
-// listener CONTROLLER that is TLS (banc-consoles/meta/compose.tls.yaml, the certificates made by
-// banc-consoles/meta/certs.sh), then through one that demands a client certificate (mTLS), with the section
+// listener CONTROLLER that is TLS (bench/meta/compose.tls.yaml, the certificates made by
+// bench/meta/certs.sh), then through one that demands a client certificate (mTLS), with the section
 // controller of the cluster: addresses, tls {enabled, ca_file, cert_file, key_file}. The oracles are those of
 // TestMetaLogOnARealKafka: the time of the gesture and the first Metadata that shows the effect.
 //   - tls: the listener asks nothing of the client; a topic created is an exact topic_created, within 1 s of
@@ -30,7 +30,7 @@ func TestMetaMTLSOnARealKafka(t *testing.T) { metaTLS(t, true) }
 // Koncierge is given when withCert.
 func metaTLSCluster(t *testing.T, id string, withCert bool) string {
 	t.Helper()
-	dir, err := filepath.Abs("../banc-consoles/meta/certs")
+	dir, err := filepath.Abs("../bench/meta/certs")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -471,12 +471,21 @@ test('the reminder follows the preview of a gesture in the content, and the butt
   await page.getByTestId('action-preview-button').click();
   await expect(reminder(page)).toBeVisible();
 
-  // The assistant open folds the column to its rail: the button is still in the content.
+  // The assistant open does not fold the column: the preview is a title, and the button that decides is still in the content.
   await page.getByTestId('assistant-toggle').click();
-  await expect(page.getByTestId('side-panel')).toHaveClass(/folded/);
+  await expect(page.getByTestId('assistant-panel')).toBeVisible();
+  await expect(page.getByTestId('side-panel')).not.toHaveClass(/folded/);
+  await expect(page.getByTestId('side-preview').getByRole('button')).toBeVisible();
   await expect(reminder(page)).toHaveCount(0);
   await expect(confirm(page)).toBeVisible();
-  await page.getByTestId('assistant-toggle').click();
+  await confirm(page).scrollIntoViewIfNeeded();
+  // A preview that arrives while the assistant is open folds the assistant and opens the preview.
+  await page.getByTestId('config-value-0').fill('10800000');
+  await expect(page.getByTestId('action-preview')).toHaveCount(0);
+  await expect(page.getByTestId('assistant-panel')).toBeVisible();
+  await page.getByTestId('action-preview-button').click();
+  await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+  await expect(page.getByTestId('side-assistant-title')).toHaveAttribute('aria-expanded', 'false');
   await expect(reminder(page)).toBeVisible();
 
   // Closing the gesture removes the reminder.

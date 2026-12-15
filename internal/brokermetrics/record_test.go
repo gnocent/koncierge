@@ -6,7 +6,7 @@ import (
 )
 
 // TestWriteJolokiaRequest writes the body that the Jolokia reader posts, for
-// banc-consoles/collect/record.sh, which records the real answers of the agents:
+// bench/collect/record.sh, which records the real answers of the agents:
 //
 //	KC_JOLOKIA_REQUEST_OUT=/tmp/request.json go test -run TestWriteJolokiaRequest ./internal/brokermetrics/
 func TestWriteJolokiaRequest(t *testing.T) {

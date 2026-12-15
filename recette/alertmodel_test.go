@@ -25,7 +25,7 @@ import (
 
 // The alert model of the v17 (track D, step D8a), on a real Kafka: the alerts on the events of the journal
 // (alerts.events), the ACLs that Koncierge follows, and the rule that compares with the hour before
-// (vs: 1h). Played by recette/pass-alertmodel.sh on the mini-bench of the security (banc-consoles/secure:
+// (vs: 1h). Played by recette/pass-alertmodel.sh on the mini-bench of the security (bench/secure:
 // one broker whose authorizer is ACTIVE, a SCRAM account kc for Koncierge that is no super user and holds
 // the rights that the recipe of the security gives it, see TestSecurityOnARealKafka), with a webhook in the
 // process of the test that dates what it receives. The Kafka tools of the container (kafka-topics.sh,

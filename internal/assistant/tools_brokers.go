@@ -48,7 +48,8 @@ func brokerTools() []*Tool {
 				"log of the metadata has a gap, started_at; the state says when they are not read), what each log directory holds (log_dirs: replicas, led, bytes, " +
 				"same_disk), live the bytes it takes in and sends out against their usual of the hour (usual) and, over 6 hours, the lowest, median and highest of " +
 				"the 99th percentile of its produce and fetch requests with the mean of each interval, not weighted by its requests (mean_of_intervals_ms; latency, from its agent). " +
-				"broker_inside and broker_impact go deeper.",
+				"leaders_by_topic gives the 5 topics it leads the most partitions of, the others counted and the total, and a flow from the topics to the broker is a chart. " +
+				"broker_inside and broker_impact go deeper." + chartHint,
 			Params: object([]string{"broker"}, map[string]any{"cluster": argCluster, "broker": prop("integer", "Id of the broker."), "at": argAt, "open": argOpen}),
 			run:    brokerDetail,
 		},
@@ -444,6 +445,7 @@ func brokerDetail(x *exec, a args) (any, error) {
 		Link       string `json:"link"`
 	}
 	per := map[string]*held{}
+	leaders := map[string]int{} // the partitions this broker leads, by topic
 	type replica struct {
 		Topic     string `json:"topic"`
 		Partition int32  `json:"partition"`
@@ -459,6 +461,9 @@ func brokerDetail(x *exec, a args) (any, error) {
 		}
 		h.Partitions++
 		h.Bytes += it.Size
+		if it.Role == diag.RoleLeader {
+			leaders[it.Topic]++
+		}
 		if it.Role == "out_of_isr" && len(late) < 20 {
 			late = append(late, replica{it.Topic, it.Partition, topicLink(it.Topic)})
 		}
@@ -516,8 +521,30 @@ func brokerDetail(x *exec, a args) (any, error) {
 		usual = brokerUsual(x, id, b.ID)
 		latency = brokerLatency(x, id, b.ID)
 	}
-	return opening(a, map[string]any{
-		"runs": runs, "runs_unavailable": runsNote, "config_gaps": gaps, "config_gaps_unavailable": gapsNote, "usual": usual, "latency": latency,
+	// The leaders by topic: the 5 topics it leads the most partitions of (then by name), the rest counted.
+	type ledBy struct {
+		Topic   string `json:"topic"`
+		Leaders int    `json:"leaders"`
+		Link    string `json:"link"`
+	}
+	led := make([]ledBy, 0, len(leaders))
+	ledTotal := 0
+	for t, n := range leaders {
+		led = append(led, ledBy{t, n, topicLink(t)})
+		ledTotal += n
+	}
+	sort.Slice(led, func(i, j int) bool {
+		return led[i].Leaders > led[j].Leaders || led[i].Leaders == led[j].Leaders && led[i].Topic < led[j].Topic
+	})
+	ledTop := led[:min(len(led), maxFlowBands)]
+	bands := make([]ChartItem, len(ledTop))
+	for i, l := range ledTop {
+		bands[i] = ChartItem{Label: l.Topic, Value: float64(l.Leaders), Link: l.Link}
+	}
+	flowID := x.deposit(flowChart("leaders_by_topic", fmt.Sprint(b.ID), id, x.env.Now.UnixMilli(), bands, len(led)-len(ledTop), float64(ledTotal)))
+	ans := map[string]any{
+		"leaders_by_topic": map[string]any{"topics": ledTop, "others": len(led) - len(ledTop), "total": ledTotal},
+		"runs":             runs, "runs_unavailable": runsNote, "config_gaps": gaps, "config_gaps_unavailable": gapsNote, "usual": usual, "latency": latency,
 		"cluster": id, "at": x.date(b.At), "broker": b.ID, "host": b.Host, "rack": b.Rack, "machine": b.Machine, "lost": b.Lost,
 		"quorum_voter": b.Voter, "quorum_leader": b.Leader, "leaders": b.Leaders, "followers": b.Followers, "out_of_isr": b.OutOfISR,
 		"adding": b.Adding, "replicas": b.Replicas, "data_bytes": b.Bytes, "disk_total_bytes": b.DiskTotal,
@@ -525,7 +552,11 @@ func brokerDetail(x *exec, a args) (any, error) {
 		"log_dirs": logDirs(b.LogDirs), "config": b.Config, "identity": b.Identity, "led_lag": b.LedLag, "deleted_rate_per_s": b.DeletedRate, "topics_held_most": top(topics, 10), "topics_largest_here": top(bySize, 10), "topics_held": len(topics),
 		"replicas_out_of_isr": late, "problems": x.problems(id, named, q),
 		"link": link,
-	}, link), nil
+	}
+	if flowID != "" {
+		ans["chart_id"] = flowID
+	}
+	return opening(a, ans, link), nil
 }
 
 // pct1 is a fraction as a percentage rounded to a tenth; nil stays nil.

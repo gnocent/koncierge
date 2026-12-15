@@ -41,7 +41,7 @@ passes lourdes derrière une variable, image Docker absente, version de Kafka, c
 
 ## Recette sur un banc
 
-Les tests de recette tournent sur un banc Docker de 12 brokers (`banc-consoles/`), avec un générateur de trafic donné par `KAFKABEAT` :
+Les tests de recette tournent sur un banc Docker de 12 brokers (`bench/`), avec un générateur de trafic donné par `KAFKABEAT` :
 
 ```bash
 make banc-up       # starts the bench: it slows the machine down

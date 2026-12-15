@@ -15,7 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// The debt of the bench of the lot B2a (v29), paid in the lot B2b of the v30, on a real Kafka 4.4 (the bench banc-consoles/groups4):
+// The debt of the bench of the lot B2a (v29), paid in the lot B2b of the v30, on a real Kafka 4.4 (the bench bench/groups4):
 //   - the gestures on a group refuse a share group and a group of the streams type, from the preview on (409 share_group, 409 streams_group),
 //     the gestures that already existed keeping the streams group (a warning, not a refusal) and the new ones refusing it;
 //   - a group of the consumer protocol whose only member is a static one that has gone: what Koncierge says of it is what Kafka says (it

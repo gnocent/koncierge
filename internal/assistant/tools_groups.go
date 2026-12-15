@@ -50,7 +50,8 @@ func groupTools() []*Tool {
 			Description: "One consumer group: state, members, and for each topic it reads its lag in messages, its delay in seconds " +
 				"(how far behind in time, between two bounds), its read rate and health; the partitions most behind; its team when it has " +
 				"one; critical when an operator marked it so in Koncierge; the session timeout of each member when the stream of __consumer_offsets gives it. " +
-				"Live, activity gives the last commit and the last member Koncierge saw, kept without a limit, and since when it watches the cluster (a signal with no date was not seen since then, not necessarily never). With topic, the verdict on that crossing. The first call to answer \"why is this group late?\".",
+				"Live, activity gives the last commit and the last member Koncierge saw, kept without a limit, and since when it watches the cluster (a signal with no date was not seen since then, not necessarily never). With topic, the verdict on that crossing. The first call to answer \"why is this group late?\". " +
+				"A group that reads two topics or more and is late has a flow: the lag by topic, from the topics to the group, a chart." + chartHint,
 			Params: object([]string{"group"}, map[string]any{"cluster": argCluster, "group": prop("string", "Name of the group."),
 				"topic":   prop("string", "One topic the group reads: adds its crossing, the verdict of Koncierge on the partition the group does not move on (kind blocked, hot, none, or unknown with its reason when it cannot tell: a group stopped, advances not known), what it ruled out, and the partitions that stand still with the date from which. Live only."),
 				"holders": prop("boolean", "Adds holders: for each partition the member that holds it and since when (at most 100, the longest held first), with holders_total. since is the date of the handover when exact, towards it otherwise, a lower bound when at_least (the history cannot go further back: held longer, perhaps). A group that is not described has none. Read from the history, 7 days at most."),
@@ -422,6 +423,15 @@ func groupDetail(x *exec, a args) (any, error) {
 	}
 	sort.SliceStable(g.Readings, func(i, j int) bool { return g.Readings[i].Lag > g.Readings[j].Lag })
 	rs := []reading{}
+	var flow []ChartItem
+	var flowTotal float64
+	late := 0                      // the topics the group is late on: the only ones of the flow
+	for _, r := range g.Readings { // the whole lot, before the cut to 20
+		flowTotal += float64(r.Lag)
+		if r.Lag > 0 {
+			late++
+		}
+	}
 	for _, r := range top(g.Readings, 20) {
 		hi := r.Behind.Hi
 		if r.Behind.Open {
@@ -429,6 +439,11 @@ func groupDetail(x *exec, a args) (any, error) {
 		}
 		rs = append(rs, reading{r.Topic, r.Health, round(r.Rate), r.Lag, round(r.Delay), r.CatchUp.out(), float64(r.Behind.Lo) / 1000, float64(hi) / 1000, r.Behind.Open,
 			x.link("/c/"+esc(id)+"/g/"+esc(name)+"/t/"+esc(r.Topic), link)})
+	}
+	for _, r := range rs[:min(len(rs), maxFlowBands)] {
+		if r.Lag > 0 {
+			flow = append(flow, ChartItem{Label: r.Topic, Value: float64(r.Lag), Link: r.Link})
+		}
 	}
 	type position struct {
 		Topic     string `json:"topic"`
@@ -493,6 +508,8 @@ func groupDetail(x *exec, a args) (any, error) {
 		// The route gives the most behind only: the count of those without a member is theirs.
 		note += fmt.Sprintf(" The group has a position on %d partitions: partitions_without_member counts among the %d most behind only.", g.PositionsTotal, len(g.Positions))
 	}
+	// The lag by topic, from the topics to the group: none for a group that is late on a single topic or on none.
+	flowID := x.deposit(flowChart("lag_by_topic", name, id, x.env.Now.UnixMilli(), flow, late-len(flow), flowTotal))
 	ans := map[string]any{
 		"cluster": id, "group": name, "at": x.date(g.At), "state": g.Summary.State, "type": g.Summary.Type,
 		"protocol": g.Summary.Protocol, "coordinator": g.Group.Coordinator, "members": ms, "members_total": g.Summary.Members,
@@ -500,6 +517,9 @@ func groupDetail(x *exec, a args) (any, error) {
 		"partitions_without_member": unassigned,
 		"note":                      note,
 		"link":                      self,
+	}
+	if flowID != "" {
+		ans["chart_id"] = flowID
 	}
 	if a.flag("holders") {
 		ans["holders"], ans["holders_total"] = x.groupHolders(id, name, q)

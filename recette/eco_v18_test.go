@@ -18,7 +18,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// Criteria 2, 3, 4 and 5 of the v18 on a real ecosystem (the mini-bench banc-consoles/eco): the readings of
+// Criteria 2, 3, 4 and 5 of the v18 on a real ecosystem (the mini-bench bench/eco): the readings of
 // messages that a person narrows down and takes away.
 //   - criterion 2, the header: `header=trace` and `header=trace=<start of a value>` give the messages that
 //     Kafka holds with such a header, `header=trace=zzz` none; the live tail with the same filter shows only

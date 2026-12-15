@@ -23,7 +23,7 @@ export:
     ca_file: CA_FILE           # [tls]
     setup: true
 clusters:
-  # small is the bench of banc-consoles frozen: 12 brokers on 3 racks, 8 topics,
+  # small is the bench of bench frozen: 12 brokers on 3 racks, 8 topics,
   # 130 partitions, 4 groups. Most of its figures do not move (orders, billing,
   # analytics), clickstream does. Actions are open: the script plays a few.
   - id: small

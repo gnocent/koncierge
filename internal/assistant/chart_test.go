@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -511,7 +512,7 @@ func TestChatValidatesMarkers(t *testing.T) {
 
 // The rules and the tools say when to designate a chart, and that no value is written.
 func TestPromptSaysWhenToChart(t *testing.T) {
-	for _, want := range []string{"[[graphique:", "chart_id", "trend", "ranking", "never write the values"} {
+	for _, want := range []string{"[[graphique:", "chart_id", "trend", "ranking", "never write the values", "broker_detail or group_detail", "flow drawing", "never announces the chart", "Here is the chart"} {
 		if !strings.Contains(strings.ToLower(systemPrompt), strings.ToLower(want)) {
 			t.Errorf("the rules do not hold %q", want)
 		}
@@ -703,6 +704,149 @@ func TestOpenAPIDescribesSeries(t *testing.T) {
 	for k := range keys {
 		if _, ok := documented[k]; !ok {
 			t.Errorf("series key %q is not in openapi.yaml", k)
+		}
+	}
+}
+
+// runFakeFlow calls a tool on canned bodies, with a receiver of charts (bin nil: the MCP path).
+func runFakeFlow(t *testing.T, bodies map[string]any, bin *chartBin, tool, args string) map[string]any {
+	t.Helper()
+	out, err := New(&fakeAPI{bodies: bodies}).Run(context.Background(), Env{Now: t0, charts: bin}, tool, json.RawMessage(args))
+	if err != nil {
+		t.Fatalf("%s: %v", tool, err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func groupReadings(lags ...int) map[string]any {
+	var rs []any
+	for i, l := range lags {
+		rs = append(rs, map[string]any{"topic": fmt.Sprintf("t%d", i), "lag": l})
+	}
+	return map[string]any{"/clusters/c/groups/g": map[string]any{"at": t0.UnixMilli(), "readings": rs}}
+}
+
+// The lag of a group by topic is a flow: the 5 topics most behind are the bands, the others and the total
+// are worked out on every topic read.
+func TestGroupDetailDepositsAFlow(t *testing.T) {
+	bin := &chartBin{}
+	m := runFakeFlow(t, groupReadings(10, 700, 30, 500, 20, 900, 40), bin, "group_detail", `{"cluster":"c","group":"g"}`)
+	if len(bin.all()) != 1 || m["chart_id"] != bin.all()[0].ID {
+		t.Fatalf("charts %d, id %v", len(bin.all()), m["chart_id"])
+	}
+	c := bin.all()[0]
+	if c.Type != "flow" || c.Measure != "lag_by_topic" || c.Unit != "messages" || c.Object != "g" || c.Cluster != "c" || c.Others != 2 || c.Total != 2200 || len(c.Items) != 5 {
+		t.Fatalf("descriptor: %+v", c)
+	}
+	want := []string{"t5", "t1", "t3", "t6", "t2"}
+	for i, it := range c.Items {
+		if it.Label != want[i] || !strings.HasSuffix(it.Link, "/t/"+want[i]) {
+			t.Errorf("band %d: %+v, want %s", i, it, want[i])
+		}
+	}
+	if c.Items[0].Value != 900 || c.Items[0].Link == "" {
+		t.Errorf("first band: %+v", c.Items[0])
+	}
+	// More than 20 topics: the others and the total still count them all.
+	lags := make([]int, 25)
+	for i := range lags {
+		lags[i] = 10
+	}
+	bin = &chartBin{}
+	runFakeFlow(t, groupReadings(lags...), bin, "group_detail", `{"cluster":"c","group":"g"}`)
+	if c := bin.all()[0]; c.Others != 20 || c.Total != 250 {
+		t.Errorf("25 topics: others %d, total %d", c.Others, c.Total)
+	}
+}
+
+// One topic, or no lag, is not worth a flow; without a receiver (MCP) nothing is deposited.
+func TestGroupDetailDepositsNoFlowWhenThereIsNothingToSplit(t *testing.T) {
+	for name, lags := range map[string][]int{"one topic": {900}, "no lag": {0, 0, 0}} {
+		bin := &chartBin{}
+		m := runFakeFlow(t, groupReadings(lags...), bin, "group_detail", `{"cluster":"c","group":"g"}`)
+		if len(bin.all()) != 0 || m["chart_id"] != nil {
+			t.Errorf("%s: %d charts, id %v", name, len(bin.all()), m["chart_id"])
+		}
+	}
+	if m := runFakeFlow(t, groupReadings(5, 6), nil, "group_detail", `{"cluster":"c","group":"g"}`); m["chart_id"] != nil {
+		t.Errorf("no receiver: %v", m["chart_id"])
+	}
+}
+
+// A marker of a flow is kept like the one of a curve.
+func TestPlaceKeepsAMarkerToAFlow(t *testing.T) {
+	bin := &chartBin{}
+	id := bin.put(flowChart("lag_by_topic", "g", "c", 1, []ChartItem{{Label: "a", Value: 3}, {Label: "b", Value: 1}}, 0, 4))
+	if id == "" {
+		t.Fatal("flow not deposited")
+	}
+	text, placed, _ := bin.place("Mostly a.\n\n[[graphique:" + id + "]]\n\nDone.")
+	if len(placed) != 1 || placed[0].Type != "flow" || !strings.Contains(text, "[[graphique:"+id+"]]") {
+		t.Errorf("text %q, placed %+v", text, placed)
+	}
+}
+
+// A band without a value is left out of a flow, and a single band that has one does not make a flow.
+func TestFlowLeavesOutBandsWithoutValue(t *testing.T) {
+	c := flowChart("lag_by_topic", "g", "c", 1, []ChartItem{{Label: "a", Value: 3}, {Label: "b", Value: 1}, {Label: "z", Value: 0}}, 0, 4)
+	if len(c.Items) != 2 || c.Items[0].Label != "a" || c.Items[1].Label != "b" || c.Total != 4 {
+		t.Errorf("flow %+v", c)
+	}
+	bin := &chartBin{}
+	if id := bin.put(flowChart("lag_by_topic", "g", "c", 1, []ChartItem{{Label: "a", Value: 3}, {Label: "z", Value: 0}}, 0, 3)); id != "" {
+		t.Errorf("a flow of one band was deposited: %q", id)
+	}
+}
+
+func brokerLeaders(topics ...string) map[string]any {
+	var items []any
+	for _, t := range topics {
+		items = append(items, map[string]any{"topic": t, "partition": len(items), "role": "leader"})
+	}
+	items = append(items, map[string]any{"topic": "followed", "partition": 0, "role": "follower"})
+	return map[string]any{
+		"/clusters/c/brokers/1": map[string]any{"id": 1, "at": t0.UnixMilli(), "items": items},
+		"/clusters/c/issues":    map[string]any{"items": []any{}},
+	}
+}
+
+// broker_detail gives the leaders by topic in its JSON, with no receiver of charts (the MCP path), and
+// with one it deposits the flow.
+func TestBrokerDetailLeadersByTopic(t *testing.T) {
+	// a:3 b:2 c:2 d:1 e:1 f:1 g:1 (a follower replica is not a leader): 11 leaders, 7 topics.
+	topics := []string{"a", "a", "a", "b", "b", "c", "c", "d", "e", "f", "g"}
+	m := runFakeFlow(t, brokerLeaders(topics...), nil, "broker_detail", `{"cluster":"c","broker":1}`)
+	l, _ := m["leaders_by_topic"].(map[string]any)
+	top, _ := l["topics"].([]any)
+	if len(top) != 5 || l["others"] != 2.0 || l["total"] != 11.0 || m["chart_id"] != nil {
+		t.Fatalf("no receiver: %v, chart_id %v", l, m["chart_id"])
+	}
+	var names []string
+	for _, e := range top {
+		names = append(names, e.(map[string]any)["topic"].(string))
+	}
+	if strings.Join(names, ",") != "a,b,c,d,e" || top[0].(map[string]any)["leaders"] != 3.0 || top[0].(map[string]any)["link"] == "" {
+		t.Errorf("top: %v", top)
+	}
+	bin := &chartBin{}
+	m = runFakeFlow(t, brokerLeaders(topics...), bin, "broker_detail", `{"cluster":"c","broker":1}`)
+	if len(bin.all()) != 1 || m["chart_id"] != bin.all()[0].ID {
+		t.Fatalf("charts %d, id %v", len(bin.all()), m["chart_id"])
+	}
+	c := bin.all()[0]
+	if c.Type != "flow" || c.Measure != "leaders_by_topic" || c.Unit != "leaders" || c.Object != "1" || c.Others != 2 || c.Total != 11 || len(c.Items) != 5 || c.Items[0].Link == "" {
+		t.Errorf("descriptor: %+v", c)
+	}
+	// One topic, or no leader: nothing to split.
+	for name, ts := range map[string][]string{"one topic": {"a", "a"}, "no leader": nil} {
+		bin = &chartBin{}
+		m = runFakeFlow(t, brokerLeaders(ts...), bin, "broker_detail", `{"cluster":"c","broker":1}`)
+		if len(bin.all()) != 0 || m["chart_id"] != nil {
+			t.Errorf("%s: %d charts", name, len(bin.all()))
 		}
 	}
 }

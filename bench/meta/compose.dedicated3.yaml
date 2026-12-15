@@ -1,0 +1,133 @@
+# Bench of a KRaft cluster with THREE DEDICATED controllers (v15, R2): nodes 3000 to 3002 are controllers
+# only (the three voters of the quorum, no broker, never listed by Metadata), nodes 1 to 3 are brokers only.
+# A controller that is not the leader and stops must be lost (broker_lost of its id), and nothing more once it
+# is back (recette/meta_dedicated_test.go, TestDedicated3ControllersOnARealKafka).
+#
+#   docker compose -f bench/meta/compose.dedicated3.yaml up -d --wait --pull never, then
+#   docker compose -f bench/meta/compose.dedicated3.yaml down -v
+#
+# Image KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default). Host ports, on 127.0.0.1 only: plaintext EXTERNAL
+# 18151-18153 (brokers 1 to 3); the controllers (9093) are not published. Compose project kc-metad3, apart from
+# compose.yaml (18131-18144) and compose.dedicated.yaml (kc-metad, 18145-18147). Reduced heaps: six JVMs.
+name: kc-metad3
+
+x-kafka-common: &kafka-common
+  CLUSTER_ID: koncierge-metad-0003
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 3000@kc-metad3-c1:9093,3001@kc-metad3-c2:9093,3002@kc-metad3-c3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+  KAFKA_DEFAULT_REPLICATION_FACTOR: "3"
+  KAFKA_MIN_INSYNC_REPLICAS: "2"
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "3"
+  KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "12"
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "3"
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "2"
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_LOG_DIRS: /tmp/kraft-logs
+  KAFKA_JVM_PERFORMANCE_OPTS: -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError
+  KAFKA_NUM_NETWORK_THREADS: "2"
+  KAFKA_NUM_IO_THREADS: "2"
+  KAFKA_BACKGROUND_THREADS: "2"
+  KAFKA_NUM_RECOVERY_THREADS_PER_DATA_DIR: "1"
+
+x-kafka-healthcheck: &kafka-healthcheck
+  interval: 3s
+  timeout: 3s
+  retries: 60
+  start_period: 5s
+
+services:
+  c1:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-metad3-c1
+    pull_policy: never
+    cpus: 0.5
+    mem_limit: 400m
+    environment:
+      <<: *kafka-common
+      KAFKA_HEAP_OPTS: -Xms96m -Xmx160m
+      KAFKA_NODE_ID: "3000"
+      KAFKA_PROCESS_ROLES: controller
+      KAFKA_LISTENERS: CONTROLLER://:9093
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9093'"]}
+
+  c2:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-metad3-c2
+    pull_policy: never
+    cpus: 0.5
+    mem_limit: 400m
+    environment:
+      <<: *kafka-common
+      KAFKA_HEAP_OPTS: -Xms96m -Xmx160m
+      KAFKA_NODE_ID: "3001"
+      KAFKA_PROCESS_ROLES: controller
+      KAFKA_LISTENERS: CONTROLLER://:9093
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9093'"]}
+
+  c3:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-metad3-c3
+    pull_policy: never
+    cpus: 0.5
+    mem_limit: 400m
+    environment:
+      <<: *kafka-common
+      KAFKA_HEAP_OPTS: -Xms96m -Xmx160m
+      KAFKA_NODE_ID: "3002"
+      KAFKA_PROCESS_ROLES: controller
+      KAFKA_LISTENERS: CONTROLLER://:9093
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9093'"]}
+
+  n1:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-metad3-n1
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 560m
+    depends_on: {c1: {condition: service_healthy}, c2: {condition: service_healthy}, c3: {condition: service_healthy}}
+    ports: ["127.0.0.1:18151:18151"]
+    environment:
+      <<: *kafka-common
+      KAFKA_HEAP_OPTS: -Xms160m -Xmx224m
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:18151
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-metad3-n1:9092,EXTERNAL://localhost:18151
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
+
+  n2:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-metad3-n2
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 560m
+    depends_on: {c1: {condition: service_healthy}, c2: {condition: service_healthy}, c3: {condition: service_healthy}}
+    ports: ["127.0.0.1:18152:18152"]
+    environment:
+      <<: *kafka-common
+      KAFKA_HEAP_OPTS: -Xms160m -Xmx224m
+      KAFKA_NODE_ID: "2"
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:18152
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-metad3-n2:9092,EXTERNAL://localhost:18152
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
+
+  n3:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-metad3-n3
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 560m
+    depends_on: {c1: {condition: service_healthy}, c2: {condition: service_healthy}, c3: {condition: service_healthy}}
+    ports: ["127.0.0.1:18153:18153"]
+    environment:
+      <<: *kafka-common
+      KAFKA_HEAP_OPTS: -Xms160m -Xmx224m
+      KAFKA_NODE_ID: "3"
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:18153
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-metad3-n3:9092,EXTERNAL://localhost:18153
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}

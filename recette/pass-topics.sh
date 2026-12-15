@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Criteria 5 and 7 of the v16, on a real Kafka: the columns of the topics and the producers, on the bench
-# banc-consoles/offsets with the check of the retention every 5 s (compose.topics.yaml, up-topics.sh; the
+# bench/offsets with the check of the retention every 5 s (compose.topics.yaml, up-topics.sh; the
 # existing compose is not touched). One Koncierge reads the cluster every 2 s; the oracles are Kafka itself:
 #   - S12, the silent topic: a topic usually active (a week of history written into the store of Koncierge
 #     before it starts: a week does not wait at the bench) written to at 5 messages a second, with alerts.
@@ -53,7 +53,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

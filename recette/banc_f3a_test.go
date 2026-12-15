@@ -59,7 +59,7 @@ func f3aSetup(t *testing.T) {
 }
 
 // f3aRun starts the node id (combined broker and controller, quorum of three) on the image; the data stays in a volume of ours.
-// withAgent adds the jmx_exporter agent with the rules of banc-consoles/collect/jmx-exporter-kafka.yml (port 2961x).
+// withAgent adds the jmx_exporter agent with the rules of bench/collect/jmx-exporter-kafka.yml (port 2961x).
 func f3aRun(t *testing.T, id int, image string, withAgent bool) {
 	t.Helper()
 	ext := f3aExt[id]
@@ -78,8 +78,8 @@ func f3aRun(t *testing.T, id int, image string, withAgent bool) {
 		args = append(args, "-e", "KAFKA_BROKER_RACK="+r)
 	}
 	if withAgent {
-		agents := env("KC_AGENTS", "../banc-consoles/collect/agents")
-		conf, _ := filepath.Abs("../banc-consoles/collect")
+		agents := env("KC_AGENTS", "../bench/collect/agents")
+		conf, _ := filepath.Abs("../bench/collect")
 		jmx := f3aJmx[id]
 		args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d", jmx, jmx), "-v", agents+":/opt/agents:ro", "-v", conf+":/opt/conf:ro",
 			"-e", fmt.Sprintf("KAFKA_OPTS=-javaagent:/opt/agents/jmx_prometheus_javaagent-1.0.1.jar=0.0.0.0:%d:/opt/conf/jmx-exporter-kafka.yml", jmx))

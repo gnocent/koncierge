@@ -23,7 +23,7 @@ import (
 )
 
 // Criterion 11 of the v21 (T12.2): a real third-party connector with a secret, Debezium for Postgres, read and
-// driven by Koncierge on the bench banc-consoles/eco/compose-v21.yaml (Kafka, a Postgres whose log is logical, a
+// driven by Koncierge on the bench bench/eco/compose-v21.yaml (Kafka, a Postgres whose log is logical, a
 // Kafka Connect worker of Debezium). The connector is made through the REST API of Connect, with
 // database.password; then, through the API of Koncierge:
 //   - it is listed, running with its task, and its secret is masked (its name, database.password, says it; the plugin
@@ -43,7 +43,7 @@ import (
 // The facts that the run finds out are logged as "fact: ..." lines.
 
 const (
-	v21Compose  = "../banc-consoles/eco/compose-v21.yaml"
+	v21Compose  = "../bench/eco/compose-v21.yaml"
 	v21Broker   = "localhost:29495"
 	v21Connect  = "http://127.0.0.1:28587"
 	v21Class    = "io.debezium.connector.postgresql.PostgresConnector"

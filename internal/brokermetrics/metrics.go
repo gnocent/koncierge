@@ -112,7 +112,7 @@ type PromSource struct {
 }
 
 // The names of the series come from two rule files: the one that Koncierge ships
-// (banc-consoles/collect/jmx-exporter-kafka.yml, names koncierge_broker_*) and the
+// (bench/collect/jmx-exporter-kafka.yml, names koncierge_broker_*) and the
 // Kafka example of the jmx_exporter project (kafka-2_0_0.yml, names kafka_*).
 func ours(name string, labels ...string) PromSource {
 	s := PromSource{Name: name}

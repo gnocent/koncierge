@@ -27,7 +27,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// Criteria 2 to 6 of the v8 on a real ecosystem: the mini-bench banc-consoles/eco (one Kafka
+// Criteria 2 to 6 of the v8 on a real ecosystem: the mini-bench bench/eco (one Kafka
 // broker, the Schema Registry of Confluent, one Kafka Connect worker with the FileStream
 // connectors). The image of Kafka and of Connect is KC_KAFKA_IMAGE
 // (recette/pass-eco.sh plays 3.9.2 and 4.4.0). The oracles are the ecosystem itself:
@@ -43,8 +43,8 @@ import (
 const (
 	ecoBroker     = "localhost:29493"
 	ecoConnect    = "http://127.0.0.1:28583"
-	ecoCompose    = "../banc-consoles/eco/compose.yaml"
-	ecoComposeV15 = "../banc-consoles/eco/compose-v15.yaml"
+	ecoCompose    = "../bench/eco/compose.yaml"
+	ecoComposeV15 = "../bench/eco/compose-v15.yaml"
 
 	// The secrets of the settings of the connectors: no answer of Koncierge, no file of its
 	// data directory and no notification may hold them.
@@ -53,7 +53,7 @@ const (
 )
 
 // The Schema Registry that Koncierge reads and writes: the one of Confluent, or Karapace when the
-// environment says KC_REGISTRY=karapace (banc-consoles/eco/compose-v15.yaml). The console producers and
+// environment says KC_REGISTRY=karapace (bench/eco/compose-v15.yaml). The console producers and
 // consumers of the registry image (registry-eco) are given the address of it on the network of the bench.
 var (
 	ecoKarapace          = os.Getenv("KC_REGISTRY") == "karapace"
@@ -113,7 +113,7 @@ func ecoUp(t *testing.T) *ecoBench {
 		}
 		ecoDown()
 	})
-	if out, err := exec.Command("bash", "../banc-consoles/eco/up.sh").CombinedOutput(); err != nil {
+	if out, err := exec.Command("bash", "../bench/eco/up.sh").CombinedOutput(); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
 	prod, err := kgo.NewClient(kgo.SeedBrokers(ecoBroker), kgo.ClientID("recette-eco"), kgo.RecordPartitioner(kgo.ManualPartitioner()), kgo.DisableIdempotentWrite())

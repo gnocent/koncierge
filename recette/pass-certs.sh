@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Criteria 7 and 8 of the v17 (the certificates), on a real Kafka, 3.9.2 and 4.4.0: the problem
 # cert_expiring, the certificate of the client of Koncierge read again, the read of messages that says
-# cluster_unreachable, and koncierge check, on the bench banc-consoles/secure/compose.certs.yaml (one
+# cluster_unreachable, and koncierge check, on the bench bench/secure/compose.certs.yaml (one
 # broker with six TLS listeners that demand a client certificate, a keystore each). The test is
 # TestCertsOnARealKafka (recette/certs_test.go); its certificates are made in Go with the end of validity
 # of each case, in a temporary directory (the certificates of the shared bench, certs/, are not touched).
@@ -18,7 +18,7 @@
 #   f   koncierge check on a healthy listener: the ends are those of openssl x509 -enddate
 #
 #   recette/pass-certs.sh [version ...]      default: 3.9.2 4.4.0 (an argument with a colon is a whole image)
-#   recette/pass-certs.sh three [version ...] the bench of THREE brokers (banc-consoles/secure/compose.certs3.yaml, test
+#   recette/pass-certs.sh three [version ...] the bench of THREE brokers (bench/secure/compose.certs3.yaml, test
 #                                             TestCerts3OnARealKafka, recette/certs3_test.go; v21, T10.10 and T10.9):
 #     one certificate per broker, each with its own end (5, 12 and 25 days): Koncierge, given the first broker only,
 #     tells all three in cert_expiring, nearest first, and koncierge check has a line for each;
@@ -29,7 +29,7 @@
 # Needs docker, openssl and Go, and the images already here (never pulled). Each version is a pass of about
 # 5 minutes (the long wait is the certificate that ends during the run), one after the other; the bench is
 # one broker of 256 MB of heap. The script holds the lock of the bench (/tmp/kc-banc-secure.lock, shared
-# with the other passes of banc-consoles/secure) and one place of two for a bench on the machine
+# with the other passes of bench/secure) and one place of two for a bench on the machine
 # (/tmp/kc-banc-slot-1.lock or -2, the one that is free, else it waits): do not wrap it in flock. The test
 # runs at nice 15; it builds its own copy of the binary of Koncierge (TestMain). KONCIERGE_PASS_DIR is the
 # working directory (/tmp/koncierge-pass-certs: one log per image stays there). The lines "fact:" of the
@@ -47,12 +47,12 @@ for v in "$@"; do
 	esac
 done
 if [ ${#images[@]} -eq 0 ]; then images=(apache/kafka:3.9.2 apache/kafka:4.4.0); fi
-compose=banc-consoles/secure/compose.certs.yaml
+compose=bench/secure/compose.certs.yaml
 tests='^TestCertsOnARealKafka$'
 if [ "${images[0]:-}" = apache/kafka:three ]; then
 	images=("${images[@]:1}")
 	if [ ${#images[@]} -eq 0 ]; then images=(apache/kafka:3.9.2 apache/kafka:4.4.0); fi
-	compose=banc-consoles/secure/compose.certs3.yaml
+	compose=bench/secure/compose.certs3.yaml
 	tests='^TestCerts3OnARealKafka$'
 	work=${KONCIERGE_PASS_DIR:-/tmp/koncierge-pass-certs3}
 fi

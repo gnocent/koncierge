@@ -19,7 +19,7 @@ import (
 )
 
 // Item T4.7 of the v21 (the proof of the last stable offset of the v20) on a real Kafka, on the bench
-// banc-consoles/offsets (recette/pass-stuck.sh tx plays 3.9.2 and 4.4.0). A producer with a transactional id
+// bench/offsets (recette/pass-stuck.sh tx plays 3.9.2 and 4.4.0). A producer with a transactional id
 // leaves a transaction open for longer than the window of the verdict (5 minutes), on a partition that holds
 // committed transactions before it and another committed transaction after it; the last stable offset (the end
 // that a consumer of read_committed reaches) is the first offset of the open transaction, which Kafka itself

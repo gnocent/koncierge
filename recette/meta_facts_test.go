@@ -25,7 +25,7 @@ import (
 
 // Lot 2 of the v11, step 1b: the facts about the controllers of Kafka that the reader of the
 // metadata log relies on, established on a real Kafka before the code is written (the bench of the
-// step 1a, banc-consoles/meta, and its variants). A fact is an answer of Kafka, not an assertion on
+// step 1a, bench/meta, and its variants). A fact is an answer of Kafka, not an assertion on
 // what Kafka should answer: the test fails only when a gesture cannot be done (the bench does not
 // come up, an ACL is not put). Every answer is logged as a "fact: (n) ..." line, "not provoked: ..."
 // when a fact could not be made to happen.

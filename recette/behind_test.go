@@ -15,7 +15,7 @@ import (
 )
 
 // C6.F of the v15 on a real Kafka: the bounds of the delay in seconds hold the truth. The bench is
-// banc-consoles/offsets (recette/pass-behind.sh plays 3.9.2 and 4.4.0). Scenarios of the file of
+// bench/offsets (recette/pass-behind.sh plays 3.9.2 and 4.4.0). Scenarios of the file of
 // scenarios of the market (S1 to S4, S10), played together on one Koncierge that reads every 5 s:
 //
 //	S1   a production in bursts, minutes apart; a consumer that keeps up and one that does not

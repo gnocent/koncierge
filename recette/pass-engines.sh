@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # T4.12 of the v21, on a real Kafka: what Koncierge says of a real job of Flink and of a real job of Spark that
 # read a topic. Neither engine joins a consumer group (each assigns its partitions itself), so Kafka sees an
-# Empty group with no member, if the engine commits at all. The bench is banc-consoles/engines (one broker,
+# Empty group with no member, if the engine commits at all. The bench is bench/engines (one broker,
 # Flink 1.20 with a job manager and a task manager, Spark 4.0.1 on one JVM; the topic is written to all the time).
 # The oracle is kafka-consumer-groups.sh in the container of the broker, asked without Koncierge:
 #   - TestFlinkOnARealKafka: a SQL job (Kafka source with a fixed group, checkpoints every 30 s) commits at
@@ -22,7 +22,7 @@
 #
 # Needs docker and Go, and the images already here (never pulled): the Kafka image, flink:1.20-java17
 # (KC_FLINK_IMAGE) and apache/spark:4.0.1 (KC_SPARK_IMAGE). The jars of the Kafka connector are not in the
-# images: banc-consoles/engines/jars.sh downloads them once; the pass only checks them and names the one that is
+# images: bench/engines/jars.sh downloads them once; the pass only checks them and names the one that is
 # missing. About 15 minutes per image (the window of 5 minutes is in it), one after the other; the bench is a
 # broker of 256 MB, a job manager of 1 GB, a task manager of 1.25 GB and a Spark of 1.25 GB, and the tests run
 # at nice 15. The script waits for /tmp/kc-banc-engines.lock, then for one of the two places of the machine
@@ -47,8 +47,8 @@ export KC_FLINK_IMAGE=$flink KC_SPARK_IMAGE=$spark
 mkdir -p "$work"
 
 # The jars first: nothing is taken, and nothing is downloaded here.
-if ! bash banc-consoles/engines/jars.sh --check; then
-	echo "the jars of the Kafka connector are missing: run banc-consoles/engines/jars.sh"
+if ! bash bench/engines/jars.sh --check; then
+	echo "the jars of the Kafka connector are missing: run bench/engines/jars.sh"
 	exit 1
 fi
 
@@ -68,7 +68,7 @@ done
 echo "bench engines and place $slot taken"
 
 bench_down() {
-	docker compose -f banc-consoles/engines/compose.yaml --profile '*' down -v --remove-orphans > /dev/null 2>&1 || true
+	docker compose -f bench/engines/compose.yaml --profile '*' down -v --remove-orphans > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

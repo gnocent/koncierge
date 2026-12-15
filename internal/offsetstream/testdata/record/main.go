@@ -3,7 +3,7 @@
 // lines (partition, offset, time, key and value in base64, a null value being a
 // tombstone), and what the scenario did, as JSON, to compare with.
 //
-// It is the second half of banc-consoles/collect/record-offsets.sh, which starts
+// It is the second half of bench/collect/record-offsets.sh, which starts
 // the broker. It lives in testdata so that no build of the module sees it.
 package main
 

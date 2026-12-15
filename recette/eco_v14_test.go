@@ -17,7 +17,7 @@ import (
 )
 
 // Criteria 2 to 4 of the v14 on a real ecosystem: the writes of Koncierge into the mini-bench
-// banc-consoles/eco (the Schema Registry 7.9.1 of Confluent and Kafka Connect, one Kafka broker).
+// bench/eco (the Schema Registry 7.9.1 of Confluent and Kafka Connect, one Kafka broker).
 // Koncierge is driven through its API, as the interface does (plan, then execution). The oracles are
 // the ecosystem itself:
 //   - the REST API of the registry and of Connect, asked without Koncierge: what they hold after

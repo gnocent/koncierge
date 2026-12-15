@@ -2,6 +2,7 @@
 // and the figures that the card draws from it. The values are the server's; nothing here reads a
 // cluster. The units are formatted as the rest of the application does (lib/format.ts).
 import { bytes, duration, num, rate, shortDate, shortTime } from './format';
+import { flowDescribe, flowTopics, type Tr as FlowTr } from './chart-flow';
 import { de, t, tk, tn } from './i18n';
 import { clusters } from './clusters.svelte';
 import { brokerDisk, level, type Level } from './limits';
@@ -43,7 +44,7 @@ export interface ChartSeries {
 /** A chart of an answer: a curve (line), a compared curve (line with series) or a ranking in horizontal bars. */
 export interface Chart {
   id: string;
-  type: 'line' | 'bars';
+  type: 'line' | 'bars' | 'flow';
   /** What is drawn: group_lag, topic_rate, activity_topics, brokers_disk... Empty on a compared curve whose series differ on it. */
   measure: string;
   object?: string;
@@ -63,6 +64,8 @@ export interface Chart {
   items?: ChartItem[];
   /** The objects of the ranking when it keeps only the first ones. */
   total?: number;
+  /** A flow: how many topics are outside the bands. */
+  others?: number;
   /** The values of the bars are estimates, not measures: written with a ≈. */
   estimated?: boolean;
 }
@@ -158,6 +161,9 @@ function compareTitle(c: Chart): string {
   return tail ? `${head} : ${tail}` : head;
 }
 
+/** The texts of a flow, through the translator of the application. */
+const flowTr: FlowTr = { t: (k, v) => t(k as never, v), tn: (k, n, v) => tn(k as never, n, v) };
+
 /** What a curve counts, for the line under its title. */
 export function subtitle(c: Chart): string {
   const parts = c.cluster ? [c.cluster] : [];
@@ -174,7 +180,8 @@ export function subtitle(c: Chart): string {
     if (what) parts.push(what);
     parts.push(t('chart.at', { time: shortTime(c.at) }));
   }
-  if (c.total && c.items) parts.push(t('chart.of', { n: num(c.items.length), total: num(c.total) }));
+  if (c.type === 'flow') parts.push(flowTopics(c, flowTr));
+  else if (c.total && c.items) parts.push(t('chart.of', { n: num(c.items.length), total: num(c.total) }));
   return parts.join(' · ');
 }
 
@@ -242,6 +249,7 @@ export function levelOf(c: Chart, v: number): Level {
 /** What a card says of itself, for a reader who does not see it: the figures of the title. */
 export function describe(c: Chart): string {
   if (c.series?.length) return describeSeries(c);
+  if (c.type === 'flow') return flowDescribe(c, flowTr, (v) => value(v, c.unit) + unitText(c.unit));
   if (c.type === 'bars') return (c.items ?? []).map((i) => `${itemName(c, i)} ${itemValue(c, i.value)}${unitText(c.unit)}`).join(', ');
   const pts = c.points ?? [];
   if (!pts.length) return '';

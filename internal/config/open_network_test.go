@@ -11,7 +11,7 @@ func TestLoopbackListen(t *testing.T) {
 		":8080":            false,
 		"0.0.0.0:8080":     false,
 		"[::]:8080":        false,
-		"192.0.2.10:80": false,
+		"192.0.2.10:80":    false,
 		"example.org:8080": false,
 		"8080":             false,
 		"":                 false,

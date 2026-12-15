@@ -48,7 +48,7 @@ var jolokiaReads = func() []jolokiaRead {
 }()
 
 // JolokiaRequest is the body that the reader posts to a Jolokia agent. It is
-// exported for the tools that record real answers (banc-consoles/collect).
+// exported for the tools that record real answers (bench/collect).
 func JolokiaRequest() []byte {
 	type read struct {
 		Type      string   `json:"type"`

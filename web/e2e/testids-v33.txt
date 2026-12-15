@@ -275,8 +275,8 @@ approvals-filters
 approvals-list
 approvals-nothing
 approvals-operators
-assistant-*
 assistant-again
+assistant-assistant
 assistant-by
 assistant-error
 assistant-input
@@ -288,6 +288,7 @@ assistant-notice
 assistant-panel
 assistant-thinking
 assistant-toggle
+assistant-user
 audit-actor
 audit-actor-me
 audit-actor-unknown

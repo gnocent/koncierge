@@ -24,7 +24,7 @@ import (
 )
 
 // The v17, A8: the share groups on a real broker (recette/pass-share.sh plays 3.9.2 then 4.4.0 on the bench
-// banc-consoles/groups4, one broker in KRaft). The oracles are the broker's own answers: DescribeShareGroupOffsets
+// bench/groups4, one broker in KRaft). The oracles are the broker's own answers: DescribeShareGroupOffsets
 // (read every 400 ms by the test, with the time of each reading) and, on a group that no longer moves,
 // kafka-share-groups.sh --describe.
 //

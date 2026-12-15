@@ -17,7 +17,7 @@ import (
 )
 
 // The tests of this file decode what real brokers wrote: the records of
-// __consumer_offsets that banc-consoles/collect/record-offsets.sh took from
+// __consumer_offsets that bench/collect/record-offsets.sh took from
 // apache/kafka 3.9.2 and 4.4.0 after a small scenario (testdata/kafka-<version>.jsonl),
 // and compare them with what the scenario did (kafka-<version>.expected.json).
 
@@ -140,7 +140,7 @@ func realFiles(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join("testdata", "kafka-*.jsonl"))
 	if err != nil || len(files) < 2 {
-		t.Fatalf("the records of real brokers are missing from testdata (%v): banc-consoles/collect/record-offsets.sh makes them", err)
+		t.Fatalf("the records of real brokers are missing from testdata (%v): bench/collect/record-offsets.sh makes them", err)
 	}
 	return files
 }

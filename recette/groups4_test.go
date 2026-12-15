@@ -24,7 +24,7 @@ import (
 // share consumer (kafka-console-share-consumer.sh) on a topic of three partitions that is fed all the time,
 // and a Kafka Streams application (WordCountDemo, group.protocol=streams: the group of KIP-1071) on a topic
 // that is fed all the time too, so that its lag is not nil (it commits every 30 s). The bench is
-// banc-consoles/groups4, one broker. Koncierge used to say of them: no member (DescribeGroups answers
+// bench/groups4, one broker. Koncierge used to say of them: no member (DescribeGroups answers
 // GROUP_ID_NOT_FOUND to a group that is not classic), a topic that nobody reads (the share group) and a group
 // stopped with a lag (the streams group). The oracles are Kafka's own tools (kafka-share-groups.sh,
 // kafka-streams-groups.sh, kafka-groups.sh) and ListGroups. The facts found out are logged as "fact:" lines.
@@ -32,7 +32,7 @@ import (
 const (
 	g4Broker  = "localhost:18150"
 	g4Name    = "kc-g4rec-k"
-	g4Compose = "../banc-consoles/groups4/compose.yaml"
+	g4Compose = "../bench/groups4/compose.yaml"
 	g4Demo    = "kc-g4rec-streams"
 
 	g4Share      = "s-grp"

@@ -23,7 +23,7 @@ import (
 )
 
 // Criteria 5 and 6 of the v14 on a real Kafka: the lot 2, a Kafka Streams application and the replay of
-// messages from one cluster to another, on two brokers of the mini-bench banc-consoles/eco (kafka-eco,
+// messages from one cluster to another, on two brokers of the mini-bench bench/eco (kafka-eco,
 // and kafka-eco2 of compose-v14.yaml, a cluster of its own). Koncierge is driven through its API, as the
 // interface does (plan, then execution), by local accounts that have a role of their own on each cluster.
 // The oracles are Kafka itself:
@@ -42,7 +42,7 @@ import (
 const (
 	v14xBrokerA  = ecoBroker // kafka-eco
 	v14xBrokerB  = "localhost:29494"
-	v14xCompose2 = "../banc-consoles/eco/compose-v14.yaml"
+	v14xCompose2 = "../bench/eco/compose-v14.yaml"
 
 	v14xApp    = "streams-wordcount"
 	v14xInput  = "streams-plaintext-input"

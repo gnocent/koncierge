@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Criteria 4 and 5 of the v9 (the metrics of the brokers and of the hosts), on real brokers and
 # real agents: Koncierge reads the jmx_exporter (the rules of the project,
-# banc-consoles/collect/jmx-exporter-kafka.yml) and Jolokia of real Kafka brokers, and the
+# bench/collect/jmx-exporter-kafka.yml) and Jolokia of real Kafka brokers, and the
 # node_exporter of the machine. The bench is two brokers of Kafka (KRaft: the node 1 is a broker
 # and a controller, the node 2 a broker only, so that the rule of Kafka 3.9 for the idle time of
 # the request threads is tried on both), each with its two agents in its JVM, a traffic of 2,000
@@ -68,7 +68,7 @@
 # jmx_exporter comes from Maven Central, Jolokia from the bench of KafkaBeat; see .gitignore):
 # jmx_prometheus_javaagent-1.0.1.jar, jolokia-agent-1.7.2.jar (for Kafka 3.9) and
 # jolokia-agent-2.6.3.jar (for 4.x), in
-# banc-consoles/collect/agents or in the directory KC_AGENTS_DIR. Each image is a pass of about
+# bench/collect/agents or in the directory KC_AGENTS_DIR. Each image is a pass of about
 # 12 minutes for the phases 1 to 3 (the agents are read once a minute: three readings, two for the secure ones), and the
 # trials 1b and 1c add some 8 minutes (to be confirmed by the first pass); the
 # images run one after the other; the bench is two JVMs of 384 MB, and the tests run at nice 15 (the
@@ -100,7 +100,7 @@ for tool in docker openssl; do
 		exit 2
 	}
 done
-agents=${KC_AGENTS_DIR:-banc-consoles/collect/agents}
+agents=${KC_AGENTS_DIR:-bench/collect/agents}
 for jar in jmx_prometheus_javaagent-1.0.1.jar jolokia-agent-1.7.2.jar jolokia-agent-2.6.3.jar; do
 	[ -f "$agents/$jar" ] || {
 		echo "the agent $jar is not in $agents (KC_AGENTS_DIR): it is not in git"

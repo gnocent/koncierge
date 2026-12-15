@@ -68,7 +68,7 @@ P_NAME=() P_SCRIPT=() P_ARG=() P_IMAGES=() P_MIN=() P_WHY=() P_OPTS=()
 #   ARGFORM: image (the pass takes whole images), tag (it takes the tag after the colon), - (it takes none: it is played once,
 #            whole, and IMAGES only says what it needs and what the table shows).
 #   OPTION:  needs:IMAGE (another image that must be here), env:NAME=VALUE (set for the pass), agents (jars of the agents of
-#            the collect bench: KC_AGENTS_DIR or banc-consoles/collect/agents), harness (traffic program of the historic bench),
+#            the collect bench: KC_AGENTS_DIR or bench/collect/agents), harness (traffic program of the historic bench),
 #            exitline (the script says nothing by its status: the last line of <pass>.out is "exit=N"), bin (needs bin/koncierge:
 #            built here, in the folder of the run, and given as KONCIERGE_BIN).
 add() {
@@ -81,7 +81,7 @@ O_NAME=() O_TIME=() O_WHY=()
 later() { O_NAME+=("$1") O_TIME+=("$2") O_WHY+=("$3"); }
 
 # ---- the list: name, script, argument form, images, minutes, why, options --------------------------------------------------
-# One image: the historic bench (banc-consoles/compose.yaml, 12 brokers of Kafka 4.4.0, make banc-up / make banc-stop) and
+# One image: the historic bench (bench/compose.yaml, 12 brokers of Kafka 4.4.0, make banc-up / make banc-stop) and
 # the bench of the groups of Kafka 4.
 add flux     "pass-flux.sh"     -     "$k44" 10 "TestRealFlow: producers as kafka-transactions.sh counts them, rack of a consumer (historic bench; timeout)" \
 	needs:alpine:3.21 needs:koncierge-banc-ldap harness exitline
@@ -328,7 +328,7 @@ have() {
 	fi
 	[ "${HAVE[$1]}" = yes ]
 }
-agents_dir=${KC_AGENTS_DIR:-banc-consoles/collect/agents}
+agents_dir=${KC_AGENTS_DIR:-bench/collect/agents}
 for t in "${!T_PASS[@]}"; do
 	i=${T_PASS[$t]}
 	pre=""
@@ -387,9 +387,9 @@ if [ $dry -eq 1 ]; then
 fi
 
 # ---- the run ---------------------------------------------------------------------------------------------------------------
-bench_containers() { # name|state of the containers of the benches: kc-*, or started from banc-consoles/
+bench_containers() { # name|state of the containers of the benches: kc-*, or started from the bench/ of this tree
 	docker ps -a --format '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.project.working_dir"}}' 2> /dev/null |
-		awk -F'|' '$1 ~ /^kc-/ || index($3, "/banc-consoles") { print $1 "|" $2 }' | sort
+		awk -F'|' -v dir="$root/bench" '$1 ~ /^kc-/ || index($3, dir) == 1 { print $1 "|" $2 }' | sort
 }
 baseline=$(bench_containers) # name|state at the start: a bench that was stopped then and runs at the end is as much left behind as a new one
 run="$work/$(date +%Y%m%d-%H%M%S)"

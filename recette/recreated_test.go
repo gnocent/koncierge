@@ -22,7 +22,7 @@ import (
 )
 
 // A topic deleted and made again while a consumer stays connected (item C0 of the v19, the base of the
-// test of C8), on a real Kafka, on the bench banc-consoles/offsets (recette/pass-recreated.sh plays 3.9.2
+// test of C8), on a real Kafka, on the bench bench/offsets (recette/pass-recreated.sh plays 3.9.2
 // and 4.4.0). One Koncierge collects two clusters of the bench: main (with the stream of
 // __consumer_offsets) and caps (consumer_offsets: false, the captures alone).
 //

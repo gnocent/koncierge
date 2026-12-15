@@ -52,9 +52,9 @@ test.describe('assistant charts', () => {
     await expect(card).toBeVisible();
     await expect(page.getByTestId('chart-skeleton')).toHaveCount(0);
 
-    // The text, the card, the text: the card sits at the marker.
+    // The card first, then the text without the line that announced it.
     const order = await answer.locator('.md, [data-testid=answer-chart]').evaluateAll((els) => els.map((e) => (e.matches('.md') ? e.textContent?.trim().slice(0, 12) : 'chart')));
-    expect(order).toEqual(['Voici ce que', 'chart', 'Le dernier r']);
+    expect(order).toEqual(['chart', 'Le dernier r']);
     await expect(answer).not.toContainText('[[');
 
     await expect(card).toHaveAttribute('data-kind', 'line');
@@ -178,6 +178,35 @@ test.describe('assistant charts', () => {
     await expect(page.getByTestId('chart-skeleton')).toHaveCount(0);
   });
 
+  test('an answer with a chart opens with it, its first sentence in bold, the rest folded behind a button', async ({ page }) => {
+    const at = Date.now();
+    const chart = {
+      id: 'k7f2', type: 'line', measure: 'topic_rate', object: 'clickstream', cluster: 'demo', unit: 'messages/s', from: at - 3_600_000, to: at, at,
+      series: [{ cluster: 'demo', object: 'clickstream', measure: 'topic_rate', link: '/c/demo/t/clickstream', points: Array.from({ length: 13 }, (_, i) => ({ t: at - 3_600_000 + i * 300_000, v: 100 + i * 10 })) }],
+    };
+    await page.route('**/api/v1/assistant/chat', (route) =>
+      route.fulfill({
+        contentType: 'application/x-ndjson',
+        body: JSON.stringify({ type: 'done', answer: { reply: 'Voici la courbe :\n\n[[graphique:k7f2]]\n\nLe débit monte. Il double en une heure.\n\nSecond paragraphe du détail.', charts: [chart], steps: [], model: 'm', label: 'L' } }) + '\n',
+      }),
+    );
+    await ask(page, 'Une courbe détaillée ?');
+    const answer = page.getByTestId('assistant-assistant').last();
+    await expect(answer.getByTestId('answer-chart')).toBeVisible();
+    const order = await answer.locator('.md, [data-testid=answer-chart]').evaluateAll((els) => els.map((e) => (e.matches('.md') ? e.textContent?.trim().slice(0, 12) : 'chart')));
+    expect(order).toEqual(['chart', 'Le débit mon', 'Second parag']);
+    await expect(answer.locator('.md strong').first()).toHaveText('Le débit monte.');
+    const more = answer.getByTestId('answer-more');
+    await expect(more).toHaveText('Lire le détail');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(answer.locator('.md').last()).toBeHidden();
+    await more.click();
+    await expect(more).toHaveText('Replier le détail');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect(answer.locator('.md').last()).toBeVisible();
+    await expect(answer.locator('.md').last()).toHaveText('Second paragraphe du détail.');
+  });
+
   test('at 360 px nothing overflows, in light and in dark', async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 360, height: 740 });
@@ -191,20 +220,135 @@ test.describe('assistant charts', () => {
       await expect(page.getByTestId('answer-chart')).toHaveCount(1);
       await ask(page, 'Montre les barres des topics');
       await expect(page.getByTestId('answer-chart')).toHaveCount(2);
-      const flat = await page.evaluate(() => {
-        const list = document.querySelector('[data-testid=assistant-messages]') as HTMLElement;
-        const box = list.getBoundingClientRect();
-        const cards = [...document.querySelectorAll('[data-testid=answer-chart]')].map((c) => c.getBoundingClientRect());
-        return {
-          list: list.scrollWidth <= list.clientWidth,
-          cards: cards.every((c) => c.left >= box.left - 1 && c.right <= box.right + 1),
-          ground: getComputedStyle(document.querySelector('[data-testid=answer-chart]') as Element).backgroundColor,
-        };
-      });
-      expect(flat).toMatchObject({ list: true, cards: true });
+      const measure = () =>
+        page.evaluate(() => {
+          const list = document.querySelector('[data-testid=assistant-messages]') as HTMLElement;
+          const box = list.getBoundingClientRect();
+          const all = [...document.querySelectorAll('[data-testid=answer-chart]')] as HTMLElement[];
+          const shown = all.filter((c) => c.getClientRects().length > 0);
+          return {
+            total: all.length,
+            shown: shown.length,
+            list: list.scrollWidth <= list.clientWidth,
+            cards: shown.every((c) => {
+              const r = c.getBoundingClientRect();
+              return r.left >= box.left - 1 && r.right <= box.right + 1;
+            }),
+            ground: getComputedStyle(all[0]).backgroundColor,
+          };
+        });
+      // First the charts of the open exchange (the older one is folded, its body hidden), then all of them once it is unfolded.
+      const flatOpen = await measure();
+      expect(flatOpen).toMatchObject({ list: true, cards: true });
+      expect(flatOpen.shown).toBeGreaterThanOrEqual(1);
+      await page.getByTestId('assistant-exchange-title').first().click();
+      const flat = await measure();
+      expect(flat).toMatchObject({ list: true, cards: true, shown: 2, total: 2 });
       expect(await wide()).toBeLessThanOrEqual(before);
       // The card is on the ground of the theme, not a fixed white.
       expect(flat.ground).toBe(scheme === 'dark' ? 'rgb(18, 24, 35)' : 'rgb(255, 255, 255)');
+    }
+  });
+
+  // The flow toward a broker (v37): broker_detail reads the simulated cluster and deposits it; the figures are those of the
+  // descriptor the server sent with the answer, read from the stream, never written here. No group of the cluster demo reads two
+  // topics or more (the sim preset), so its flow toward a group is not deposited and is not proved here.
+  async function askFlow(page: Page, question = 'Montre le flux du broker 1') {
+    const sent = page.waitForResponse((r) => r.url().includes('/api/v1/assistant/chat'));
+    await ask(page, question);
+    const lines = (await (await sent).text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const chart = lines.find((l) => l.type === 'done')?.answer?.charts?.[0] as { type: string; items: { label: string; link?: string }[]; others?: number; total: number; object: string };
+    expect(chart?.type).toBe('flow');
+    const card = page.getByTestId('assistant-assistant').last().getByTestId('answer-chart');
+    await expect(card).toBeVisible();
+    return { chart, card };
+  }
+  const digits = (s: string | null) => (s ?? '').replace(/\D/g, '');
+
+  test('the flow toward a broker is a card of bands, one per topic it leads, with the total the server read', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    const { chart, card } = await askFlow(page);
+    await expect(card).toHaveAttribute('data-kind', 'flow');
+    await expect(card.getByTestId('chart-icon')).toHaveAttribute('data-icon', 'flow');
+    await expect(card.locator('h4')).toContainText(`broker ${chart.object}`);
+    const flow = card.getByTestId('answer-flow');
+    await expect(flow).toBeVisible();
+    // The bands: the topics kept, and one more for the others when some are left out; between 2 and 6.
+    const expected = chart.items.length + ((chart.others ?? 0) > 0 ? 1 : 0);
+    expect(expected).toBeGreaterThanOrEqual(2);
+    expect(expected).toBeLessThanOrEqual(6);
+    await expect(flow.getByTestId('flow-band')).toHaveCount(expected);
+    // The total drawn is the one of the tool, in the block and in the description of the drawing.
+    expect(chart.total).toBeGreaterThan(0);
+    expect(digits(await flow.getAttribute('aria-label'))).toMatch(new RegExp(`^${chart.total}`));
+    await expect(flow.locator('text.big')).toHaveText(String(chart.total));
+    if (process.env.KONCIERGE_CAPTURE_DIR) await card.screenshot({ path: `${process.env.KONCIERGE_CAPTURE_DIR}/flux-broker.png` });
+  });
+
+  test('the flow toward a consumer group is a card of bands, one per topic it is late on, with the total the server read', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    // The group is late on its topics once the cluster streams has replayed a few seconds.
+    await expect
+      .poll(async () => {
+        const r = await page.request.get('/api/v1/clusters/streams/groups/orders-enricher');
+        return r.ok() ? ((await r.json()).readings?.filter((x: { lag: number }) => x.lag > 0).length ?? 0) : 0;
+      }, { timeout: 60_000, intervals: [1000] })
+      .toBeGreaterThan(1);
+    const { chart, card } = await askFlow(page, 'Montre le flux du groupe orders-enricher');
+    await expect(card).toHaveAttribute('data-kind', 'flow');
+    await expect(card.locator('h4')).toContainText('orders-enricher');
+    const flow = card.getByTestId('answer-flow');
+    await expect(flow).toBeVisible();
+    const expected = chart.items.length + ((chart.others ?? 0) > 0 ? 1 : 0);
+    expect(expected).toBeGreaterThanOrEqual(2);
+    expect(expected).toBeLessThanOrEqual(6);
+    await expect(flow.getByTestId('flow-band')).toHaveCount(expected);
+    expect(chart.total).toBeGreaterThan(0);
+    expect(digits(await flow.getAttribute('aria-label'))).toMatch(new RegExp(`^${chart.total}`));
+    if (process.env.KONCIERGE_CAPTURE_DIR) await card.screenshot({ path: `${process.env.KONCIERGE_CAPTURE_DIR}/flux-groupe.png` });
+  });
+
+  test('a band that has a link opens the screen of its topic from the keyboard, the assistant staying open', async ({ page }) => {
+    const { card } = await askFlow(page);
+    const bands = card.locator('a[data-testid=flow-band]');
+    expect(await bands.count()).toBeGreaterThan(0);
+    const first = bands.first();
+    const href = (await first.getAttribute('href')) ?? '';
+    expect(href).toMatch(/^\/c\/demo\/t\/[\w.-]+$/);
+    await first.focus();
+    await expect(first).toBeFocused();
+    expect(problems).toEqual([]);
+    await page.keyboard.press('Enter');
+    left = true;
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    await expect(page.getByTestId('assistant-assistant').last().getByTestId('answer-flow')).toBeVisible();
+  });
+
+  test('the flow at 360 px stays inside its card and widens nothing, in light and in dark', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 360, height: 740 });
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+    const before = await wide();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      if (await page.getByTestId('assistant-new').count()) await page.getByTestId('assistant-new').click();
+      await askFlow(page);
+      await expect(page.getByTestId('answer-flow')).toHaveCount(1);
+      const m = await page.evaluate(() => {
+        const list = document.querySelector('[data-testid=assistant-messages]') as HTMLElement;
+        const box = list.getBoundingClientRect();
+        const card = document.querySelector('[data-testid=answer-chart]') as HTMLElement;
+        const c = card.getBoundingClientRect();
+        const f = (document.querySelector('[data-testid=answer-flow]') as Element).getBoundingClientRect();
+        return {
+          list: list.scrollWidth <= list.clientWidth,
+          card: c.left >= box.left - 1 && c.right <= box.right + 1,
+          flow: f.left >= c.left - 1 && f.right <= c.right + 1,
+        };
+      });
+      expect(m).toEqual({ list: true, card: true, flow: true });
+      expect(await wide()).toBeLessThanOrEqual(before);
     }
   });
 

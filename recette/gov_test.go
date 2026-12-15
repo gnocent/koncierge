@@ -28,7 +28,7 @@ import (
 // Criteria 2 and 3 of the v13 on a real Kafka: the approval of the actions and
 // the masking of the fields of the messages, through the API of a Koncierge that
 // runs for real, behind a real OpenLDAP. The bench is the mini-bench of the
-// security (banc-consoles/secure: one broker with SASL and TLS, the SCRAM
+// security (bench/secure: one broker with SASL and TLS, the SCRAM
 // accounts that Koncierge makes can sign in there), Koncierge signs in to it as
 // the super user admin (PLAIN), and an OpenLDAP of the bench (the image
 // koncierge-banc-ldap, in a container of its own, on 127.0.0.1:1390) holds three

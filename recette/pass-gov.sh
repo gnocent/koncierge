@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Criteria 2 and 3 of the v13 (approvals and masking), on a real Kafka and a real
 # OpenLDAP: Koncierge runs for real, behind the directory of the bench, on the
-# mini-bench banc-consoles/secure (one broker with SASL and TLS, where a SCRAM
+# mini-bench bench/secure (one broker with SASL and TLS, where a SCRAM
 # account can sign in), and is driven through its HTTP API by three operators of
 # the directory (auteur, approbateur, exempte; the last is in the group that
 # masking.exempt.groups names). The cluster has actions.approval: [destructive,
@@ -45,11 +45,11 @@
 #                                        ldap:// with StartTLS, and the refusal of an authority that Koncierge
 #                                        does not know, with what the person reads and what the server logs.
 #                                        The image of the directory is not rebuilt: the certificates and
-#                                        banc-consoles/ldap/slapd.tls.conf are mounted, and the container
+#                                        bench/ldap/slapd.tls.conf are mounted, and the container
 #                                        (kc-ldap-gov-tls, on two free local ports) adds ldaps:/// to its listeners.
 #
 # Needs docker, openssl and Go, and the images already here (never pulled): the image of
-# Kafka and koncierge-banc-ldap (built from banc-consoles/ldap). Each image is a pass of
+# Kafka and koncierge-banc-ldap (built from bench/ldap). Each image is a pass of
 # about 3 minutes, one after the other; the bench is one broker of 256 MB of heap and a
 # small OpenLDAP (the container kc-ldap-gov, on 127.0.0.1:1390: the OpenLDAP of the main
 # bench, kc-ldap on 1389, is left alone), and the tests run at nice 15 (the workstation
@@ -60,7 +60,7 @@
 # image stays there). The lines "fact:" of the test, the findings of the run, are printed
 # after each pass. Whatever happens, the bench and the directory are removed at the end.
 # The script holds the lock of the mini-bench (/tmp/kc-banc-secure.lock, shared with the other passes of
-# banc-consoles/secure) and one place of two for a bench on the machine (/tmp/kc-banc-slot-1.lock or -2, the one
+# bench/secure) and one place of two for a bench on the machine (/tmp/kc-banc-slot-1.lock or -2, the one
 # that is free, else it waits): do not wrap it in flock.
 # Exit status 0 when every test passed on every image.
 set -euo pipefail
@@ -87,7 +87,7 @@ exec 8> /tmp/kc-banc-slot-2.lock
 until flock -n 7 || flock -n 8; do sleep 5; done
 
 bench_down() {
-	docker compose -f banc-consoles/secure/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/secure/compose.yaml down -v > /dev/null 2>&1 || true
 	docker rm -f -v kc-ldap-gov kc-ldap-gov-tls > /dev/null 2>&1 || true
 }
 trap bench_down EXIT

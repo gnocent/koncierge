@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Criterion 4 of the v16 (item 2) on a real Kafka: the problem group_rebalancing and the field
-# rebalances of a group, on the bench banc-consoles/offsets (one Koncierge that collects the cluster
+# rebalances of a group, on the bench bench/offsets (one Koncierge that collects the cluster
 # every 2 s, with the stream of __consumer_offsets). Three scenarios run side by side, one group each:
 #   - loop: a classic group of 3 members, one restarts every 20 s (8 times): the problem is raised at
 #     the 5th rebalance (source stream), the count of Koncierge is the count of the oracle (the
@@ -52,7 +52,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

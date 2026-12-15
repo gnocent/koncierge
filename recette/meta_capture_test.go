@@ -25,7 +25,7 @@ import (
 )
 
 // Lot 2 of the v11, step 1a: what the metadata log (__cluster_metadata) holds for each gesture an
-// operator makes, on a real Kafka. The bench is banc-consoles/meta: four brokers in KRaft, three of
+// operator makes, on a real Kafka. The bench is bench/meta: four brokers in KRaft, three of
 // them controllers (the voters, whose listener CONTROLLER is SASL PLAIN), the fourth a broker only.
 // The image is KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default; the capture is made on 3.9.2 and on
 // 4.4.0).
@@ -43,7 +43,7 @@ import (
 //
 // The facts that the run finds out are logged as "fact: ..." lines.
 
-const metaCompose = "../banc-consoles/meta/compose.yaml"
+const metaCompose = "../bench/meta/compose.yaml"
 
 var (
 	// metaCtl are the controller listeners of the nodes 1 to 3 (the node id is the index plus one).
@@ -85,7 +85,7 @@ type metaBench struct {
 
 // metaUp starts the bench (one left by an earlier run is removed first) and removes it at the end
 // of the test, whatever happens. Compose files of a variant (compose.scram.yaml,
-// compose.snapshots.yaml in banc-consoles/meta) are merged over compose.yaml.
+// compose.snapshots.yaml in bench/meta) are merged over compose.yaml.
 func metaUp(t *testing.T, variants ...string) *metaBench {
 	t.Helper()
 	metaDown()
@@ -98,7 +98,7 @@ func metaUp(t *testing.T, variants ...string) *metaBench {
 		}
 		metaDown()
 	})
-	up := exec.Command("bash", "../banc-consoles/meta/up.sh")
+	up := exec.Command("bash", "../bench/meta/up.sh")
 	up.Env = append(os.Environ(), "KC_META_COMPOSE_OVERRIDE="+strings.Join(variants, " "))
 	if out, err := up.CombinedOutput(); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)

@@ -21,7 +21,7 @@ type rulesFile struct {
 
 func loadRules(t *testing.T, file string) rulesFile {
 	t.Helper()
-	data, err := os.ReadFile("../../banc-consoles/collect/" + file)
+	data, err := os.ReadFile("../../bench/collect/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ import (
 )
 
 // The certificates on three brokers (v21, T10.10 and T10.9), on a real Kafka, 3.9.2 and 4.4.0: the bench
-// banc-consoles/secure/compose.certs3.yaml (three KRaft brokers, a TLS listener each that demands a client
+// bench/secure/compose.certs3.yaml (three KRaft brokers, a TLS listener each that demands a client
 // certificate, a keystore each). The certificates are made here, in Go, in a temporary directory.
 //
 //	T10.10  each broker has a certificate of its own, with another end (5, 12 and 25 days): Koncierge, which
@@ -34,7 +34,7 @@ import (
 // The image is KC_KAFKA_IMAGE (recette/pass-certs.sh three plays 3.9.2 and 4.4.0).
 
 const (
-	certs3Compose = "../banc-consoles/secure/compose.certs3.yaml"
+	certs3Compose = "../bench/secure/compose.certs3.yaml"
 	certs3Topic   = "certs3-t"
 )
 

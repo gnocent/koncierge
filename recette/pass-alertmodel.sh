@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Step D8a of the v17 (criteria 9 and 10 of the frame), the alert model on real brokers: the alerts on the events of the
 # journal (alerts.events), the ACLs that Koncierge follows, and the rule that compares with the hour before. The bench is the
-# mini-bench of the security (banc-consoles/secure: one broker whose authorizer is active, a SCRAM account kc for Koncierge that
+# mini-bench of the security (bench/secure: one broker whose authorizer is active, a SCRAM account kc for Koncierge that
 # is no super user), the tests are in recette/alertmodel_test.go, with a webhook in the process of the test that dates what it
 # receives. The Kafka tools of the container (kafka-topics.sh, kafka-configs.sh, kafka-acls.sh) make the events.
 #
@@ -22,7 +22,7 @@
 #   RELATIVE_ON=apache/kafka:3.9.2 recette/pass-alertmodel.sh ...   plays the rule on another image than 4.4.0 (none: RELATIVE_ON=-)
 #
 # Needs docker, openssl and Go, and the images already here (never pulled). The script holds the lock of the bench
-# (/tmp/kc-banc-secure.lock, shared with the other passes of banc-consoles/secure) for the whole run, the long case included,
+# (/tmp/kc-banc-secure.lock, shared with the other passes of bench/secure) for the whole run, the long case included,
 # and one place of two for a bench on the machine (/tmp/kc-banc-slot-1.lock or -2, the one that is free, else it waits): do
 # not wrap it in flock. The tests run at nice 15; they build their own copy of the binary of Koncierge (TestMain).
 # KONCIERGE_PASS_DIR is the working directory (/tmp/koncierge-pass-alertmodel: one log per image stays there). The lines
@@ -54,7 +54,7 @@ exec 7> /tmp/kc-banc-slot-1.lock
 exec 8> /tmp/kc-banc-slot-2.lock
 until flock -n 7 || flock -n 8; do sleep 5; done
 
-bench_down() { docker compose -f banc-consoles/secure/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true; }
+bench_down() { docker compose -f bench/secure/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true; }
 trap bench_down EXIT
 
 rows=()

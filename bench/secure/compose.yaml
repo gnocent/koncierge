@@ -1,0 +1,39 @@
+# Mini-bench: one Kafka broker with SASL (PLAIN and SCRAM-SHA-512), TLS and ACLs,
+# the only bench of ours where Kafka refuses something. One JVM, for the time of
+# an acceptance run:
+# bash bench/secure/up.sh, then docker compose -f bench/secure/compose.yaml down -v.
+# The image is KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default; 3.9.2 works too).
+#
+# Host ports, on 127.0.0.1 only: SASL_SSL -> localhost:29393; MTLS -> localhost:29394
+# and MTLSRULE -> localhost:29395, two TLS listeners that demand a client
+# certificate (no SASL): the principal is the DN of the certificate, whole on MTLS,
+# reduced to its CN by a mapping rule on MTLSRULE. The Kafka tools go
+# through the plaintext listener INTERNAL (localhost:9095 inside the container),
+# as the super user ANONYMOUS.
+# Accounts (test values, used nowhere else):
+#   - PLAIN: admin / admin-banc (a super user), watch / watch-banc (no right);
+#   - certificates (certs/, made by up.sh, signed by ca.pem): koncierge, appli-a and
+#     appli-b, whose DN has two values in one RDN and non-ASCII letters; Koncierge is
+#     no super user on these listeners either (its ACLs are set by the test);
+#   - SCRAM-SHA-512: kc / kc-banc, the account of Koncierge for the acceptance
+#     run of the security. It is no super user: its ACLs are set by the test, so
+#     that Koncierge can be seen to protect itself.
+services:
+  kafka-secure:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kafka-secure
+    ports:
+      - "127.0.0.1:29393:29393"
+      - "127.0.0.1:29394:9096"
+      - "127.0.0.1:29395:9097"
+    volumes:
+      - ./certs:/secrets:ro
+      - ./server.properties:/mnt/shared/config/server.properties:ro
+    environment:
+      CLUSTER_ID: koncierge-secure-001
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9095' || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 60

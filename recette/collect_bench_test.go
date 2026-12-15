@@ -78,7 +78,7 @@ type colBench struct {
 
 func colAgentsDir(t *testing.T) string {
 	t.Helper()
-	for _, d := range []string{os.Getenv("KC_AGENTS_DIR"), "../banc-consoles/collect/agents"} {
+	for _, d := range []string{os.Getenv("KC_AGENTS_DIR"), "../bench/collect/agents"} {
 		if d == "" {
 			continue
 		}
@@ -90,7 +90,7 @@ func colAgentsDir(t *testing.T) string {
 			return abs
 		}
 	}
-	t.Fatalf("the jars of the agents are not here (banc-consoles/collect/agents, or KC_AGENTS_DIR): they are not in git")
+	t.Fatalf("the jars of the agents are not here (bench/collect/agents, or KC_AGENTS_DIR): they are not in git")
 	return ""
 }
 
@@ -126,7 +126,7 @@ func colUp(t *testing.T) *colBench {
 	if err := os.Chmod(b.conf, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rules, err := os.ReadFile("../banc-consoles/collect/jmx-exporter-kafka.yml")
+	rules, err := os.ReadFile("../bench/collect/jmx-exporter-kafka.yml")
 	if err != nil {
 		t.Fatal(err)
 	}

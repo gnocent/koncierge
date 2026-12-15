@@ -20,7 +20,7 @@ import (
 )
 
 // Probe of the lot B3 of v31 on a real Kafka: the facts
-// the plan leans on. The bench is banc-consoles/offsets with the override b3-sonde.yaml; the image is KC_KAFKA_IMAGE
+// the plan leans on. The bench is bench/offsets with the override b3-sonde.yaml; the image is KC_KAFKA_IMAGE
 // (3.9.2 or 4.4.0). Writes stay on groups and topics named sonde-*. The facts are logged as "fact: ..." lines.
 //
 //	KC_KAFKA_IMAGE=apache/kafka:3.9.2 go test -tags bench -count=1 -timeout 30m -run TestTopologyProbe ./recette/
@@ -157,7 +157,7 @@ func probeUp(t *testing.T) *offsBench {
 	t.Helper()
 	offsDown()
 	t.Cleanup(offsDown)
-	dir := "../banc-consoles/offsets"
+	dir := "../bench/offsets"
 	cmd := exec.Command("docker", "compose", "-f", "compose.yaml", "-f", "b3-sonde.yaml", "up", "-d", "--wait", "--pull", "never")
 	cmd.Dir = dir
 	cmd.Env = append(cmd.Environ(), "KC_KAFKA_IMAGE="+env("KC_KAFKA_IMAGE", "apache/kafka:4.4.0"))

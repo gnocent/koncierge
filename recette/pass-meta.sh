@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Criterion 6 of the v11 (lot 2), on a real Kafka: Koncierge reads the log of the metadata
 # (__cluster_metadata) of the controllers and dates the events of its captures at the time of the
-# record that tells them. The bench is banc-consoles/meta (four brokers in KRaft, three of them
+# record that tells them. The bench is bench/meta (four brokers in KRaft, three of them
 # controllers whose listener is SASL PLAIN, the fourth a broker only, ACLs on); Koncierge has the
 # section controller and a topology interval of 15 s. The test is TestMetaLogOnARealKafka
 # (recette/meta_test.go), in subtests of one bench:
@@ -24,7 +24,7 @@
 #
 #   recette/pass-meta.sh [image ...]      default: apache/kafka:3.9.2 apache/kafka:4.4.0
 #   recette/pass-meta.sh dedicated [image ...]
-#       the v15 (C5): a cluster with a dedicated KRaft controller (banc-consoles/meta/compose.dedicated.yaml:
+#       the v15 (C5): a cluster with a dedicated KRaft controller (bench/meta/compose.dedicated.yaml:
 #       controller 3000, brokers 1 to 3), test TestDedicatedControllerOnARealKafka (recette/meta_dedicated_test.go):
 #       no broker_lost at rest, then a broker stopped is broker_lost, and it alone.
 #
@@ -46,7 +46,7 @@
 #   recette/pass-meta.sh tls [image ...]
 #   recette/pass-meta.sh mtls [image ...]
 #       the v21 (A2, T15.2): the listener CONTROLLER of the bench is TLS (compose.tls.yaml, the certificates
-#       made by banc-consoles/meta/certs.sh), then TLS with a client certificate demanded. Tests
+#       made by bench/meta/certs.sh), then TLS with a client certificate demanded. Tests
 #       TestMetaTLSOnARealKafka and TestMetaMTLSOnARealKafka (recette/meta_tls_test.go): the log is read, a topic
 #       created and a broker_left are exact and within 1 s of their gesture; in mTLS a Koncierge without a
 #       certificate raises metadata_log_unreadable and koncierge check fails on its line controller.
@@ -78,14 +78,14 @@ if exec 8> /tmp/kc-banc-slot-1.lock && flock -n 8; then :; elif exec 8> /tmp/kc-
 	exec 8> /tmp/kc-banc-slot-1.lock
 	flock 8
 fi
-compose=banc-consoles/meta/compose.yaml
+compose=bench/meta/compose.yaml
 test_name='^TestMetaLogOnARealKafka$'
 if [ "$mode" = dedicated ]; then
-	compose=banc-consoles/meta/compose.dedicated.yaml
+	compose=bench/meta/compose.dedicated.yaml
 	test_name='^TestDedicatedControllerOnARealKafka$'
 fi
 if [ "$mode" = dedicated3 ]; then
-	compose=banc-consoles/meta/compose.dedicated3.yaml
+	compose=bench/meta/compose.dedicated3.yaml
 	test_name='^TestDedicated3ControllersOnARealKafka$'
 fi
 if [ "$mode" = downtime ]; then test_name='^TestMetaDowntimeOnARealKafka$'; fi

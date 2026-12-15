@@ -17,7 +17,7 @@ import (
 // The gestures on a group of the lot B2a of the v29 (steps 0 and 8 to 10 of its plan), on a real Kafka, by the API alone: the
 // jump of one or N messages, up to a chosen message, the relative reset (back, bounded at the start, forward), a reset to a
 // date, positions given by partition, partitions of two topics, the refusals (beyond the end, a group that reads, a commit from
-// elsewhere between the preview and the launch), the journal and its restoration. The bench is banc-consoles/offsets
+// elsewhere between the preview and the launch), the journal and its restoration. The bench is bench/offsets
 // (recette/pass-gestes-groupe.sh plays 3.9.2 and 4.4.0). The oracle is Kafka itself (kafka-consumer-groups --describe, a
 // commit of the tool of the bench). Four checks in each test: the preview writes nothing; each partition of the plan stands at
 // its `new` once run and the others have not moved; a commit from elsewhere makes the plan stale; the journal restores.

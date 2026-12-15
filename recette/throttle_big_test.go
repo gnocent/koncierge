@@ -15,7 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// Item T7.2 of the v21 on a real Kafka, on the bench banc-consoles/offsets (recette/pass-parts.sh throttle plays
+// Item T7.2 of the v21 on a real Kafka, on the bench bench/offsets (recette/pass-parts.sh throttle plays
 // 3.9.2 and 4.4.0). A topic of 2,000 partitions with a replication factor of 3 (four brokers of 256 MB hold 1,500
 // replicas each), every partition on the broker 1, has the replica of the broker 1 of the last 1,600 or so of its
 // partitions moved to the broker that holds none of them, by a job started through the API of Koncierge. The test

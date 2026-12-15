@@ -14,7 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// The v31, lot F2, step 0: the facts of a restart that the plan of the lot leans on, played on the main bench (banc-consoles:
+// The v31, lot F2, step 0: the facts of a restart that the plan of the lot leans on, played on the main bench (bench:
 // 12 brokers in KRaft, 3 racks of one machine of 4 brokers) in 3.9.2 and in 4.4.0 (KC_KAFKA_IMAGE changes kafka-a-1 only; the
 // other brokers stay in 4.4.0; recette/pass-f2.sh plays both). It must run under `flock /tmp/kc-banc.lock`.
 //
@@ -28,7 +28,7 @@ func TestF2FactsOfRestarts(t *testing.T) {
 	image := env("KC_KAFKA_IMAGE", "apache/kafka:4.4.0")
 	compose := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("docker", append([]string{"compose", "-f", "../banc-consoles/compose.yaml"}, args...)...)
+		cmd := exec.Command("docker", append([]string{"compose", "-f", "../bench/compose.yaml"}, args...)...)
 		cmd.Env = append(cmd.Environ(), "KC_KAFKA_IMAGE="+image)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

@@ -19,7 +19,7 @@ import (
 )
 
 // The production of a gesture of several messages (message.produce with `messages`, the 26-3 of the v26) on the real broker
-// of the mini-bench banc-consoles/eco, played by TestEcosystemWritesOfTheV14 (it needs the cluster to open actions.produce):
+// of the mini-bench bench/eco, played by TestEcosystemWritesOfTheV14 (it needs the cluster to open actions.produce):
 //   - a gesture of messages with keys: the partition that the preview announces for each is the one where a consumer of
 //     franz-go, a client of its own, reads it at the offset that the answer gives; the header koncierge-produced carries the
 //     number of the entry of the journal (act-<id>), the same on each message, and the headers typed are kept;

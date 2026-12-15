@@ -31,7 +31,7 @@ import (
 
 // Criteria 6 and 7 of the v9 on a real Kafka: Koncierge reads __consumer_offsets (the rebalances and
 // the commits of the groups as they are written) and dates a broker that left by the controllers
-// (DescribeQuorum). The bench is banc-consoles/offsets: four brokers in KRaft, three of them
+// (DescribeQuorum). The bench is bench/offsets: four brokers in KRaft, three of them
 // controllers (the voters), the fourth a broker only (an observer), ACLs on, and a SASL listener for
 // the account "limited". The image is KC_KAFKA_IMAGE (recette/pass-offsets.sh plays 3.9.2 and
 // 4.4.0). The oracles are Kafka itself:
@@ -44,7 +44,7 @@ import (
 //
 // The facts that the run finds out are logged as "fact: ..." lines.
 
-const offsCompose = "../banc-consoles/offsets/compose.yaml"
+const offsCompose = "../bench/offsets/compose.yaml"
 
 var (
 	offsPlain = []string{"localhost:18111", "localhost:18112", "localhost:18113", "localhost:18114"}
@@ -83,7 +83,7 @@ func offsUp(t *testing.T) *offsBench {
 		}
 		offsDown()
 	})
-	if out, err := exec.Command("bash", "../banc-consoles/offsets/up.sh").CombinedOutput(); err != nil {
+	if out, err := exec.Command("bash", "../bench/offsets/up.sh").CombinedOutput(); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
 	prod, err := kgo.NewClient(kgo.SeedBrokers(offsPlain...), kgo.ClientID("recette-offsets"), kgo.RecordPartitioner(kgo.ManualPartitioner()), kgo.DisableIdempotentWrite())

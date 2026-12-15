@@ -1,5 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
+import { prefs } from './frame-helpers';
 
 // The chat panel, on the scripted endpoint of fake-llm.mjs.
 test.describe('assistant panel', () => {
@@ -33,6 +34,8 @@ test.describe('assistant panel', () => {
 
     await page.getByTestId('assistant-new').click();
     await expect(page.getByTestId('assistant-user')).toHaveCount(0);
+    // On the screen of a topic the examples are those of a topic (0.37): the general ones are on a screen without an object.
+    await page.goto('/');
     await page.getByRole('button', { name: 'Est-ce que tout va bien ?' }).click();
     await expect(page.getByTestId('assistant-assistant')).toContainText('Tout va bien sur');
   });
@@ -64,7 +67,8 @@ test.describe('assistant panel', () => {
   test('writes the answer as it comes, a mark moving while it looks, its links as buttons', async ({ page }) => {
     await page.goto('/c/demo');
     await page.getByTestId('assistant-toggle').click();
-    // Laid on the screens, apart from the top and the edge, within the window.
+    // The last block of the column on the right, under the header and within the window.
+    await expect(page.getByTestId('side-panel').getByTestId('assistant-panel')).toBeVisible();
     const box = await page.getByTestId('assistant-panel').boundingBox();
     const header = await page.locator('header').first().boundingBox();
     expect(box && header && box.y > header.y + header.height && box.x + box.width <= 1500 - 8 && box.y + box.height <= 950 - 8).toBe(true);
@@ -102,6 +106,21 @@ test.describe('assistant panel', () => {
     await page.getByTestId('assistant-input').fill('Quel est le plus gros topic du cluster demo ?');
     await page.getByTestId('assistant-input').press('Enter');
     await expect(page.getByTestId('assistant-assistant').last()).toContainText('Le plus gros topic est');
+  });
+
+  test('folding the block does not stop the answer, and keeps the question being typed', async ({ page }) => {
+    await page.getByTestId('assistant-toggle').click();
+    await page.getByTestId('assistant-input').fill('Quel est le plus gros topic, lentement ?');
+    await page.getByTestId('assistant-input').press('Enter');
+    await expect(page.getByTestId('assistant-thinking')).toBeVisible();
+    await page.getByTestId('assistant-input').fill('La suite de ma question');
+    // Folded by its title: the block is gone, the answer goes on.
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('assistant-input')).toHaveValue('La suite de ma question');
+    await expect(page.getByTestId('assistant-assistant').last()).toContainText('le plus gros topic est clickstream');
+    await expect(page.getByTestId('assistant-panel')).not.toContainText('Réponse arrêtée.');
   });
 
   test('one link opens its screen whatever the length of the answer; a link to no screen stays text', async ({ page }) => {
@@ -186,5 +205,229 @@ test.describe('assistant panel', () => {
     await expect(answer.getByRole('link')).toHaveCount(1);
     await expect(answer.getByRole('link')).toHaveAttribute('href', '/c/demo');
     expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined();
+  });
+
+  test('at 1280 px the open block does not make the page scroll sideways and leaves it at least 832 px', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/c/demo');
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('side-panel').getByTestId('assistant-panel')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const main = await page.locator('main').first().boundingBox();
+    expect(main && main.width >= 832, JSON.stringify(main)).toBe(true);
+  });
+
+  test('at 1000 px the open block is laid over the page, and the menu of the account opens above it', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await page.goto('/c/atelier');
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    await expect(page.getByTestId('side-panel')).toHaveCSS('position', 'fixed');
+    // A click that reaches the zone button proves that nothing of the block covers the menu of the account.
+    await prefs(page).zone('utc');
+    await expect(page.getByTestId('zone-utc')).toHaveAttribute('aria-pressed', 'true');
+    await prefs(page).zone('local');
+    await expect(page.getByTestId('zone-local')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('on the fleet screen the open block has the height of the column, the list of the screen folded under a title', async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 950 });
+    await page.goto('/');
+    const detail = page.getByTestId('side-detail');
+    await expect(detail).toBeVisible();
+    await expect(detail.getByRole('button', { name: 'Détail', exact: true })).toHaveCount(0);
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    // The list of this screen has no title of its own: left open under the assistant, it took the column and the block had no height.
+    const block = await page.getByTestId('side-assistant').boundingBox();
+    expect(block && block.height >= 400, JSON.stringify(block)).toBe(true);
+    await detail.getByRole('button', { name: 'Détail', exact: true }).click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: 'Détail', exact: true })).toHaveCount(0);
+  });
+
+  test('a column with nothing to say stays the rail of 40 px until the assistant is opened, and goes back to it once folded', async ({ page }) => {
+    await page.goto('/c/demo/journal');
+    const panel = page.getByTestId('side-panel');
+    await expect(page.getByTestId('assistant-toggle')).toBeVisible();
+    await expect(page.getByTestId('side-preview')).toHaveCount(0);
+    await expect(page.getByTestId('side-detail')).toHaveCount(0);
+    await expect(page.getByTestId('side-todo')).toHaveCount(0);
+    await expect(page.getByTestId('side-assistant')).toHaveCount(0);
+    await expect.poll(async () => (await panel.boundingBox())?.width).toBe(40);
+    await page.getByTestId('assistant-toggle').click();
+    await expect(panel.getByTestId('side-assistant').getByTestId('assistant-panel')).toBeVisible();
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('side-assistant')).toHaveCount(0);
+    await expect.poll(async () => (await panel.boundingBox())?.width).toBe(40);
+  });
+
+  test('the title « Que faire ? » folded under the open assistant carries the count of its tips; nothing once it is open', async ({ page }) => {
+    // A screen with a tip: the journal that does not follow the ACLs says so in « Que faire ? ».
+    await page.route('**/api/v1/clusters/demo/security', async (route) => {
+      const r = await route.fetch();
+      const body = await r.json();
+      body.acls.tracking = { state: 'denied' };
+      await route.fulfill({ response: r, json: body });
+    });
+    await page.goto('/c/demo/events');
+    const todo = page.getByTestId('side-todo');
+    await expect(todo).toBeVisible();
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    await expect(page.getByTestId('side-todo-count')).toHaveText(/^\d+ conseils?$/);
+    await todo.getByRole('button').first().click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await expect(page.getByTestId('side-todo-count')).toHaveCount(0);
+  });
+
+  test('without a configured assistant the column is as before: no block, no button, the rail on a screen with nothing to say', async ({ page }) => {
+    // The session says what is configured: here it is answered without its assistant.
+    await page.route('**/api/v1/session', async (route) => {
+      const r = await route.fetch();
+      const body = await r.json();
+      delete body.assistant;
+      await route.fulfill({ response: r, json: body });
+    });
+    await page.goto('/c/demo/journal');
+    const panel = page.getByTestId('side-panel');
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId('assistant-toggle')).toHaveCount(0);
+    await expect(page.getByTestId('side-assistant')).toHaveCount(0);
+    await expect.poll(async () => (await panel.boundingBox())?.width).toBe(40);
+    // A screen with something to say keeps its sections, without the block.
+    await page.goto('/c/demo/b/1');
+    await expect(page.getByTestId('side-todo')).toBeVisible();
+    await expect(page.getByTestId('side-assistant')).toHaveCount(0);
+  });
+
+  test('an object clicked in the page opens its detail and folds the block, the conversation kept', async ({ page }) => {
+    await page.goto('/c/banc/alerts');
+    await page.getByTestId('assistant-toggle').click();
+    await page.getByTestId('assistant-input').fill('Qui es-tu ?');
+    await page.getByTestId('assistant-input').press('Enter');
+    await expect(page.getByTestId('assistant-assistant')).toContainText('Je suis fake');
+    const card = page.getByTestId('alert').first();
+    await expect(card).toBeVisible({ timeout: 45_000 });
+    await card.getByTestId('alert-detail-toggle').click();
+    await expect(page.getByTestId('side-detail').getByTestId('alert-sheet')).toBeVisible();
+    await expect(page.getByTestId('side-assistant-title')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('side-assistant-title')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('assistant-user')).toHaveCount(1);
+    await expect(page.getByTestId('assistant-assistant')).toContainText('Je suis fake');
+  });
+
+  // The exchanges fold (v37): a question and its answers under one title, the last one open.
+  async function ask(page: Page, question: string) {
+    await page.getByTestId('assistant-input').fill(question);
+    await page.getByTestId('assistant-input').press('Enter');
+  }
+
+  test('the first of two exchanges is folded under its question, the last open; a click on the title opens it, its chart within the block', async ({ page }) => {
+    // The curve is read from the past of the demo cluster: two readings at least.
+    await expect
+      .poll(async () => {
+        const now = Date.now();
+        const r = await page.request.get(`/api/v1/clusters/demo/series?kind=group_total&key=analytics&step=300&from=${now - 3_600_000}&to=${now}`);
+        return r.ok() ? ((await r.json()).points?.length ?? 0) : 0;
+      }, { timeout: 60_000, intervals: [1000] })
+      .toBeGreaterThan(1);
+    await page.getByTestId('assistant-toggle').click();
+    await ask(page, 'Montre la courbe du retard');
+    await expect(page.getByTestId('answer-chart')).toBeVisible();
+    await ask(page, 'Qui es-tu ?');
+    await expect(page.getByTestId('assistant-assistant')).toHaveCount(2);
+
+    const titles = page.getByTestId('assistant-exchange-title');
+    await expect(titles).toHaveCount(2);
+    await expect(titles.first()).toHaveAttribute('aria-expanded', 'false');
+    await expect(titles.last()).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('assistant-assistant').first()).toBeHidden();
+    await expect(page.getByTestId('assistant-assistant').last()).toBeVisible();
+
+    await titles.first().click();
+    await expect(titles.first()).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('assistant-assistant').first()).toBeVisible();
+    const chart = await page.getByTestId('answer-chart').boundingBox();
+    const block = await page.getByTestId('side-assistant').boundingBox();
+    expect(chart && block && chart.width > 0 && chart.x + chart.width <= block.x + block.width + 1, JSON.stringify({ chart, block })).toBe(true);
+  });
+
+  test('the title of the folded block carries the state: the answer in the making, then the count of exchanges; nothing for an empty conversation', async ({ page }) => {
+    await page.getByTestId('assistant-toggle').click();
+    const state = page.getByTestId('side-assistant-state');
+    // Empty conversation, block folded: no state.
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await expect(state).toHaveCount(0);
+
+    await page.getByTestId('side-assistant-title').click();
+    await ask(page, 'Quel est le plus gros topic, lentement ?');
+    await expect(page.getByTestId('assistant-thinking')).toBeVisible();
+    await page.getByTestId('side-assistant-title').click();
+    await expect(page.getByTestId('assistant-panel')).toHaveCount(0);
+    await expect(state).not.toHaveText('');
+    // The answer ends while the block is folded: the state counts the exchanges.
+    await expect(state).toContainText('1 échange', { timeout: 15_000 });
+  });
+
+  test('the error of the model is in the last exchange, and another model can be asked the question again', async ({ page }) => {
+    await page.getByTestId('assistant-toggle').click();
+    await ask(page, 'Qui es-tu ?');
+    await expect(page.getByTestId('assistant-assistant')).toHaveCount(1);
+    await ask(page, 'provoque une erreur');
+    const error = page.getByTestId('assistant-error');
+    await expect(error).toContainText('503');
+    await expect(page.getByTestId('assistant-exchange').last().getByTestId('assistant-error')).toBeVisible();
+    await expect(page.getByTestId('assistant-exchange').first().getByTestId('assistant-error')).toHaveCount(0);
+    // The model that failed is the one chosen: nothing to ask again; with the other chosen, the question can be asked to it.
+    await expect(page.getByTestId('assistant-again')).toHaveCount(0);
+    await page.getByTestId('assistant-models').getByRole('button').nth(1).click();
+    await expect(page.getByTestId('assistant-exchange').last().getByTestId('assistant-again')).toBeVisible();
+  });
+
+  test('an exchange that failed keeps its error after other questions', async ({ page }) => {
+    await page.getByTestId('assistant-toggle').click();
+    await ask(page, 'provoque une erreur');
+    await expect(page.getByTestId('assistant-error')).toContainText('503');
+    await ask(page, 'Qui es-tu ?');
+    await expect(page.getByTestId('assistant-assistant')).toHaveCount(1);
+    const exchanges = page.getByTestId('assistant-exchange');
+    await expect(exchanges).toHaveCount(2);
+    await expect(exchanges.first().getByTestId('assistant-error')).toContainText('503');
+    await expect(exchanges.last().getByTestId('assistant-error')).toHaveCount(0);
+  });
+
+  test('a long question without a space does not widen the block, folded or open, and stays whole once opened', async ({ page }) => {
+    const long = `${'q'.repeat(60)} ${'w'.repeat(60)}${'x'.repeat(70)} ${'y'.repeat(40)}`;
+    expect(long.length).toBeGreaterThanOrEqual(200);
+    await page.getByTestId('assistant-toggle').click();
+    const block = page.getByTestId('side-assistant');
+    const fits = () => block.evaluate((e) => e.scrollWidth <= e.clientWidth);
+    await ask(page, long);
+    await expect(page.getByTestId('assistant-assistant')).toHaveCount(1);
+    expect(await fits()).toBe(true);
+    await ask(page, 'Qui es-tu ?');
+    await expect(page.getByTestId('assistant-assistant')).toHaveCount(2);
+    // The long exchange is now folded.
+    const first = page.getByTestId('assistant-exchange-title').first();
+    await expect(first).toHaveAttribute('aria-expanded', 'false');
+    expect(await fits()).toBe(true);
+    await first.click();
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
+    expect(await fits()).toBe(true);
+    await expect(page.getByTestId('assistant-user').first()).toHaveText(long);
+  });
+
+  test('the notice shows in an empty conversation and goes behind its tip after the first exchange', async ({ page }) => {
+    await page.getByTestId('assistant-toggle').click();
+    await expect(page.getByTestId('assistant-notice')).toBeVisible();
+    await expect(page.getByTestId('assistant-notice-tip')).toHaveCount(0);
+    await ask(page, 'Qui es-tu ?');
+    await expect(page.getByTestId('assistant-assistant')).toHaveCount(1);
+    await expect(page.getByTestId('assistant-notice')).toHaveCount(0);
+    await expect(page.getByTestId('assistant-notice-tip')).toBeVisible();
   });
 });

@@ -10,7 +10,7 @@ import (
 )
 
 // What Kafka 4.4.0 wrote in __consumer_offsets for a classic, a consumer (KIP-848), a share and a
-// streams group (testdata/groups-4.4.0.jsonl, banc-consoles/collect/record-groups4.sh) is read
+// streams group (testdata/groups-4.4.0.jsonl, bench/collect/record-groups4.sh) is read
 // with no key counted as unknown: the records of the state of the new kinds of group are
 // ignored, the commits of the groups that commit (the streams one included) are kept.
 func TestWhatKafka44WroteForEveryKindOfGroupHasNoUnknownKey(t *testing.T) {

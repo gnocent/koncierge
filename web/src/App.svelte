@@ -16,12 +16,10 @@
   import KonciergeHealth from './pages/KonciergeHealth.svelte';
   import KonciergeRights from './pages/KonciergeRights.svelte';
   import Bricks from './pages/Bricks.svelte';
-  import AssistantPanel from './components/AssistantPanel.svelte';
   import RescueStrip from './components/RescueStrip.svelte';
   import RestartStrip from './components/RestartStrip.svelte';
   import ServerDownStrip from './components/ServerDownStrip.svelte';
   import RemedyOrigin from './components/remedy/RemedyOrigin.svelte';
-  import { assistant } from './lib/assistant.svelte';
   import { health } from './lib/health.svelte';
   import { draft } from './lib/draft.svelte';
   import ZonesOverlay from './components/ZonesOverlay.svelte';
@@ -103,7 +101,7 @@
   {@render strips()}
   <Mesh />
   <Header />
-  <div class="workspace" class:assisting={session.info?.assistant?.panel && assistant.open}>
+  <div class="workspace">
   <main class:frozen={health.down}>
     <RemedyOrigin />
     {#snippet pages()}
@@ -148,7 +146,6 @@
       {@render pages()}
     {/if}
   </main>
-  {#if session.info?.assistant?.panel && assistant.open}<AssistantPanel />{/if}
   </div>
   {#if zonesMode.on}<ZonesOverlay />{/if}
 {/if}
@@ -157,15 +154,6 @@
   .workspace {
     display: flex;
     align-items: flex-start;
-  }
-  /* The panel floats on the right: the screens keep clear of it. */
-  .workspace.assisting {
-    padding-right: calc(var(--assist-w) + 1.5rem);
-  }
-  @media (max-width: 1100px) {
-    .workspace.assisting {
-      padding-right: 0;
-    }
   }
   main {
     flex: 1;

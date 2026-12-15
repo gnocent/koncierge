@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Criteria 3 to 7 and 10 of the v7, on a real Kafka, in WSL: Koncierge signs in
-# to the mini-bench (banc-consoles/secure: one broker with SASL, TLS and ACLs)
+# to the mini-bench (bench/secure: one broker with SASL, TLS and ACLs)
 # as kc, a SCRAM-SHA-512 account that is no super user, and the security of
 # Kafka is read and changed through its API:
 #   - the rights that Koncierge computes from the ACLs (literal, prefixed,
@@ -55,7 +55,7 @@ images=("$@")
 if [ ${#images[@]} -eq 0 ]; then images=(apache/kafka:3.9.2 apache/kafka:4.4.0); fi
 mkdir -p "$work"
 
-# The lock of the bench (shared with the other passes of banc-consoles/secure) and one place of two
+# The lock of the bench (shared with the other passes of bench/secure) and one place of two
 # for a bench on the machine: the first that is free, else wait.
 exec 9> /tmp/kc-banc-secure.lock
 flock 9
@@ -63,7 +63,7 @@ exec 7> /tmp/kc-banc-slot-1.lock
 exec 8> /tmp/kc-banc-slot-2.lock
 until flock -n 7 || flock -n 8; do sleep 5; done
 
-bench_down() { docker compose -f banc-consoles/secure/compose.yaml down -v > /dev/null 2>&1 || true; }
+bench_down() { docker compose -f bench/secure/compose.yaml down -v > /dev/null 2>&1 || true; }
 trap bench_down EXIT
 
 rows=()

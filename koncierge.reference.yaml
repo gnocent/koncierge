@@ -149,7 +149,7 @@
 #   # fetch_failures (the share of the requests that fail, above 0.1 for 5 minutes, warn; nothing under one
 #   # request a second) and file_descriptors (the share of the file descriptors open, above 0.9 for 5
 #   # minutes, severe). Only these three take a value (a share from 0 to 1) and a duration (for) here; the agents
-#   # must export the totals of the requests and the descriptors (the rules file of Koncierge, banc-consoles/collect).
+#   # must export the totals of the requests and the descriptors (the rules file of Koncierge, bench/collect).
 #   #   - {name: produce_failures, value: 0.2, for: 10m, off_in: [integration, development]}
 #   # A notification on an event of the journal (the same types as the timeline): once, when the
 #   # event is seen, with no beginning and no end. types: at least one of broker_joined, broker_left,
@@ -426,7 +426,7 @@ clusters:
     #     secret_settings: [source.cluster.foo]
     # The internal metrics of the brokers, read every minute (10 s per call, 16 agents at a
     # time) from the agent in the JVM of each broker: the jmx_exporter (source: prometheus,
-    # its page; the rules of banc-consoles/collect/jmx-exporter-kafka.yml, or the Kafka example
+    # its page; the rules of bench/collect/jmx-exporter-kafka.yml, or the Kafka example
     # of its project) or Jolokia (source: jolokia). Twenty-one metrics under the same names
     # whatever the agent; curves on the page of a broker, problems (a silent agent, request
     # threads idle under 20 % of the last 5 minutes), koncierge check, the export, the

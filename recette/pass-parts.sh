@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Criterion 6 of the v10 on a real Kafka, in WSL: partitions of two topics are reassigned in one
 # job, and a partial undo puts back the partitions picked and no other (TestRealPartsAndPartialUndo).
-# The bench is banc-consoles/offsets (four brokers in KRaft); Kafka itself, asked by franz-go, is the
+# The bench is bench/offsets (four brokers in KRaft); Kafka itself, asked by franz-go, is the
 # oracle for the replicas before, after the move, after a move by hand and after the undo, and
 # Koncierge says that partition moved by hand (after.since, undo_moved_since).
 #
@@ -53,7 +53,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

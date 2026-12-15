@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Items C0 and C8 (b) of the v19, criterion 9: a topic deleted and made again while a
-# consumer stays connected, observed on a real Kafka, on the bench banc-consoles/offsets (one Koncierge,
+# consumer stays connected, observed on a real Kafka, on the bench bench/offsets (one Koncierge,
 # two clusters of the bench: main with the stream of __consumer_offsets, caps with consumer_offsets: false).
 # The test is TestRecreatedTopicOnARealKafka (recette/recreated_test.go). For each variant of the member
 # (franz-go classic, Java classic by kafka-console-consumer.sh, and on 4.x both again on the consumer
@@ -53,7 +53,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

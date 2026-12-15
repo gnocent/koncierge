@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The v17 (A8): the share groups on a real broker, version by version. The bench is banc-consoles/groups4
+# The v17 (A8): the share groups on a real broker, version by version. The bench is bench/groups4
 # (one broker in KRaft; the state topic of the share groups at one replica). The test is
 # TestShareGroupsAgainstTheBroker (recette/share_test.go):
 #   - 4.4.0 (the share groups are on): five share groups (up to date, slow, stopped, with a message not
@@ -41,7 +41,7 @@ exec 8> /tmp/kc-banc-slot-2.lock
 until flock -n 7 || flock -n 8; do sleep 5; done
 
 bench_down() {
-	docker compose -f banc-consoles/groups4/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true
+	docker compose -f bench/groups4/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

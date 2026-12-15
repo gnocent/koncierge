@@ -19,7 +19,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// Criteria 5 of the v15 on a real ecosystem (the mini-bench banc-consoles/eco): Koncierge reads
+// Criteria 5 of the v15 on a real ecosystem (the mini-bench bench/eco): Koncierge reads
 // what a hostile or clumsy producer wrote, without breaking the page.
 //   - S14: an Avro message of the wire format whose bytes are corrupt, with a schema identifier that
 //     the registry knows, among messages that are fine: the others are read and decoded, the

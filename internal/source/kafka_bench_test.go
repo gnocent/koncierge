@@ -13,7 +13,7 @@ import (
 	"koncierge/internal/kafkaclient"
 )
 
-// TestKafkaBench reads the Docker bench (banc-consoles/, seeded) through
+// TestKafkaBench reads the Docker bench (bench/, seeded) through
 // the Kafka source and checks the structure it reports.
 func TestKafkaBench(t *testing.T) {
 	bootstrap := os.Getenv("KC_BOOTSTRAP")

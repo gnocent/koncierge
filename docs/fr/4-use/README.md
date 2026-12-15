@@ -47,4 +47,5 @@ voulez des nombres.
 
 - [Voyager dans le temps](time-travel.md)
 - [L'assistant](assistant.md)
+- [L'assistant avec un modèle local](assistant-local-model.md)
 - [Parcours par situation](../5-journeys/README.md)

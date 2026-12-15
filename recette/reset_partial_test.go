@@ -18,7 +18,7 @@ import (
 	"github.com/twmb/franz-go/pkg/sasl/plain"
 )
 
-// Item T8.4 of the v21 on a real Kafka, on the bench banc-consoles/offsets (recette/pass-offsets.sh partial plays
+// Item T8.4 of the v21 on a real Kafka, on the bench bench/offsets (recette/pass-offsets.sh partial plays
 // 3.9.2 and 4.4.0). Three groups without members are aligned on a fourth one in a single action through /actions
 // (offsets.align with groups: a reset takes one group, an alignment several), by Koncierge signed in as the account
 // "limited", which has Read on every group and on the topic, except one group that an ACL Deny refuses: the write of

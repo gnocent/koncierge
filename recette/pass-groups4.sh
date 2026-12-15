@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Item 5 of the v15, on a real Kafka 4.4: the share groups and the streams groups (Kafka 4.2 and later)
-# raise no false problem and show their members. The bench is banc-consoles/groups4 (one broker in
+# raise no false problem and show their members. The bench is bench/groups4 (one broker in
 # KRaft, with the state topic of the share groups at one replica). The test is TestShareAndStreamsGroupsOn4
 # (recette/groups4_test.go):
 #   - a share consumer (kafka-console-share-consumer.sh --group s-grp) on a topic of three partitions that is
@@ -45,7 +45,7 @@ until flock -n 7 || flock -n 8; do sleep 5; done
 
 bench_down() {
 	docker rm -f kc-g4rec-streams > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/groups4/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true
+	docker compose -f bench/groups4/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

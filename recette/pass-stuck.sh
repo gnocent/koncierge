@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Criteria 2 and 3 of the v16 (a group stuck, a rewind of positions), on a real Kafka, on the bench
-# banc-consoles/offsets (one Koncierge, two clusters of the bench: main with the stream of
+# bench/offsets (one Koncierge, two clusters of the bench: main with the stream of
 # __consumer_offsets, caps with consumer_offsets: false). The test is TestStuckAndRewindOnARealKafka
 # (recette/stuck_test.go); its scenarios run side by side, on topics and groups of their own:
 #   - S6: a member that goes on polling and commits the same offset every 5 s (then one that commits
@@ -61,7 +61,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

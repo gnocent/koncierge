@@ -14,7 +14,7 @@ import (
 )
 
 // Probe of the lot B3b of v32 on a real Kafka. Same bench as the
-// probe of v31 (banc-consoles/offsets with b3-sonde.yaml). Writes stay on groups and topics named sonde-*. Facts are logged
+// probe of v31 (bench/offsets with b3-sonde.yaml). Writes stay on groups and topics named sonde-*. Facts are logged
 // as "fact: ..." lines.
 //
 //	KC_KAFKA_IMAGE=apache/kafka:3.9.2 go test -tags bench -count=1 -timeout 30m -run TestTopologySuiteProbe ./recette/

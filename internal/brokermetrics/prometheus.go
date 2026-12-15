@@ -13,7 +13,7 @@ import (
 const DefaultPrometheusPath = "/metrics"
 
 // Prometheus reads the page of a jmx_exporter. It knows the series of the rules
-// that Koncierge ships (banc-consoles/collect/jmx-exporter-kafka.yml) and those of
+// that Koncierge ships (bench/collect/jmx-exporter-kafka.yml) and those of
 // the Kafka example of the jmx_exporter project; a series of any other name is
 // ignored, and a metric that no known series gives is in Sample.Missing.
 type Prometheus struct{ readerBase }

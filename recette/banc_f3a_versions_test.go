@@ -16,7 +16,7 @@ import (
 // mounted by the probe itself (no shared compose): three nodes in 3.9.2, then node 3 restarted in 4.0.2 over the same data, which is
 // the mixed cluster of a rolling upgrade. For each state:
 //   - what ApiVersions says of the features of each broker (metadata.version: supported range, finalized level);
-//   - what the jmx_exporter agent, with the rules of banc-consoles/collect/jmx-exporter-kafka.yml (the rule of the MBean
+//   - what the jmx_exporter agent, with the rules of bench/collect/jmx-exporter-kafka.yml (the rule of the MBean
 //     kafka.server:type=app-info), exports of the version of each broker.
 //
 // An experiment: it logs "fact:" lines and fails only when the bench does not come up. About 4 minutes.

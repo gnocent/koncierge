@@ -8,6 +8,7 @@
   import { t } from '../lib/i18n';
   import { offsetAt } from '../lib/localDate';
   import { clusters } from '../lib/clusters.svelte';
+  import AnswerFlow from './AnswerFlow.svelte';
   import CurveIcon from './CurveIcon.svelte';
 
   let { chart }: { chart: Chart } = $props();
@@ -127,13 +128,15 @@
 
 <figure class="chart" data-testid="answer-chart" data-kind={chart.type} aria-labelledby="{uid}-t" aria-describedby="{uid}-d">
   <h4 id="{uid}-t">
-    <CurveIcon name={chart.type === 'line' ? 'chart-line' : 'chart-bars'} size={18} testid="chart-icon" />
+    <CurveIcon name={chart.type === 'line' ? 'chart-line' : chart.type === 'flow' ? 'flow' : 'chart-bars'} size={18} testid="chart-icon" />
     <span class="t" title={heading}>{heading}</span>
   </h4>
   <p class="sub">{sub}</p>
   <p class="sr" id="{uid}-d">{desc}</p>
 
-  {#if multi}
+  {#if chart.type === 'flow'}
+    <AnswerFlow {chart} />
+  {:else if multi}
     <div class="reads" data-testid="chart-reads">
       <div class="read">
         {#if picked === null}<span class="muted">{t('chart.last')}</span>{/if}

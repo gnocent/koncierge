@@ -24,7 +24,7 @@ import (
 )
 
 // Criterion 10 of the v16 (the corridor of retention of a group, item 11 of the frame) on a real Kafka, on the bench
-// banc-consoles/offsets with the check of the retention every 5 s (compose.topics.yaml; recette/pass-retention.sh
+// bench/offsets with the check of the retention every 5 s (compose.topics.yaml; recette/pass-retention.sh
 // plays 3.9.2 and 4.4.0). One Koncierge reads the cluster every 2 s without the stream of __consumer_offsets.
 //
 // The scenario: a topic of two partitions written to at 4 messages a second each, with retention.ms of 3 hours and

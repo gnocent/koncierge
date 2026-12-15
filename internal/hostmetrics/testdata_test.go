@@ -14,7 +14,7 @@ import (
 )
 
 // The recordings are two real answers of prom/node-exporter:v1.8.2 on a WSL2
-// machine (banc-consoles/collect/record.sh hosts), thirty seconds apart, with a
+// machine (bench/collect/record.sh hosts), thirty seconds apart, with a
 // disk write of 300 MB and two busy loops in between. The host name is scrubbed.
 
 // recorded serves a recording and reads it, at the time that the page itself gives

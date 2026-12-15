@@ -18,11 +18,13 @@ import (
 const (
 	chartLine = "line"
 	chartBars = "bars"
+	chartFlow = "flow"
 
 	maxChartPoints = 120 // points of a curve, and of each series of a compared curve
 	minChartSeries = 2   // series of a compared curve
 	maxChartSeries = 4   // beyond, the strokes cannot be told apart
 	maxChartBars   = 10  // bars of a ranking
+	maxFlowBands   = 5   // bands of a flow
 	maxChartLabel  = 120 // characters of the label of a bar, names being written outside
 	maxDeposited   = 12  // descriptors deposited in one request
 )
@@ -33,11 +35,11 @@ const (
 type Chart struct {
 	// ID is the id of the request that the model writes in its marker.
 	ID   string `json:"id"`
-	Type string `json:"type"` // line or bars
+	Type string `json:"type"` // line, bars or flow
 	// Measure names what is drawn: a measure of history (group_lag, topic_rate...), activity_topics,
 	// activity_groups, topics_size, topics_partitions, brokers_leaders, brokers_replicas, brokers_disk, racks_rate, families_rate.
 	Measure string `json:"measure"`
-	// Object is the group, the topic or the broker of a curve.
+	// Object is the group, the topic or the broker of a curve, and the target of a flow.
 	Object  string `json:"object,omitempty"`
 	Cluster string `json:"cluster"`
 	// Unit is messages, messages/s, bytes, seconds, partitions, replicas or percent.
@@ -57,8 +59,11 @@ type Chart struct {
 	// curve Measure, Object and Cluster are set only when every series has the same, and Link when they share one.
 	Series []ChartSeries `json:"series,omitempty"`
 	Items  []ChartItem   `json:"items,omitempty"`
-	// Total is the objects of the ranking when it keeps only the first ones.
+	// Total is the objects of the ranking when it keeps only the first ones; for a flow, the sum of every value,
+	// the bands left out included.
 	Total int `json:"total,omitempty"`
+	// Others is the number of topics of a flow beyond its bands.
+	Others int `json:"others,omitempty"`
 	// Estimated says that the values of the bars are estimates, not measures: the panel writes "≈" before them.
 	Estimated bool `json:"estimated,omitempty"`
 }
@@ -106,6 +111,7 @@ type ChartItem struct {
 var chartUnits = map[string]string{
 	"group_lag": "messages", "group_topic_lag": "messages", "group_delay": "seconds", "group_read": "messages/s",
 	"topic_size": "bytes", "topic_rate": "messages/s", "broker_disk": "bytes", "broker_leaders": "partitions",
+	"lag_by_topic": "messages", "leaders_by_topic": "leaders",
 }
 
 // lineChart is the curve of a measure over a window read at at. Values that are not numbers are
@@ -255,6 +261,36 @@ func barsChart(measure, unit, cluster string, from, to, at int64, items []ChartI
 	if zero {
 		c.State = "zero"
 	}
+	return c
+}
+
+// flowChart is the flow of a measure (lag_by_topic, leaders_by_topic) from the topics to the object: the bands
+// given biggest first, maxFlowBands at most; others counts the topics read and left out, total is the sum of all
+// the values, kept or not. A band without a value is left out. It is drawable only with at least two topics that
+// have a value and a total above zero.
+func flowChart(measure, object, cluster string, at int64, bands []ChartItem, others int, total float64) Chart {
+	if len(bands) > maxFlowBands {
+		bands = bands[:maxFlowBands]
+	}
+	c := Chart{Type: chartFlow, Measure: measure, Object: object, Cluster: cluster, Unit: chartUnits[measure], At: at}
+	// A band of nothing is not drawn: a topic the group is not late on has no place in the flow of its lag.
+	kept := make([]ChartItem, 0, len(bands))
+	for _, b := range bands {
+		if b.Value > 0 && !math.IsNaN(b.Value) && !math.IsInf(b.Value, 0) {
+			kept = append(kept, b)
+		}
+	}
+	bands = kept
+	if len(bands)+others < 2 || total <= 0 || math.IsNaN(total) || math.IsInf(total, 0) {
+		return c
+	}
+	for _, b := range bands {
+		if r := []rune(b.Label); len(r) > maxChartLabel {
+			b.Label = string(r[:maxChartLabel-1]) + "…"
+		}
+		c.Items = append(c.Items, b)
+	}
+	c.Others, c.Total = others, int(total)
 	return c
 }
 

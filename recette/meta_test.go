@@ -22,7 +22,7 @@ import (
 
 // Criterion 6 of the v11 (lot 2) on a real Kafka: Koncierge reads the log of the metadata
 // (__cluster_metadata) of the controllers and dates the events of a capture at the time of the record
-// that tells them. The bench is banc-consoles/meta (four brokers in KRaft, three of them controllers
+// that tells them. The bench is bench/meta (four brokers in KRaft, three of them controllers
 // whose listener CONTROLLER is SASL PLAIN, the fourth a broker only); the image is KC_KAFKA_IMAGE
 // (recette/pass-meta.sh plays 3.9.2 and 4.4.0). Koncierge is configured with the section controller and
 // a topology interval of 15 s (metaInterval): the captures come at that pace, and every gesture below

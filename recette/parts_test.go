@@ -18,7 +18,7 @@ import (
 )
 
 // Criterion 6 of the v10 on a real Kafka: partitions of two topics are reassigned in one job, and a
-// partial undo puts back the partitions picked and no other. The bench is banc-consoles/offsets (four
+// partial undo puts back the partitions picked and no other. The bench is bench/offsets (four
 // brokers in KRaft, 1 to 4), the image is KC_KAFKA_IMAGE (recette/pass-parts.sh plays 3.9.2 and 4.4.0).
 // The oracle is Kafka itself, asked by franz-go (kadm Metadata, the reassignments under way) and
 // the tools of Kafka, never the API of Koncierge. The facts that the run finds out are logged as

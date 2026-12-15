@@ -30,11 +30,11 @@ import (
 //
 //   - TestGroupStatesProbeOn4: the states that Kafka 4.4 gives a group of the consumer protocol (Assigning, Reconciling), a group of
 //     Streams (NotReady) and a share group, read as Koncierge reads them (ListGroups, the raw string of the state), with the enumeration
-//     of the classes of the client. The bench is banc-consoles/groups4 (one broker); the Streams application is the one of
+//     of the classes of the client. The bench is bench/groups4 (one broker); the Streams application is the one of
 //     groups4_test.go (WordCountDemo, group.protocol=streams), started before its input topic exists.
 //   - TestConnectProbe: the protocol type of the group of the workers of Connect, the group of a sink and the override of its
-//     group id. The bench is banc-consoles/eco (KC_KAFKA_IMAGE: 3.9.2 or 4.4.0).
-//   - TestActiveSegmentProbe: what the retention by time does of the active segment, and of the older messages of a segment. The bench is banc-consoles/groups4 (one
+//     group id. The bench is bench/eco (KC_KAFKA_IMAGE: 3.9.2 or 4.4.0).
+//   - TestActiveSegmentProbe: what the retention by time does of the active segment, and of the older messages of a segment. The bench is bench/groups4 (one
 //     broker, KC_KAFKA_IMAGE: 3.9.2 or 4.4.0), started with a cleaner that wakes every 2 s.
 //
 // Play them one at a time, the bench of the test only, then stop it (the test removes it):

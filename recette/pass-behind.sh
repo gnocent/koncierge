@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # C6.F of the v15 on a real Kafka: the bounds of the delay in seconds hold the truth. Koncierge reads
-# the bench banc-consoles/offsets (four brokers in KRaft) while the test plays the scenarios S1 to S4
+# the bench bench/offsets (four brokers in KRaft) while the test plays the scenarios S1 to S4
 # and S10 of the market (see recette/behind_test.go):
 #   - S1: a production in bursts minutes apart, a consumer that keeps up and one that does not;
 #   - S2: a consumer stopped while the production goes on;
@@ -44,7 +44,7 @@ echo "bench offsets, place $slot"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

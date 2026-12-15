@@ -32,7 +32,7 @@ import (
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 )
 
-// The trials of the v9 on the mini-bench of the ecosystem (banc-consoles/eco, plus
+// The trials of the v9 on the mini-bench of the ecosystem (bench/eco, plus
 // compose-v9.yaml): a Schema Registry on https with a basic authentication, Kafka Connect with two
 // workers, Protobuf messages whose index in their file is not 0, and the replay of a log whose last
 // message is cancelled behind a transaction that is still open. The oracles are the ecosystem itself:
@@ -42,7 +42,7 @@ import (
 const (
 	ecoRegistryTLS = "https://localhost:28584"
 	ecoConnect2    = "http://127.0.0.1:28586"
-	ecoComposeV9   = "../banc-consoles/eco/compose-v9.yaml"
+	ecoComposeV9   = "../bench/eco/compose-v9.yaml"
 )
 
 // ecoV9Down removes what the trials start on top of the bench, and the bench with it.

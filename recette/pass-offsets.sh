@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Criteria 6 and 7 of the v9, on a real Kafka, in WSL: Koncierge reads __consumer_offsets and dates
-# a broker that left, on the bench banc-consoles/offsets (four brokers in KRaft, three of them
+# a broker that left, on the bench bench/offsets (four brokers in KRaft, three of them
 # controllers, ACLs, a SASL listener):
 #   - a rebalance caused on a classic group (a member that arrives while the first is slow to give
 #     its partitions up, then one that leaves): the group_rebalanced events say the generation, the
@@ -77,7 +77,7 @@ mkdir -p "$work"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

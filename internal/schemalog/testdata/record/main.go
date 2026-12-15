@@ -2,7 +2,7 @@
 // topic (_schemas) holds, record by record, as JSON lines, and what the REST API said along the way. A second mode
 // tries the rights that reading a topic without a group takes, against a broker with ACLs.
 //
-// It is the second half of banc-consoles/eco/record-schemas.sh, which starts the containers. It lives in testdata so
+// It is the second half of bench/eco/record-schemas.sh, which starts the containers. It lives in testdata so
 // that no build of the module sees it.
 package main
 

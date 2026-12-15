@@ -116,7 +116,7 @@ func TestLDAPLiveRecheck(t *testing.T) {
 }
 
 // benchYAML is the configuration of the OpenLDAP of the bench, as a file. The password of the
-// service account is the one of a local, disposable bench (banc-consoles/compose.yaml).
+// service account is the one of a local, disposable bench (bench/compose.yaml).
 const benchYAML = `auth:
   mode: ldap
   ldap:
@@ -135,7 +135,7 @@ clusters:
 `
 
 // TestLDAPLive runs against the OpenLDAP of the Docker bench
-// (banc-consoles/compose.yaml) when KONCIERGE_LDAP_LIVE is set.
+// (bench/compose.yaml) when KONCIERGE_LDAP_LIVE is set.
 func TestLDAPLive(t *testing.T) {
 	if os.Getenv("KONCIERGE_LDAP_LIVE") == "" {
 		t.Skip("KONCIERGE_LDAP_LIVE not set")

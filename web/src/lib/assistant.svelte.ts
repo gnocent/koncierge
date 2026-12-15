@@ -24,6 +24,8 @@ export interface ChatMessage {
   /** The charts the server placed in the answer, in the order of their markers, and those it left out. */
   charts?: Chart[];
   omitted?: number;
+  /** On a question: why it got no answer (an error, or the answer stopped). Kept with the conversation, never sent to the server. */
+  failed?: string;
 }
 
 interface ChatAnswer {
@@ -75,7 +77,11 @@ class Assistant {
   messages = $state<ChatMessage[]>([]);
   busy = $state(false);
   error = $state('');
+  /** The model that failed the last question, to offer it to another one. */
+  failedModel = $state('');
   live = $state<Live | null>(null);
+  /** The question being typed: kept when the block is folded, not persisted. */
+  draft = $state('');
   /** The name of the model chosen; the default of the server when empty. */
   model = $state('');
   /** The answer on its way, to give up with the panel. */
@@ -126,7 +132,6 @@ class Assistant {
 
   toggle(open = !this.open) {
     this.open = open;
-    if (!open) this.ctrl?.abort();
     this.save();
   }
 
@@ -135,6 +140,14 @@ class Assistant {
     if (!this.ctrl) return;
     this.ctrl.abort();
     this.error = t('assistant.stopped');
+    this.markFailed(this.error);
+  }
+
+  /** Puts the failure on the last question, or takes it off when empty. */
+  private markFailed(failed: string) {
+    const i = this.messages.map((m) => m.role).lastIndexOf('user');
+    if (i < 0) return;
+    this.messages = this.messages.map((m, j) => (j === i ? { ...m, failed: failed || undefined } : m));
   }
 
   reset() {
@@ -162,6 +175,8 @@ class Assistant {
   /** Asks the model chosen with this history, and adds its answer to the conversation. */
   private async ask(history: ChatMessage[]) {
     this.error = '';
+    this.failedModel = '';
+    this.markFailed('');
     this.busy = true;
     this.live = { text: '', tool: '', steps: [], kinds: {} };
     const ctrl = new AbortController();
@@ -203,7 +218,11 @@ class Assistant {
       if (this.open && target && target !== location.pathname + location.search) router.go(target);
     } catch (err) {
       // Given up with the panel: nothing to say.
-      if (!ctrl.signal.aborted) this.error = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      if (!ctrl.signal.aborted) {
+        this.error = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+        this.failedModel = this.chosen;
+        this.markFailed(this.error);
+      }
     } finally {
       if (this.ctrl === ctrl) this.ctrl = null;
       this.busy = false;

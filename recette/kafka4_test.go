@@ -28,7 +28,7 @@ import (
 
 // The v17, piste B (item B9): what Koncierge says of a Kafka 4.x cluster, on real brokers 3.9.2 and 4.4.0.
 //
-//   - TestKafka4ClusterOnARealKafka, on the bench banc-consoles/elr (one dedicated controller, three
+//   - TestKafka4ClusterOnARealKafka, on the bench bench/elr (one dedicated controller, three
 //     brokers), in three subtests of one bench: "features" (the features of the summary of the cluster and
 //     the line features of koncierge check are what kafka-features.sh describe says), "elr" (the three
 //     replicas of a topic stopped one after the other, then the return of a broker out of the ELR, then
@@ -36,7 +36,7 @@ import (
 //     kafka-topics.sh --describe says) and "isolated" (a broker cut from the network of the controller but
 //     reached by its clients is broker_fenced, not lost; a stopped one is lost; a restarted one is never
 //     fenced);
-//   - TestKafka4DedicatedControllerOnARealKafka, on banc-consoles/meta/compose.dedicated3.yaml (three
+//   - TestKafka4DedicatedControllerOnARealKafka, on bench/meta/compose.dedicated3.yaml (three
 //     dedicated controllers): a controller stopped is controller_lost (warn, 2 voters out of 3 answer), two
 //     stopped are severe with the quorum unread, no broker_lost nor broker_mute all along, and the problem
 //     falls when they are back.
@@ -46,7 +46,7 @@ import (
 // it cannot read) are logged as "fact: ..." lines. Whatever happens, the bench is removed.
 
 const (
-	k4ELRCompose = "../banc-consoles/elr/compose.yaml"
+	k4ELRCompose = "../bench/elr/compose.yaml"
 	k4Topic      = "kc-elr-t"
 	k4MinISR     = 2
 )

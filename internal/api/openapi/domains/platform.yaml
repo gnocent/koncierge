@@ -254,20 +254,21 @@ paths:
                         id: {type: string, description: The id written in the marker.}
                         type:
                           type: string
-                          enum: [line, bars]
-                          description: A curve (points) or horizontal bars (items).
+                          enum: [line, bars, flow]
+                          description: A curve (points), horizontal bars (items), or a flow (items) from topics to the object.
                         measure:
                           type: string
                           description: >-
                             What is drawn: a measure of the history tool (group_lag, group_topic_lag, group_delay,
                             group_read, topic_size, topic_rate, broker_disk, broker_leaders), activity_topics,
                             activity_groups, topics_size, topics_partitions, brokers_leaders, brokers_replicas,
-                            brokers_disk.
-                        object: {type: string, description: The group, the topic or the broker of a curve.}
+                            brokers_disk; lag_by_topic (a flow of the lag of a group by topic) and leaders_by_topic
+                            (a flow of the leaders of a broker by topic).
+                        object: {type: string, description: The group, the topic or the broker of a curve or of a flow.}
                         cluster: {type: string}
                         unit:
                           type: string
-                          enum: [messages, messages/s, bytes, seconds, partitions, replicas, percent]
+                          enum: [messages, messages/s, bytes, seconds, partitions, replicas, percent, leaders]
                         state:
                           type: string
                           enum: [single, zero]
@@ -334,7 +335,8 @@ paths:
                               label: {type: string, description: The name of the object (a broker id for the brokers).}
                               value: {type: number}
                               link: {type: string}
-                        total: {type: integer, description: The objects of the ranking, when it keeps only the first ones.}
+                        total: {type: integer, description: "The objects of the ranking, when it keeps only the first ones; for a flow, the sum of all the values, the bands left out included."}
+                        others: {type: integer, description: The topics of a flow beyond its 5 bands.}
                   charts_omitted:
                     type: integer
                     description: The charts the model placed beyond the three an answer shows, left out.

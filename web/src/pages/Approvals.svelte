@@ -5,7 +5,7 @@
   // and the preview of now, which is the one approved, and approves (the action then runs under their name,
   // the name typed again if it is destructive) or refuses, with a reason. Nothing here decides for the server:
   // it recomputes and checks everything again.
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import type { Etat } from '../lib/frame.svelte';
   import CurveIcon from '../components/CurveIcon.svelte';
   import Screen from '../components/frame/Screen.svelte';
@@ -363,8 +363,14 @@
   const retryRequest = $derived<ActionBody | null>(retry ? { kind: 'connector.bulk', op: retry.op, connect: retry.connect, connectors: retry.names } : null);
   // --- the bar: no button writes. With a request open, it gives the focus to the field of the sheet; without one, it opens the request to decide
   // (the earliest deadline that the caller may decide) or the oldest of the caller. The decision stays with the buttons of the sheet.
-  const folded = $derived(!!(session.info?.assistant?.panel && assistant.open));
-  const focusIn = (testid: string) => document.querySelector<HTMLElement>(`[data-testid="side-panel"] [data-testid="${testid}"]`)?.focus();
+  // The assistant open hides the sheet (the column shows its block): it is folded first, and the focus goes once the sheet is drawn.
+  const focusIn = async (testid: string) => {
+    if (assistant.open) {
+      assistant.toggle(false);
+      await tick();
+    }
+    document.querySelector<HTMLElement>(`[data-testid="side-panel"] [data-testid="${testid}"]`)?.focus();
+  };
   const barItems = $derived.by((): ActionItem[] => {
     const loading = wanted !== undefined && !detail && !missing && !failure;
     const broken = wanted !== undefined && !detail && !missing && !!failure;
@@ -373,7 +379,7 @@
     const open = wanted !== undefined && !!detail;
     // Why the open request cannot be decided by this caller: the reason of its sheet.
     // (a request that this caller may not decide always has a reason: the one of its sheet, else the plain sentence)
-    const noDecide = !open ? '' : !waiting ? t('approval.bar.over') : !detail?.can_decide ? ownNote || t('approval.bar.cannot') : folded ? t('approval.bar.rail') : '';
+    const noDecide = !open ? '' : !waiting ? t('approval.bar.over') : !detail?.can_decide ? ownNote || t('approval.bar.cannot') : '';
     // « Approuver… » gives the focus to the decision section of the sheet (never a button that writes) when there is no name to retype: closed too, with the reason of the sheet, when
     // that button is (no preview of now, a preview that cannot be approved, a decision under way).
     const approveShut =
@@ -394,7 +400,7 @@
     const withdraw = (): { ferme: string; onclick?: () => void } => {
       if (loading) return { ferme: t('common.loading') };
       if (broken) return { ferme: failure };
-      if (open && mine && waiting) return folded ? { ferme: t('approval.bar.rail') } : { ferme: '', onclick: () => focusIn('approval-withdraw-zone') };
+      if (open && mine && waiting) return { ferme: '', onclick: () => focusIn('approval-withdraw-zone') };
       return theirs ? { ferme: '', onclick: () => router.go(to(theirs.id)) } : { ferme: t('approval.bar.nomine') };
     };
     const w = withdraw();

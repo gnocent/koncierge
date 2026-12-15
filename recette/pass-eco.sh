@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Criteria 2 to 6 and 8 of the v8, on a real ecosystem, in WSL: Koncierge reads a Schema
 # Registry (the one of Confluent) and a Kafka Connect worker, and a Kafka broker, of the
-# mini-bench banc-consoles/eco:
+# mini-bench bench/eco:
 #   - the messages that kafka-avro-console-producer, kafka-protobuf-console-producer (with a
 #     reference) and kafka-json-schema-console-producer write are read in JSON, equal to what
 #     was produced, a search finds a field of the decoded text, an identifier the registry does
@@ -51,7 +51,7 @@
 #
 # Then the criteria 5 and 6 of the v14 (recette/eco_v14_lot2_test.go, TestEcosystemStreamsAndCrossReplayOfTheV14), on
 # a bench of its own, the two Kafka only (kafka-eco and kafka-eco2, the second from
-# banc-consoles/eco/compose-v14.yaml; the test starts them itself and removes them), Koncierge with local accounts:
+# bench/eco/compose-v14.yaml; the test starts them itself and removes them), Koncierge with local accounts:
 #   - a Kafka Streams application: WordCountDemo of kafka-streams-examples, run on the libraries of the broker
 #     (the Kafka image is Alpine and lacks libstdc++, which RocksDB needs: the JVM is the one of the registry image, in the
 #     network of the broker) on a topic that was fed; its group is Stable, protocol type consumer, assignor stream
@@ -70,7 +70,7 @@
 #
 # Then the trials of the v9 (recette/eco_v9_test.go, TestEcosystemTrialsOfTheV9), on a bench of
 # its own that adds a second registry and a second worker of Connect to the first one
-# (banc-consoles/eco/compose-v9.yaml; the certificates, the file of users and the JAAS file are
+# (bench/eco/compose-v9.yaml; the certificates, the file of users and the JAAS file are
 # made by the test):
 #   - a Schema Registry on https with a basic authentication (the JAAS realm of Jetty): the
 #     subjects, versions and identifiers, and the Avro messages that kafka-avro-console-producer
@@ -118,7 +118,7 @@
 # The masking of the same filters (a field masked, exempted and not) is proved by recette/pass-gov.sh.
 #
 # Then, in the mode debezium (the first argument: recette/pass-eco.sh debezium [image ...]), the criterion 11 of the v21
-# (recette/eco_v21_test.go, TestEcosystemDebeziumOfTheV21), on a bench of its own (banc-consoles/eco/compose-v21.yaml: Kafka,
+# (recette/eco_v21_test.go, TestEcosystemDebeziumOfTheV21), on a bench of its own (bench/eco/compose-v21.yaml: Kafka,
 # a Postgres 18 whose log is logical, a Kafka Connect worker of Debezium; project, containers and ports of their own), Koncierge
 # without authentication:
 #   - a connector of Debezium for Postgres made through the REST API of Connect with database.password: Koncierge lists it,
@@ -140,7 +140,7 @@
 # (KC_POSTGRES_IMAGE), not the registry. About 4 minutes an image.
 #
 # With KC_REGISTRY=karapace (C15.2) the registry that Koncierge reads and writes is Karapace 6.2.4
-# (ghcr.io/aiven-open/karapace, banc-consoles/eco/compose-v15.yaml, http://127.0.0.1:28584, its topic of schemas
+# (ghcr.io/aiven-open/karapace, bench/eco/compose-v15.yaml, http://127.0.0.1:28584, its topic of schemas
 # of its own) instead of the one of Confluent, whose console tools still write and read the messages. Only the two
 # tests that go through the registry are played (TestEcosystemOnARealKafka and TestEcosystemWritesOfTheV14):
 # the others have a registry of their own (https and basic authentication of Jetty, a replay, Streams).
@@ -202,8 +202,8 @@ while [ -z "$slot" ]; do
 done
 echo "bench eco and place $slot taken"
 
-bench_down_eco() { KC_V9_DIR=/tmp docker compose -f banc-consoles/eco/compose.yaml -f banc-consoles/eco/compose-v9.yaml -f banc-consoles/eco/compose-v14.yaml -f banc-consoles/eco/compose-v15.yaml down -v --remove-orphans > /dev/null 2>&1 || true; }
-bench_down_v21() { KC_V21_DB_PASSWORD=- docker compose -f banc-consoles/eco/compose-v21.yaml down -v --remove-orphans > /dev/null 2>&1 || true; }
+bench_down_eco() { KC_V9_DIR=/tmp docker compose -f bench/eco/compose.yaml -f bench/eco/compose-v9.yaml -f bench/eco/compose-v14.yaml -f bench/eco/compose-v15.yaml down -v --remove-orphans > /dev/null 2>&1 || true; }
+bench_down_v21() { KC_V21_DB_PASSWORD=- docker compose -f bench/eco/compose-v21.yaml down -v --remove-orphans > /dev/null 2>&1 || true; }
 bench_down() { if [ "$mode" = debezium ]; then bench_down_v21; else bench_down_eco; fi; }
 trap bench_down EXIT
 

@@ -42,7 +42,7 @@ Pensé pour ceux qui exploitent Kafka : administrateurs, SRE et utilisateurs ava
 
 ## Un aperçu
 
-**Le tour en deux minutes** : [voir la vidéo](https://github.com/gnocent/koncierge/releases/download/v0.35.0/koncierge-demo-fr.mp4), tournée sur la démo simulée.
+**Le tour en deux minutes** : [voir la vidéo](https://github.com/gnocent/koncierge/releases/download/v0.37.0/koncierge-demo-fr.mp4), tournée sur la démo simulée.
 
 **Un cluster, tel qu'il est.** Racks, machines, brokers, disques et partitions, avec les risques d'abord.
 
@@ -115,16 +115,14 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.36, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 et 0.36 l'ont été par les suites de tests
+Version 0.37, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.37 l'ont été par les suites de tests
 complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc. Koncierge n'a pas
 encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- Un essai de l'assistant avec un serveur de modèle local.
-- L'assistant dans le panneau latéral.
 - Un seul verdict par objet d'un écran à l'autre, une seule échelle de niveaux, un seul dessin du bandeau d'indicateurs.
 - Un point `/metrics` et un webhook authentifié.
 

@@ -4,13 +4,13 @@
   import { t } from '../lib/i18n';
   import CurveIcon from './CurveIcon.svelte';
 
-  let { kind = 'line' }: { kind?: 'line' | 'bars' } = $props();
+  let { kind = 'line' }: { kind?: 'line' | 'bars' | 'flow' } = $props();
 </script>
 
 <figure class="chart" data-testid="chart-skeleton" aria-busy="true" aria-label={t('chart.pending')}>
-  <h4><CurveIcon name={kind === 'line' ? 'chart-line' : 'chart-bars'} size={18} testid="chart-icon" /><span class="bar title"></span></h4>
+  <h4><CurveIcon name={kind === 'line' ? 'chart-line' : kind === 'flow' ? 'flow' : 'chart-bars'} size={18} testid="chart-icon" /><span class="bar title"></span></h4>
   <p class="sub"><span class="bar"></span></p>
-  <div class="plot" class:rows={kind === 'bars'}></div>
+  <div class="plot" class:rows={kind !== 'line'}></div>
   <p class="note">{t('chart.drawing')}</p>
 </figure>
 

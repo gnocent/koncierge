@@ -15,14 +15,14 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// The v15, C5: a KRaft cluster whose controller is dedicated (banc-consoles/meta/compose.dedicated.yaml:
+// The v15, C5: a KRaft cluster whose controller is dedicated (bench/meta/compose.dedicated.yaml:
 // node 3000 votes in the quorum and is no broker; nodes 1 to 3 are brokers only). Metadata never lists
 // the controller: Koncierge must not take it for a lost broker (it did: a severe broker_lost for ever),
 // and a broker that stops is still lost, and it alone. The image is KC_KAFKA_IMAGE (recette/pass-meta.sh
 // dedicated plays 3.9.2 and 4.4.0). The facts the run finds out are logged as "fact: ..." lines.
 
 const (
-	metadCompose = "../banc-consoles/meta/compose.dedicated.yaml"
+	metadCompose = "../bench/meta/compose.dedicated.yaml"
 	metadID      = "metad"
 	metadTopic   = "kc-metad-t"
 )
@@ -159,11 +159,11 @@ func TestDedicatedControllerOnARealKafka(t *testing.T) {
 	fact("broker 3 stopped: broker_lost %v only (the controller 3000 is not lost)", got)
 }
 
-// The same with three dedicated controllers (banc-consoles/meta/compose.dedicated3.yaml, project kc-metad3):
+// The same with three dedicated controllers (bench/meta/compose.dedicated3.yaml, project kc-metad3):
 // what DescribeQuorum gives for the voters that follow (the dates the rule of the silent voter reads), no
 // broker_lost at rest, a follower controller stopped is broker_lost by its id within 90 s, and nothing once it
 // is back. recette/pass-meta.sh dedicated3 plays it.
-const metad3Compose = "../banc-consoles/meta/compose.dedicated3.yaml"
+const metad3Compose = "../bench/meta/compose.dedicated3.yaml"
 
 var metad3Plain = []string{"127.0.0.1:18151", "127.0.0.1:18152", "127.0.0.1:18153"}
 

@@ -13,7 +13,7 @@ import (
 )
 
 // Preset returns the Spec of a named cluster:
-//   - small: the bench of banc-consoles (3 racks, 12 brokers, its topics
+//   - small: the bench of bench (3 racks, 12 brokers, its topics
 //     and groups), seed.sh and traffic.sh frozen into a Spec;
 //   - large: 36 brokers, 25,000 topics, 100,000 partitions, 2,000 groups;
 //   - dense: 96 brokers (3 racks of 8 machines of 4) and 300 topics, where the

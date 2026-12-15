@@ -2,7 +2,7 @@
 # Criterion 6.4 of the v15, on a real Kafka: a consumer that assigns its partitions itself (assign(),
 # as Flink and Spark do) commits into a group without joining it, so Kafka sees an Empty group with no
 # protocol type and no member, whatever the consumer does. Koncierge judges it by its commits, on the
-# bench banc-consoles/offsets (one Koncierge, two clusters of the bench: main with the stream of
+# bench bench/offsets (one Koncierge, two clusters of the bench: main with the stream of
 # __consumer_offsets, caps with consumer_offsets: false):
 #   - a consumer that commits every 5 s and reads a little slower than the topic is written to is
 #     "manual" and "active" (by the stream on main, by the captures on caps), is not told stopped with
@@ -54,7 +54,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

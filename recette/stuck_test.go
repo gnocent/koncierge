@@ -22,7 +22,7 @@ import (
 )
 
 // Criteria 2 and 3 of the v16 on a real Kafka (items C1.2 and C1.3 of the frame), on the bench
-// banc-consoles/offsets (recette/pass-stuck.sh plays 3.9.2 and 4.4.0). One Koncierge collects two
+// bench/offsets (recette/pass-stuck.sh plays 3.9.2 and 4.4.0). One Koncierge collects two
 // clusters of the bench: main (with the stream of __consumer_offsets) and caps (consumer_offsets: false,
 // so that the captures alone judge). The scenarios run side by side, each on topics and groups of its own:
 //

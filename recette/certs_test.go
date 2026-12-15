@@ -30,7 +30,7 @@ import (
 	"koncierge/internal/kafkaclient"
 )
 
-// Criterion 7 and 8 of the v17 (the certificates), on a real Kafka: the bench banc-consoles/secure/compose.certs.yaml
+// Criterion 7 and 8 of the v17 (the certificates), on a real Kafka: the bench bench/secure/compose.certs.yaml
 // (one broker, six TLS listeners that demand a client certificate, a keystore each). The certificates are made
 // here, in Go, with the end of validity of each case, in a temporary directory: the certificates of the shared
 // bench (certs/, made by up.sh) are not touched. Each case has its listener and its Koncierge, and they run
@@ -53,7 +53,7 @@ import (
 
 const (
 	certsContainer = "kafka-certs"
-	certsCompose   = "../banc-consoles/secure/compose.certs.yaml"
+	certsCompose   = "../bench/secure/compose.certs.yaml"
 
 	certsA     = "localhost:29561"
 	certsB     = "localhost:29562"

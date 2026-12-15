@@ -37,7 +37,7 @@ cleanup() {
 	if [ -n "$bench_started" ]; then
 		# These resources are for this pass only: the next make banc-up starts light.
 		make banc-stop
-		docker compose -f banc-consoles/compose.yaml --profile consoles down -v
+		docker compose -f bench/compose.yaml --profile consoles down -v
 		left=$(docker ps --format '{{.Names}}' | grep -E '^(kafka-[abc]-[1-4]|host-[abc]|kc-ldap)$' || true)
 		[ -z "$left" ] && echo "bench stopped and removed" || echo "BENCH STILL RUNNING: $left"
 	fi

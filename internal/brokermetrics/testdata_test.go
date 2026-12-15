@@ -23,12 +23,12 @@ import (
 //
 //	kafka39-jolokia-*   Jolokia 1.7.2, the request of JolokiaRequest()
 //	kafka44-jolokia-*   Jolokia 2.6.3
-//	*-prom-ours-*       jmx_exporter 1.0.1 with banc-consoles/collect/jmx-exporter-kafka.yml
+//	*-prom-ours-*       jmx_exporter 1.0.1 with bench/collect/jmx-exporter-kafka.yml
 //	*-prom-upstream-classic-a  jmx_exporter 1.0.1 with the Kafka example of its project, as
-//	                    it is (banc-consoles/collect/upstream/kafka-2_0_0.yml)
+//	                    it is (bench/collect/upstream/kafka-2_0_0.yml)
 //	*-prom-upstream-kraft-a    the same with the KRaft example (kafka-kraft-3_0_0.yml)
 //
-// banc-consoles/collect/record.sh records them again. A test that fails after a
+// bench/collect/record.sh records them again. A test that fails after a
 // change of the catalog means that they must be.
 
 var versions = []string{"kafka39", "kafka44"}

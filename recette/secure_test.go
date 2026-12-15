@@ -37,12 +37,12 @@ func secureACL(t *testing.T, args ...string) {
 // missing, the collection keeps what it may read, and a right withdrawn is not
 // a topic deleted.
 func TestSecuredCluster(t *testing.T) {
-	up := exec.Command("bash", "../banc-consoles/secure/up.sh")
+	up := exec.Command("bash", "../bench/secure/up.sh")
 	if out, err := up.CombinedOutput(); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
 	t.Cleanup(func() {
-		exec.Command("docker", "compose", "-f", "../banc-consoles/secure/compose.yaml", "down", "-v").Run()
+		exec.Command("docker", "compose", "-f", "../bench/secure/compose.yaml", "down", "-v").Run()
 	})
 
 	for _, topic := range []string{"ok-one", "ok-two", "half-one", "no-one"} {
@@ -52,7 +52,7 @@ func TestSecuredCluster(t *testing.T) {
 	secureACL(t, "--operation", "Describe", "--operation", "DescribeConfigs", "--topic", "ok-", "--resource-pattern-type", "prefixed")
 	secureACL(t, "--operation", "Describe", "--topic", "half-", "--resource-pattern-type", "prefixed")
 
-	ca, err := filepath.Abs("../banc-consoles/secure/certs/ca.pem")
+	ca, err := filepath.Abs("../bench/secure/certs/ca.pem")
 	if err != nil {
 		t.Fatal(err)
 	}

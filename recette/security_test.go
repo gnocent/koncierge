@@ -50,7 +50,7 @@ import (
 
 const (
 	secureBroker = "localhost:29393"
-	secureCAFile = "../banc-consoles/secure/certs/ca.pem"
+	secureCAFile = "../bench/secure/certs/ca.pem"
 )
 
 // secureBench is the mini-bench and a client of its super user.
@@ -67,11 +67,11 @@ type secureBench struct {
 func secureUp(t *testing.T) *secureBench {
 	t.Helper()
 	down := func() {
-		exec.Command("docker", "compose", "-f", "../banc-consoles/secure/compose.yaml", "down", "-v").Run()
+		exec.Command("docker", "compose", "-f", "../bench/secure/compose.yaml", "down", "-v").Run()
 	}
 	down()
 	t.Cleanup(down)
-	if out, err := exec.Command("bash", "../banc-consoles/secure/up.sh").CombinedOutput(); err != nil {
+	if out, err := exec.Command("bash", "../bench/secure/up.sh").CombinedOutput(); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
 	ca, err := filepath.Abs(secureCAFile)

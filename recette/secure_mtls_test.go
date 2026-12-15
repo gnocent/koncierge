@@ -25,7 +25,7 @@ import (
 )
 
 // C14.1 of the v15, on a real Kafka: principals that come from client certificates (mTLS, no
-// SASL). The mini-bench has two TLS listeners that demand a certificate (banc-consoles/secure):
+// SASL). The mini-bench has two TLS listeners that demand a certificate (bench/secure):
 // MTLS, where the principal is the whole DN of the certificate, and MTLSRULE, where
 // ssl.principal.mapping.rules reduce it to its CN. Koncierge signs in by its own certificate and
 // is told its principal by the principal key of the cluster. What Koncierge says of the rights

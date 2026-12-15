@@ -41,7 +41,7 @@ heavy passes behind a variable, a missing Docker image, a Kafka version, system 
 
 ## Acceptance on a bench
 
-The acceptance tests run on a Docker bench of 12 brokers (`banc-consoles/`), with a traffic generator given by `KAFKABEAT`:
+The acceptance tests run on a Docker bench of 12 brokers (`bench/`), with a traffic generator given by `KAFKABEAT`:
 
 ```bash
 make banc-up       # starts the bench: it slows the machine down

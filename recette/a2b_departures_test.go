@@ -15,7 +15,7 @@ import (
 )
 
 // Lot A2b of the v32, step 0 (0a): how a broker leaves, on a real Kafka. The bench is the one of the
-// metadata log (banc-consoles/meta, the node 4 is a broker only). For each way of leaving the test
+// metadata log (bench/meta, the node 4 is a broker only). For each way of leaving the test
 // prints, as "fact:" lines, what the log says about the node 4 (each record, dated against the start
 // of the gesture), when Metadata stops listing it, and what DescribeQuorum says of its last fetch
 // (as an observer) at that moment and after its return.

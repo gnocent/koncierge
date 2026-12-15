@@ -17,7 +17,7 @@ import (
 // Criterion 4 of the v16 (item 2) on a real Kafka: the problem group_rebalancing, and the field
 // rebalances of a group, which Koncierge reads from the stream of __consumer_offsets (classic groups)
 // or from the epoch of ConsumerGroupDescribe (groups of the consumer protocol, KIP-848). The bench is
-// banc-consoles/offsets (recette/pass-rebalance.sh plays 3.9.2 and 4.4.0), one Koncierge that collects
+// bench/offsets (recette/pass-rebalance.sh plays 3.9.2 and 4.4.0), one Koncierge that collects
 // the cluster every 2 s. Three scenarios, one group each, run side by side on the bench:
 //
 //   - loop: a classic group of 3 members, one of which restarts every 20 s (8 times). The problem is

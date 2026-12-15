@@ -2,7 +2,41 @@
 
 This page answers: what does the AI assistant see, what can it propose, and how is it set up?
 
-The assistant is optional and off by default. It is a panel in the interface that answers questions in words.
+The assistant is optional and off by default. It is a block of the interface that answers questions in words.
+
+## Where it is
+
+The assistant is the last block of the right column, under the overview, the detail and "What to do?". A click on its
+title unfolds it; the page stays readable next to it. Folded, its title says where it stands: the question being
+answered, or the number of exchanges. Folding the block does not stop the answer.
+
+On a screen where the column has nothing else to say, it stays folded as a rail: the "Assistant" button of the header
+opens it, and the column goes back to the rail once the block is folded.
+
+Each question makes an exchange, with the answers that follow it. The last exchange is open, the earlier ones are
+folded under their question and open again with a click. A question left without an answer (an error of the model, an
+answer stopped) keeps its error message in its exchange.
+
+## On screen
+
+On the screen of a cluster, a broker, a topic, a consumer group, a rack or a machine, the block shows
+"On screen: broker 3 · kafka-prod" at its head (on the home of a cluster: "cluster kafka-prod"). The three suggested questions and the text of the input are then about this
+object: "Why is it busier than the others?" is understood without naming it. On the other screens, the suggested
+questions are general.
+
+## Drawings
+
+An answer that leans on a reading opens with its drawing, then gives its conclusion in one sentence; the rest is read
+under "Read the detail". There are three drawings:
+
+- a curve, for a measure over time, alone or compared;
+- bars, for a ranking;
+- a flow, for a split toward one object: the topics that load a broker (leaders by topic), or those a consumer group
+  is late on. A band is as thick as its share of the total; beyond five topics, the rest makes one grey band. A band
+  leads to its topic (broker) or to the crossing of the group and the topic.
+
+The figures of a drawing come from the tools of Koncierge, never from the model: the model picks the drawing and
+places it.
 
 ## What it sees
 
@@ -30,6 +64,7 @@ are served over MCP, listed in [MCP tools](../reference/mcp-tools.md).
 
 ## See also
 
+- [The assistant with a local model](assistant-local-model.md): plugging it in, and what a trial on a processor alone gave
 - [MCP tools](../reference/mcp-tools.md)
 - [Alerts](operations/alerts.md)
 - [Notes](organization/notes.md)

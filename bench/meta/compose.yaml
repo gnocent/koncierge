@@ -1,0 +1,127 @@
+# Bench of the metadata log (__cluster_metadata), for the capture of the lot 2 of the v11
+# (recette/meta_capture_test.go) and the acceptance run that follows: four Kafka brokers in
+# KRaft, for the time of a run.
+#   - nodes 1, 2 and 3 are brokers AND controllers (the three voters of the quorum of the
+#     metadata);
+#   - node 4 is a broker only (an observer of the quorum): the test stops it, kills it and pauses
+#     it to see what the log says of a broker that leaves, comes back or falls out of an ISR.
+# Replication factor 3, minimum ISR 2, replica.lag.time.max.ms 3 s (a pause of 6 s drops a
+# follower out of an ISR) and broker.session.timeout.ms 9 s (a pause shorter than this does not
+# isolate the broker). ACLs are on (StandardAuthorizer, super users ANONYMOUS, the principal of the
+# plaintext listeners, and "broker").
+#
+# The listener CONTROLLER (9094 in the containers) is SASL_PLAINTEXT with PLAIN, like the mode
+# "authz" of the probe: the brokers and the controllers sign
+# in to each other as "broker" (a super user), and the account "reader" is known but has no right
+# of its own, the test of the step 1b gives it the ones it wants.
+#
+#   bash bench/meta/up.sh, then
+#   docker compose -f bench/meta/compose.yaml down -v
+#
+# The image is KC_KAFKA_IMAGE (apache/kafka:4.4.0 by default; 3.9.2 works too). Host ports, on
+# 127.0.0.1 only: CONTROLLER 18131-18133 (nodes 1 to 3), plaintext EXTERNAL 18141-18144 (nodes 1
+# to 4). The tools of Kafka run in the containers (kc-meta-n1...) on the network of the bench,
+# kc-meta-nN:9092. Accounts (test values, used nowhere else): broker / broker-banc, reader /
+# reader-banc.
+name: kc-meta
+
+x-kafka-common: &kafka-common
+  CLUSTER_ID: koncierge-meta-0001
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kc-meta-n1:9094,2@kc-meta-n2:9094,3@kc-meta-n3:9094
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:SASL_PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+  KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+  KAFKA_SASL_MECHANISM_CONTROLLER_PROTOCOL: PLAIN
+  # Test values only. The same line serves the server side (the users user_*) and the client side
+  # (username, password) of the listener, also on the node 4, which is a client of the controllers.
+  KAFKA_LISTENER_NAME_CONTROLLER_PLAIN_SASL_JAAS_CONFIG: 'org.apache.kafka.common.security.plain.PlainLoginModule required username="broker" password="broker-banc" user_broker="broker-banc" user_reader="reader-banc";'
+  KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+  KAFKA_SUPER_USERS: User:ANONYMOUS;User:broker
+  KAFKA_DEFAULT_REPLICATION_FACTOR: "3"
+  KAFKA_MIN_INSYNC_REPLICAS: "2"
+  KAFKA_REPLICA_LAG_TIME_MAX_MS: "3000"
+  KAFKA_BROKER_SESSION_TIMEOUT_MS: "9000"
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "3"
+  KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "12"
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "3"
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "2"
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_LOG_DIRS: /tmp/kraft-logs
+  KAFKA_HEAP_OPTS: -Xms192m -Xmx256m
+  KAFKA_JVM_PERFORMANCE_OPTS: -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError
+  KAFKA_NUM_NETWORK_THREADS: "2"
+  KAFKA_NUM_IO_THREADS: "2"
+  KAFKA_BACKGROUND_THREADS: "2"
+  KAFKA_NUM_RECOVERY_THREADS_PER_DATA_DIR: "1"
+
+x-kafka-healthcheck: &kafka-healthcheck
+  interval: 3s
+  timeout: 3s
+  retries: 60
+  start_period: 5s
+
+services:
+  n1:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-meta-n1
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 640m
+    ports: ["127.0.0.1:18131:9094", "127.0.0.1:18141:18141"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18141
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-meta-n1:9092,EXTERNAL://localhost:18141
+      KAFKA_EARLY_START_LISTENERS: CONTROLLER
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
+
+  n2:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-meta-n2
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 640m
+    ports: ["127.0.0.1:18132:9094", "127.0.0.1:18142:18142"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "2"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18142
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-meta-n2:9092,EXTERNAL://localhost:18142
+      KAFKA_EARLY_START_LISTENERS: CONTROLLER
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
+
+  n3:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-meta-n3
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 640m
+    ports: ["127.0.0.1:18133:9094", "127.0.0.1:18143:18143"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "3"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9094,EXTERNAL://:18143
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-meta-n3:9092,EXTERNAL://localhost:18143
+      KAFKA_EARLY_START_LISTENERS: CONTROLLER
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}
+
+  n4:
+    image: ${KC_KAFKA_IMAGE:-apache/kafka:4.4.0}
+    container_name: kc-meta-n4
+    pull_policy: never
+    cpus: 1.0
+    mem_limit: 640m
+    ports: ["127.0.0.1:18144:18144"]
+    environment:
+      <<: *kafka-common
+      KAFKA_NODE_ID: "4"
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: PLAINTEXT://:9092,EXTERNAL://:18144
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kc-meta-n4:9092,EXTERNAL://localhost:18144
+    healthcheck: {<<: *kafka-healthcheck, test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9092'"]}

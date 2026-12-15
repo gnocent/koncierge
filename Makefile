@@ -69,11 +69,11 @@ catalogue:
 
 # The Docker bench is heavy on a workstation: up for an acceptance run, stopped after.
 banc-up:
-	bash banc-consoles/up.sh
+	bash bench/up.sh
 
 banc-stop:
 	-pkill -f "[k]c-harness"
-	docker compose -f banc-consoles/compose.yaml stop
+	docker compose -f bench/compose.yaml stop
 
 tidy:
 	$(GO) mod tidy

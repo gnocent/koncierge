@@ -13,13 +13,13 @@
   import FilterLine from '../components/frame/FilterLine.svelte';
   import Blocks, { type Choice } from '../components/Blocks.svelte';
   import { ApiError, api, type Note, type NoteItem } from '../lib/api';
-  import { assistant } from '../lib/assistant.svelte';
   import { clusters } from '../lib/clusters.svelte';
-  import { session } from '../lib/session.svelte';
   import { enc } from '../lib/router.svelte';
   import type { Poll } from '../lib/poll.svelte';
   import { router } from '../lib/router.svelte';
   import { t } from '../lib/i18n';
+  import { assistant } from '../lib/assistant.svelte';
+  import { session } from '../lib/session.svelte';
 
   let {
     cluster,
@@ -146,8 +146,9 @@
     return items;
   });
 
-  // The assistant open folds the column of the right back to its rail: the note is then read above the list, so that it is never hidden.
-  const railed = $derived(!!(session.info?.assistant?.panel && assistant.open));
+  // The assistant is the open block of the column when its answer opens a note: the sheet is a title under it, so the note is
+  // read above the list, never hidden. A note clicked in the list folds the assistant, and the sheet is back in the column.
+  const under = $derived(!!(session.info?.assistant?.panel && assistant.open));
   // --- the filters: what a note is about (one at a time, the identifiers of v33) and a keyword; the search is in the drawer too.
   const q = $derived(router.query.get('q') ?? '');
   const about = $derived(router.query.get('about') ?? '');
@@ -289,14 +290,18 @@
   <ActionBar items={barItems} />
 {/snippet}
 
-<Screen id={screenId} {fil} {etat} aide={t('pagehelp.notes')} actions={barItems.length ? acts : undefined} droite={railed ? undefined : writing ? preview : sheetOpen ? sheet : undefined}>
+<Screen id={screenId} {fil} {etat} aide={t('pagehelp.notes')} actions={barItems.length ? acts : undefined} droite={writing ? preview : sheetOpen ? sheet : undefined}>
 {@render banners?.()}
 {#if figures}<Indicators items={band} testid="notes-band" />{/if}
-{#if railed && (sheetOpen || writing)}<section class="panel inline">{#if writing}{@render preview()}{:else}{@render sheet()}{/if}</section>{/if}
+{#if under && (sheetOpen || writing)}<section class="panel inline">{#if writing}{@render preview()}{:else}{@render sheet()}{/if}</section>{/if}
 <OrgNotes {cluster} views={viewItems} {mode} onview={showView} {filter} {note} {teams} {canWrite} {link} {aboutWords} {refresh} bind:creating bind:editing bind:draft onsaved={saved} />
 </Screen>
 
 <style>
+  .inline {
+    margin-bottom: var(--s2);
+    padding: var(--s2) var(--s3);
+  }
   .side {
     display: grid;
     gap: var(--s2);
@@ -321,9 +326,5 @@
     background: var(--go-bg);
     color: var(--go-ink);
     box-shadow: var(--go-shadow);
-  }
-  .inline {
-    margin-bottom: var(--s2);
-    padding: var(--s2) var(--s3);
   }
 </style>

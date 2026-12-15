@@ -34,8 +34,8 @@ import (
 //   - Spark Structured Streaming keeps its offsets in its own checkpoint and commits none to Kafka,
 //     whatever kafka.group.id says.
 //
-// The bench is banc-consoles/engines (one broker; Flink 1.20 and Spark 4.0.1 of the images that are
-// here, the jars of the Kafka connector from banc-consoles/engines/jars.sh); recette/pass-engines.sh
+// The bench is bench/engines (one broker; Flink 1.20 and Spark 4.0.1 of the images that are
+// here, the jars of the Kafka connector from bench/engines/jars.sh); recette/pass-engines.sh
 // plays 3.9.2 and 4.4.0. The oracle is kafka-consumer-groups.sh in the container of the broker (does the
 // group exist, its state, its members, its offsets), asked without Koncierge, and the engines' own
 // state (the REST API of Flink, what the print sink wrote, the logs of Spark). The topic is written to
@@ -44,7 +44,7 @@ import (
 // The facts that the run finds out are logged as "fact: ..." lines.
 
 const (
-	engComposeFile = "../banc-consoles/engines/compose.yaml"
+	engComposeFile = "../bench/engines/compose.yaml"
 	engBroker      = "localhost:18160"
 	engKafka       = "kc-engines-k"
 	engFlinkJM     = "kc-engines-fjm"
@@ -93,8 +93,8 @@ func (b *engBench) compose(timeout time.Duration, env []string, args ...string) 
 // until the end of the test. The bench is removed at the end, whatever happens.
 func engUp(t *testing.T) *engBench {
 	t.Helper()
-	if out, err := exec.Command("bash", "../banc-consoles/engines/jars.sh", "--check").CombinedOutput(); err != nil {
-		t.Fatalf("the jars of the Kafka connector are not here (the pass never downloads them, banc-consoles/engines/jars.sh does):\n%s", out)
+	if out, err := exec.Command("bash", "../bench/engines/jars.sh", "--check").CombinedOutput(); err != nil {
+		t.Fatalf("the jars of the Kafka connector are not here (the pass never downloads them, bench/engines/jars.sh does):\n%s", out)
 	}
 	engDown()
 	b := &engBench{t: t}
@@ -307,11 +307,11 @@ func engFlinkState(t *testing.T, id string) string {
 	return ""
 }
 
-// flinkSubmit runs the SQL job of banc-consoles/engines/flink-job.sql in the SQL client of the job
+// flinkSubmit runs the SQL job of bench/engines/flink-job.sql in the SQL client of the job
 // manager and gives its id once it runs. checkpoints false leaves the job without checkpoint.
 func (b *engBench) flinkSubmit(group string, checkpoints bool) string {
 	b.t.Helper()
-	raw, err := os.ReadFile("../banc-consoles/engines/flink-job.sql")
+	raw, err := os.ReadFile("../bench/engines/flink-job.sql")
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -527,7 +527,7 @@ func TestFlinkOnARealKafka(t *testing.T) {
 
 // --- Spark --------------------------------------------------------------------------------------
 
-// sparkRun starts the query of Spark (spark-submit in the container spark, banc-consoles/engines/spark-job.py)
+// sparkRun starts the query of Spark (spark-submit in the container spark, bench/engines/spark-job.py)
 // with a group and, when it is not empty, a second option of the source (name=value).
 func (b *engBench) sparkRun(group, option string) {
 	b.t.Helper()

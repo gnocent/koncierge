@@ -33,7 +33,7 @@ import (
 
 // Criteria 5 and 7 of the v16 on a real Kafka, the columns of the topics and the producers: the last write, the
 // mean size and the purge of a topic, the producers of each partition and the silent topic (recette/pass-topics.sh
-// plays 3.9.2 and 4.4.0). The bench is banc-consoles/offsets with the check of the retention every 5 s
+// plays 3.9.2 and 4.4.0). The bench is bench/offsets with the check of the retention every 5 s
 // (compose.topics.yaml): four brokers, and one Koncierge that reads the cluster every 2 s without the stream of
 // __consumer_offsets. The oracles are Kafka itself, asked without Koncierge:
 //   - the timestamp of the last record of each partition, read in the partition, for the last write;
@@ -89,7 +89,7 @@ func tvUp(t *testing.T) *offsBench {
 		}
 		offsDown()
 	})
-	if out, err := exec.Command("bash", "../banc-consoles/offsets/up-topics.sh").CombinedOutput(); err != nil {
+	if out, err := exec.Command("bash", "../bench/offsets/up-topics.sh").CombinedOutput(); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
 	prod, err := kgo.NewClient(kgo.SeedBrokers(offsPlain...), kgo.ClientID("recette-topics"), kgo.RecordPartitioner(kgo.ManualPartitioner()), kgo.DisableIdempotentWrite())

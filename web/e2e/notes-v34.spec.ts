@@ -328,3 +328,20 @@ test.describe('critères O4 : Fiches', () => {
     }
   });
 });
+
+test('with the assistant unfolded, a note clicked in the list opens its sheet in the column and folds the assistant', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  const note = await write(page, { title: 'V37 fiche', keywords: ['v37'], cluster: 'banc', body: 'texte v37' });
+  await page.goto('/c/banc/org?tab=notes&as=list&q=V37');
+  const side = page.getByTestId('side-panel');
+  await page.getByTestId('assistant-toggle').click();
+  const title = page.getByTestId('side-assistant-title');
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await page.getByTestId('note-row').filter({ hasText: 'V37 fiche' }).getByTestId('note-link').click();
+  await expect(page).toHaveURL(new RegExp(`note=${note.id}`));
+  await expect(side.getByTestId('note-heading')).toHaveText('V37 fiche');
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
+  // The sheet is drawn once, in the column: none above the list.
+  await expect(page.getByTestId('note-heading')).toHaveCount(1);
+  await expect(page.getByTestId('note-row').filter({ hasText: 'V37 fiche' })).toHaveCount(1);
+});

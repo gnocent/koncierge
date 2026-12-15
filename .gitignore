@@ -16,14 +16,14 @@ web/test-results-*/
 web/playwright-report/
 
 # Test certificates of the secure bench.
-banc-consoles/secure/certs/
-banc-consoles/meta/certs/
+bench/secure/certs/
+bench/meta/certs/
 
-# Agents of the collect bench (downloaded, checksums in banc-consoles/collect/README).
-banc-consoles/collect/agents/
+# Agents of the collect bench (downloaded, checksums in bench/collect/README).
+bench/collect/agents/
 
-# Jars of the Kafka connector of Flink and Spark (downloaded by banc-consoles/engines/jars.sh).
-banc-consoles/engines/jars/
+# Jars of the Kafka connector of Flink and Spark (downloaded by bench/engines/jars.sh).
+bench/engines/jars/
 
 # Real configuration, files of secrets and certificates: never versioned.
 # koncierge.example.yaml stays.

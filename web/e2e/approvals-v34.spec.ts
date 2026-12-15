@@ -758,3 +758,27 @@ test.describe('critères de l’écran', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 });
+
+// --- v037: the assistant is the last block of the column; the bar folds it before it gives the focus ------------------------
+
+test('with the assistant unfolded, « Approuver… » and « Refuser… » fold it and give the focus to the sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await as(page, 'auteur');
+  const [, id] = await asked(page);
+  await as(page, 'approbateur');
+  await page.goto(`${base}/approvals?approval=${id}`);
+  await expect(page.getByTestId('approval-decide')).toBeVisible();
+  const title = page.getByTestId('side-assistant-title');
+  await page.getByTestId('assistant-toggle').click();
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('approval-decide')).toHaveCount(0);
+  await page.getByTestId('approvals-bar-approve').click();
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('approval-typed')).toBeFocused();
+
+  await page.getByTestId('assistant-toggle').click();
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await page.getByTestId('approvals-bar-refuse').click();
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('approval-refuse-reason')).toBeFocused();
+});

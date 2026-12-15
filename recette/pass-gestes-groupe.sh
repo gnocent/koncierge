@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The gestures on a group of the lot B2a of the v29 (jump, relative reset, reset to a date, positions and partitions by
-# hand, the refusals, the journal and its restoration), on a real Kafka, by the API alone, on the bench banc-consoles/offsets
+# hand, the refusals, the journal and its restoration), on a real Kafka, by the API alone, on the bench bench/offsets
 # (four brokers in KRaft). The oracle is Kafka itself (kafka-consumer-groups --describe, the commits of its tool):
 #   - the preview writes nothing; each partition of the plan stands at its `new` once run, and the others have not moved;
 #   - beyond the end of the log, a group that reads and a commit from elsewhere between the preview and the launch are refused
@@ -36,7 +36,7 @@ mkdir -p "$work"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

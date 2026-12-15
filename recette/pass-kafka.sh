@@ -38,6 +38,6 @@ docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' >> "$pa
 
 # These resources are for this pass only: the next make banc-up starts light.
 make banc-stop
-docker compose -f banc-consoles/compose.yaml --profile consoles down -v
+docker compose -f bench/compose.yaml --profile consoles down -v
 
 tail -n 1 "$pass/kafka.out"

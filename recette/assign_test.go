@@ -20,7 +20,7 @@ import (
 // Kafka the group is Empty, with no protocol type, whatever the consumer does. Koncierge judges such a
 // group by its commits (diag.Judge): it says "manual", and "active" while the position moves, which
 // the stream of __consumer_offsets tells commit by commit and the captures (one reading every 2 s
-// here) coarsely. The bench is banc-consoles/offsets (recette/pass-groups.sh plays 3.9.2 and 4.4.0).
+// here) coarsely. The bench is bench/offsets (recette/pass-groups.sh plays 3.9.2 and 4.4.0).
 // Two clusters of it are collected by one Koncierge: main (with the stream) and caps
 // (consumer_offsets: false). The oracles are Kafka itself (ListGroups: state and protocol type,
 // OffsetFetch: the positions) and the clock of the test (when the consumers committed last).

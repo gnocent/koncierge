@@ -20,6 +20,11 @@ const chartTools = {
   rate: ['history', { cluster: 'demo', measure: 'topic_rate', object: 'clickstream', from: '-30m' }],
   bars: ['activity', { cluster: 'demo', of: 'topics', from: '-1h', limit: 5 }],
   groups: ['activity', { cluster: 'demo', of: 'groups', from: '-1h' }],
+  // The flow from the topics to a broker (v37): the 5 topics it leads the most partitions of, the others counted. No group of the
+  // cluster demo reads two topics or more, so no flow of a group is deposited there.
+  flowBroker: ['broker_detail', { cluster: 'demo', broker: 1 }],
+  // The flow toward a group: none of the groups of demo reads two topics; orders-enricher of the cluster streams reads four, late.
+  flowGroup: ['group_detail', { cluster: 'streams', group: 'orders-enricher' }],
 };
 // The compared curves (v26): the tool `compare` reads two to four series of the simulated cluster, as history does for one. The
 // demo has fifteen minutes of past, so a series read a week back has nothing stored: the legend says it.
@@ -67,7 +72,7 @@ function reply(messages, model) {
     if (!last.content.startsWith('{')) return { message: say(`Échec : ${last.content}`) };
     // The charts: one chart, or several in one round of calls. Only for the questions about a chart: the tools that list or
     // rank (list_topics...) give a chart_id to any question, and the other answers do not place it.
-    const ids = /courbe|barres|graphique/.test(asked) ? chartIds(lastResults(messages)) : [];
+    const ids = /courbe|barres|graphique|flux/.test(asked) ? chartIds(lastResults(messages)) : [];
     if (ids.length > 1) return chartReply(ids, 'Voici les graphiques que j’ai lus :', 'Chacun vient de l’outil, rien n’est écrit à la main.');
     if (ids.length === 1) return chartReply(ids, 'Voici ce que Koncierge a lu :', 'Le dernier relevé est sous le graphique.');
     const data = JSON.parse(last.content);
@@ -116,6 +121,9 @@ function reply(messages, model) {
   }
   // A regrouping (v26): the brokers of the simulated cluster by rack, with the rate each rack is produced (an estimate: no agent).
   if (q.includes('par rack')) return { message: call('list_brokers', { cluster: 'demo', group_by: 'rack' }) };
+  // The flow toward a broker: before the word topic, which the question may carry.
+  if (q.includes('flux du groupe')) return { message: call(...chartTools.flowGroup) };
+  if (q.includes('flux du broker')) return { message: call(...chartTools.flowBroker) };
   if (q.includes('barres')) return { message: call(...chartTools.bars) };
   if (q.includes('courbe')) return { message: call(...chartTools.line) };
   // A long answer with one link, and links a model wrote itself.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Criterion 10 of the v16 (the corridor of retention of a group, item 11 of the frame), on a real Kafka, on the
-# bench banc-consoles/offsets with the check of the retention every 5 s (compose.topics.yaml, up-topics.sh; the
+# bench bench/offsets with the check of the retention every 5 s (compose.topics.yaml, up-topics.sh; the
 # existing compose is not touched). The test is TestRetentionOnARealKafka (recette/retention_test.go): a topic of
 # two partitions with retention.ms of 3 hours and segment.ms of 5 s (segments of 10 s of the stream, as Kafka
 # closes them: 40 messages), written to at 4 messages a second a partition, read by a coordinated group of two members at 1 message a second a partition (it reads, commits and
@@ -55,7 +55,7 @@ echo "bench offsets and place $slot taken"
 
 bench_down() {
 	docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

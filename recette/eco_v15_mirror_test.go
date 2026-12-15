@@ -19,7 +19,7 @@ import (
 
 // Criterion 5 of the v15 on a real connector with secrets in its settings: MirrorSourceConnector, which
 // the image of Kafka holds (connect-mirror), made, read and changed by Koncierge on the mini-bench
-// banc-consoles/eco. Its connection to the source cluster is given by prefixed settings
+// bench/eco. Its connection to the source cluster is given by prefixed settings
 // (source.cluster.ssl.key.password, source.cluster.sasl.jaas.config) that its definition does not list: no
 // type PASSWORD tells Koncierge that they are secrets, only their name. The oracles are Connect (its
 // configuration, its validation, its state) and Kafka (the topic that the connector writes). The facts that

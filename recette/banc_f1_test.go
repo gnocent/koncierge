@@ -17,7 +17,7 @@ import (
 )
 
 // The v30, lot F1, step 0: three facts of Kafka that the plan of the lot leans on, played on the bench of the offsets
-// (banc-consoles/offsets: four brokers in KRaft, ACLs, the SASL account "limited" that has no right of its own), in 3.9.2
+// (bench/offsets: four brokers in KRaft, ACLs, the SASL account "limited" that has no right of its own), in 3.9.2
 // and in 4.4.0 (KC_KAFKA_IMAGE; recette/pass-f1.sh plays both):
 //
 //  1. while a partition is copied slowly (a throttle of 1 MiB/s on a topic of 48 MiB), does DescribeLogDirs list the replica

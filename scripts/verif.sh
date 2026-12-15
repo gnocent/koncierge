@@ -128,6 +128,8 @@ e2e() {
 			echo "bin/verif/e2e-young.json" >>"$logs/e2e-runs.txt"
 			(cd web && PLAYWRIGHT_JSON_OUTPUT_NAME="$root/$logs/e2e-young.json" KONCIERGE_E2E_YOUNG=only npx playwright test "${ys[@]}") || rc=1
 		fi
+		# Narrowed to specs that are all young: nothing is left, and playwright without a file would play the whole suite.
+		if [ -n "${VERIF_E2E_SPECS:-}" ] && [ ${#rest[@]} -eq 0 ]; then return $rc; fi
 		echo "bin/verif/e2e-rest.json" >>"$logs/e2e-runs.txt"
 		(cd web && PLAYWRIGHT_JSON_OUTPUT_NAME="$root/$logs/e2e-rest.json" KONCIERGE_E2E_YOUNG=skip npx playwright test "${rest[@]}") || rc=1
 		return $rc

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Item B9 of the v17 (piste B), on real Kafka 3.9.2 and 4.4.0: what Koncierge says of a Kafka 4.x cluster. The
 # tests are in recette/kafka4_test.go:
-#   TestKafka4ClusterOnARealKafka, on the bench banc-consoles/elr (one dedicated KRaft controller and three
+#   TestKafka4ClusterOnARealKafka, on the bench bench/elr (one dedicated KRaft controller and three
 #   brokers, two Docker networks), in three subtests of one bench:
 #     - features: the field features of the summary of the cluster (GET /api/v1/clusters/{id}/summary) and the
 #       line features of koncierge check are what kafka-features.sh describe says (3.9.2: metadata.version
@@ -22,7 +22,7 @@
 #       a stopped broker (docker stop -t 30, which answers ApiVersions for a few seconds) is broker_lost and
 #       never broker_fenced; three restarts (a watcher reads the problems every 50 ms) never show
 #       broker_fenced.
-#   TestKafka4DedicatedControllerOnARealKafka, on banc-consoles/meta/compose.dedicated3.yaml (three dedicated
+#   TestKafka4DedicatedControllerOnARealKafka, on bench/meta/compose.dedicated3.yaml (three dedicated
 #   controllers): one controller stopped is controller_lost (warn, 2 voters of 3 answer); two stopped keep
 #   the problem (it is read at every reading) and make it severe with the quorum unread (the quorum no longer
 #   answers: no count of voters that answer) within 150 s; both back, the problem falls; and, from the first
@@ -66,8 +66,8 @@ exec 8> /tmp/kc-banc-slot-2.lock
 until flock -n 7 || flock -n 8; do sleep 5; done
 
 bench_down() {
-	docker compose -f banc-consoles/elr/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/meta/compose.dedicated3.yaml down -v --remove-orphans > /dev/null 2>&1 || true
+	docker compose -f bench/elr/compose.yaml down -v --remove-orphans > /dev/null 2>&1 || true
+	docker compose -f bench/meta/compose.dedicated3.yaml down -v --remove-orphans > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 

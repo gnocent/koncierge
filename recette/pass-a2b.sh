@@ -26,7 +26,7 @@ flock 9
 mkdir -p "$work"
 bench_down() {
 	docker ps -aq --filter name=^kc-meta- | xargs -r docker rm -f > /dev/null 2>&1 || true
-	docker compose -f banc-consoles/meta/compose.yaml down -v > /dev/null 2>&1 || true
+	docker compose -f bench/meta/compose.yaml down -v > /dev/null 2>&1 || true
 }
 trap bench_down EXIT
 fails=0

@@ -17,8 +17,8 @@ import (
 // The directory over TLS (T9.3 of the v21): Koncierge signs a person in through a
 // real OpenLDAP that listens on LDAPS and, on the plain port, offers StartTLS, with
 // a certificate that an authority of the bench signed (made by openssl, as the
-// mini-bench banc-consoles/secure does). The image koncierge-banc-ldap is the one
-// of the clear recipe, not rebuilt: the certificates and banc-consoles/ldap/
+// mini-bench bench/secure does). The image koncierge-banc-ldap is the one
+// of the clear recipe, not rebuilt: the certificates and bench/ldap/
 // slapd.tls.conf are mounted and the command of the container adds ldaps:/// to
 // the listeners. The oracle is the directory: slapd answers on 636 to ldapwhoami
 // with the authority; Koncierge is judged by whether a
@@ -83,7 +83,7 @@ func govLDAPTLSUp(t *testing.T, certs string) (ldapPort, ldapsPort string) {
 	down()
 	t.Cleanup(down)
 	ldapPort, ldapsPort = freePort(t), freePort(t)
-	tlsConf, err := filepath.Abs("../banc-consoles/ldap/slapd.tls.conf")
+	tlsConf, err := filepath.Abs("../bench/ldap/slapd.tls.conf")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Item 9 of the v16 (C9.F), the case S13, on real brokers: how long after a broker is stopped does the webhook receive the
 # notification of its loss, with the settings that Koncierge has by default (alerts.min_duration 2 min). The bench is the one of
-# the collects (banc-consoles/collect, built by the test: two brokers of Kafka in KRaft, node 1 broker and controller, node 2 broker
+# the collects (bench/collect, built by the test: two brokers of Kafka in KRaft, node 1 broker and controller, node 2 broker
 # only, a traffic of 2,000 messages a second on a topic of replication factor 2). The test is TestAlertDelayBrokerStopped
 # (recette/alert_delay_test.go): a Koncierge with no setting but the webhook (a receiver in the process of the test) reads both
 # brokers; the node 2 is stopped (docker stop); the test dates, from the stop command, the node gone from the metadata of Kafka, the
@@ -11,13 +11,13 @@
 #                                               (a bare version, 3.9.2, stands for apache/kafka:3.9.2)
 #   recette/pass-alertdelay.sh s12 [image ...]  the case S12 (a producer at a steady rate stops, alerts.producer_silent.silence 5m,
 #                                               the rest by default): TestAlertDelayProducerSilent (recette/alert_delay_s12_test.go) on
-#                                               the bench of the offsets (four brokers, banc-consoles/offsets), which holds
+#                                               the bench of the offsets (four brokers, bench/offsets), which holds
 #                                               /tmp/kc-banc-offsets.lock instead of the one of the collects; no jar of agent needed.
 #                                               The topic is usually active by a week of history written into the store before
 #                                               Koncierge starts (as the pass of the topics does). About 15 minutes per image.
 #
 # Needs docker and Go, and the images already here (never pulled): the image of Kafka, prom/node-exporter:v1.8.2 (the bench starts
-# it, it is not read) and the jars of the agents of the bench (banc-consoles/collect/agents or KC_AGENTS_DIR, not in git; see
+# it, it is not read) and the jars of the agents of the bench (bench/collect/agents or KC_AGENTS_DIR, not in git; see
 # pass-collect.sh). About 8 minutes per image (S12: the image of Kafka alone is needed). The script holds the lock of the bench
 # (/tmp/kc-banc-collect.lock, the same as pass-collect.sh; S12: /tmp/kc-banc-offsets.lock, as pass-topics.sh) and one place of two
 # for a bench on the machine (/tmp/kc-banc-slot-1.lock or -2, the one that is free, else it waits): do not wrap it in flock. The test runs at nice 15 and builds its own copy of the binary of Koncierge (TestMain).
@@ -53,7 +53,7 @@ for tool in docker; do
 done
 if [ "$case_" = s13 ]; then
 	# The jars are not in git: a worktree has none, the main checkout does.
-	agents=${KC_AGENTS_DIR:-banc-consoles/collect/agents}
+	agents=${KC_AGENTS_DIR:-bench/collect/agents}
 	for jar in jmx_prometheus_javaagent-1.0.1.jar jolokia-agent-1.7.2.jar jolokia-agent-2.6.3.jar; do
 		[ -f "$agents/$jar" ] || {
 			echo "the agent $jar is not in $agents (KC_AGENTS_DIR): it is not in git"
@@ -85,7 +85,7 @@ bench_down() {
 		docker network rm kc-collect-net > /dev/null 2>&1 || true
 	else
 		docker ps -aq --filter name=^kc-offsets-c | xargs -r docker rm -f > /dev/null 2>&1 || true
-		docker compose -f banc-consoles/offsets/compose.yaml down -v > /dev/null 2>&1 || true
+		docker compose -f bench/offsets/compose.yaml down -v > /dev/null 2>&1 || true
 	fi
 }
 trap bench_down EXIT

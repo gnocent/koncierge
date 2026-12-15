@@ -1,22 +1,41 @@
 <script lang="ts">
-  // The chat panel, a note laid on the screens: questions, answers written as
+  // The chat block, the last of the column on the right: questions, answers written as
   // they come with the links of the screens as buttons, and the tools each
   // answer called.
   import { tick } from 'svelte';
   import { assistant, segments, type Segment } from '../lib/assistant.svelte';
+  import { assistantContext } from '../lib/assistant-context';
   import { t, tn } from '../lib/i18n';
+  import { router } from '../lib/router.svelte';
+  import { tip } from '../lib/tip';
+  import AssistantExchange, { emphasize, firstSentence, group } from './AssistantExchange.svelte';
+  import { arrange, fold } from '../lib/answer-layout';
+  import AnswerFold from './AnswerFold.svelte';
   import AnswerChart from './AnswerChart.svelte';
   import ChartSkeleton from './ChartSkeleton.svelte';
   import CurveIcon from './CurveIcon.svelte';
 
-  let text = $state('');
   let list = $state<HTMLElement | null>(null);
-  const examples = $derived([t('assistant.example1'), t('assistant.example2'), t('assistant.example3')]);
+  // The object of the screen, when there is one: the questions offered and the prompt follow its type.
+  const onScreen = $derived(assistantContext(router.route));
+  const examples = $derived(
+    onScreen
+      ? ([1, 2, 3] as const).map((i) => t(`assistant.example.${onScreen.type}.${i}`))
+      : [t('assistant.example1'), t('assistant.example2'), t('assistant.example3')],
+  );
+  const prompt = $derived(onScreen ? t(`assistant.placeholder.${onScreen.type}`) : t('assistant.placeholder'));
   // With several models, the person picks one, sees which answered, and may
   // put the last question to another to compare.
   const several = $derived(assistant.models.length > 1);
   const last = $derived(assistant.messages.at(-1));
-  const again = $derived(several && !assistant.busy && last?.role === 'assistant' && !!last.model && last.model !== assistant.chosen);
+  const exchanges = $derived.by(() => {
+    const g = group(assistant.messages);
+    return g.length || !assistant.live ? g : [{ answers: [] }];
+  });
+  // Offered after an answer of another model, or after an error when the model chosen now is not the one that failed.
+  const again = $derived(
+    several && !assistant.busy && (assistant.error ? !!assistant.failedModel && assistant.failedModel !== assistant.chosen : last?.role === 'assistant' && !!last.model && last.model !== assistant.chosen),
+  );
 
   $effect(() => {
     void assistant.messages.length;
@@ -28,8 +47,8 @@
 
   function submit(e?: Event) {
     e?.preventDefault();
-    const q = text;
-    text = '';
+    const q = assistant.draft;
+    assistant.draft = '';
     assistant.send(q);
   }
 
@@ -48,11 +67,11 @@
   {/if}
 {/snippet}
 
-{#snippet body(parts: Segment[], writing: boolean)}
+{#snippet seg(parts: Segment[], writing: boolean, emph: boolean)}
   {#each parts as s, k (k)}
     {#if s.kind === 'md'}
       <!-- eslint-disable-next-line svelte/no-at-html-tags: escaped by render, links to screens only -->
-      <div class="md" class:writing={writing && k === parts.length - 1}>{@html s.html}</div>
+      <div class="md" class:writing={writing && k === parts.length - 1}>{@html emph && k === parts.findIndex((x) => x.kind === 'md') ? emphasize(s.html) : s.html}</div>
     {:else if s.kind === 'chart'}
       <AnswerChart chart={s.chart} />
     {:else}
@@ -61,14 +80,24 @@
   {/each}
 {/snippet}
 
-<aside class="panel" aria-label={t('assistant.title')} data-testid="assistant-panel">
-  <header>
-    <h2><span class="spark" aria-hidden="true">✦</span> {t('assistant.title')}</h2>
-    {#if assistant.messages.length}
+{#snippet body(parts: Segment[], writing: boolean)}
+  {#if writing}
+    {@render seg(parts, true, false)}
+  {:else}
+    {@const f = fold(arrange(parts))}
+    {@render seg(f.shown, false, true)}
+    {#if f.hidden.length}<AnswerFold>{@render seg(f.hidden, false, false)}</AnswerFold>{/if}
+  {/if}
+{/snippet}
+
+<div class="panel" role="region" aria-label={t('assistant.title')} data-testid="assistant-panel">
+  {#if assistant.messages.length}
+    <header>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex: the bubble opens on focus, for the keyboard -->
+      <span class="aide" tabindex="0" role="img" aria-label={t('assistant.notice')} use:tip={t('assistant.notice')} data-testid="assistant-notice-tip">i</span>
       <button class="ghost" onclick={() => assistant.reset()} data-testid="assistant-new">{t('assistant.new')}</button>
-    {/if}
-    <button class="ghost close" aria-label={t('assistant.close')} onclick={() => assistant.toggle(false)}>✕</button>
-  </header>
+    </header>
+  {/if}
   {#if several}
     <div class="models" role="group" aria-label={t('assistant.models')} data-testid="assistant-models">
       {#each assistant.models as m (m.name)}
@@ -77,6 +106,13 @@
     </div>
   {/if}
   <div class="list" bind:this={list} data-testid="assistant-messages">
+    {#if onScreen}
+      {@const where = onScreen.type === 'cluster' ? '' : ` · ${onScreen.cluster}`}
+      <p class="screen" data-testid="assistant-screen">
+        <span class="what">{t('assistant.screen')}</span>
+        <b title={`${t(`assistant.screen.${onScreen.type}`)} ${onScreen.name}${where}`}>{t(`assistant.screen.${onScreen.type}`)} {onScreen.name}{where}</b>
+      </p>
+    {/if}
     {#if !assistant.messages.length && !assistant.live}
       <p class="notice" data-testid="assistant-notice">{t('assistant.notice')}</p>
       <div class="examples">
@@ -85,93 +121,87 @@
         {/each}
       </div>
     {/if}
-    {#each assistant.messages as m, i (i)}
-      <div class="msg {m.role}" data-testid="assistant-{m.role}">
-        {#if m.role === 'assistant'}
-          {#if several && m.label}<p class="by" data-testid="assistant-by">{m.label}</p>{/if}
-          {@render body(segments(m.content, m.charts), false)}
-          {#if m.omitted}
-            <p class="omitted" data-testid="chart-omitted"><CurveIcon name="caution" size={16} testid="omitted-icon" />{tn('chart.omitted', m.omitted)}</p>
+    {#each exchanges as ex, e (e)}
+      {@const isLast = e === exchanges.length - 1}
+      <AssistantExchange question={ex.question?.content} summary={firstSentence(ex.answers.at(-1)?.content ?? '')} last={isLast}>
+        {#each ex.answers as m, i (i)}
+          <div class="msg assistant" data-testid="assistant-assistant">
+            {#if several && m.label}<p class="by" data-testid="assistant-by">{m.label}</p>{/if}
+            {@render body(segments(m.content, m.charts), false)}
+            {#if m.omitted}
+              <p class="omitted" data-testid="chart-omitted"><CurveIcon name="caution" size={16} testid="omitted-icon" />{tn('chart.omitted', m.omitted)}</p>
+            {/if}
+            {@render steps(m.steps ?? [])}
+          </div>
+        {/each}
+        {#if ex.question?.failed}<p class="bad" data-testid="assistant-error">{t('assistant.error', { msg: ex.question.failed })}</p>{/if}
+        {#if isLast}
+          {#if again}
+            <button class="again" onclick={() => assistant.again()} data-testid="assistant-again">{t('assistant.again', { model: assistant.chosenLabel })}</button>
           {/if}
-          {@render steps(m.steps ?? [])}
-        {:else}
-          <p>{m.content}</p>
+          {#if assistant.live}
+            {@const live = assistant.live}
+            <div class="msg assistant live" data-testid="assistant-live">
+              {#if live.text}{@render body(segments(live.text, [], live.kinds), true)}{/if}
+              {#if !live.text || live.tool}
+                <p class="thinking" data-testid="assistant-thinking" aria-live="polite">
+                  <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  {live.tool ? t('assistant.calling', { tool: live.tool }) : live.steps.length ? t('assistant.writing') : t('assistant.thinking')}
+                </p>
+              {/if}
+              {@render steps(live.steps)}
+            </div>
+          {/if}
         {/if}
-      </div>
+      </AssistantExchange>
     {/each}
-    {#if again}
-      <button class="again" onclick={() => assistant.again()} data-testid="assistant-again">{t('assistant.again', { model: assistant.chosenLabel })}</button>
-    {/if}
-    {#if assistant.live}
-      {@const live = assistant.live}
-      <div class="msg assistant live" data-testid="assistant-live">
-        {#if live.text}{@render body(segments(live.text, [], live.kinds), true)}{/if}
-        {#if !live.text || live.tool}
-          <p class="thinking" data-testid="assistant-thinking" aria-live="polite">
-            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            {live.tool ? t('assistant.calling', { tool: live.tool }) : live.steps.length ? t('assistant.writing') : t('assistant.thinking')}
-          </p>
-        {/if}
-        {@render steps(live.steps)}
-      </div>
-    {/if}
-    {#if assistant.error}<p class="bad" data-testid="assistant-error">{t('assistant.error', { msg: assistant.error })}</p>{/if}
   </div>
   <form onsubmit={submit}>
     <textarea
       rows="2"
-      placeholder={t('assistant.placeholder')}
-      aria-label={t('assistant.placeholder')}
+      placeholder={prompt}
+      aria-label={prompt}
       maxlength="4000"
-      bind:value={text}
+      bind:value={assistant.draft}
       onkeydown={key}
       data-testid="assistant-input"
     ></textarea>
     {#if assistant.busy}
       <button type="button" onclick={() => assistant.stop()} data-testid="assistant-stop">{t('assistant.stop')}</button>
     {:else}
-      <button type="submit" aria-pressed="true" disabled={!text.trim()}>{t('assistant.send')}</button>
+      <button type="submit" aria-pressed="true" disabled={!assistant.draft.trim()}>{t('assistant.send')}</button>
     {/if}
   </form>
-</aside>
+</div>
 
 <style>
-  /* Laid on the screens, apart from the top and the edge, a note of its own colour. */
+  /* The last block of the column: it takes the height that is left, the list scrolls and the input stays at the bottom. */
   .panel {
-    position: fixed;
-    top: 4.4rem;
-    right: 1rem;
-    bottom: 1rem;
-    width: var(--assist-w);
-    max-width: calc(100vw - 2rem);
-    z-index: 25;
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--note);
     color: var(--text);
-    border: 1px solid var(--note-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-3);
-    overflow: hidden;
     overscroll-behavior: contain;
-    animation: rise var(--slow) var(--ease);
   }
   header {
     display: flex;
+    justify-content: space-between;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.55rem 0.8rem;
-    background: var(--note-2);
-    border-bottom: 1px solid var(--note-border);
+    padding: 0 0 0.3rem;
   }
-  h2 {
-    margin: 0;
-    font-size: 1rem;
-    flex: 1;
-    color: var(--note-ink);
-  }
-  .spark {
-    margin-right: 0.15rem;
+  .aide {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 1px solid var(--muted);
+    border-radius: 50%;
+    font-size: 0.7rem;
+    font-style: italic;
+    color: var(--muted);
+    cursor: help;
   }
   .ghost {
     border: none;
@@ -179,21 +209,21 @@
     box-shadow: none;
     font-size: 0.82rem;
     padding: 0.2rem 0.4rem;
-    color: var(--note-ink);
+    color: var(--muted);
   }
   /* The models, one block each, the one asked pressed. */
   .models {
     display: flex;
     flex-wrap: wrap;
     gap: 0.3rem;
-    padding: 0.45rem 0.8rem;
-    border-bottom: 1px solid var(--note-border);
+    padding: 0.3rem 0 0.45rem;
+    border-bottom: 1px solid var(--border);
   }
   .models button {
     font-size: 0.78rem;
     padding: 0.15rem 0.55rem;
     background: var(--surface);
-    border-color: var(--note-border);
+    border-color: var(--border);
   }
   .models button[aria-pressed='true'] {
     border-color: var(--accent);
@@ -202,7 +232,7 @@
   .msg .by {
     font-size: 0.72rem;
     font-weight: 600;
-    color: var(--note-ink);
+    color: var(--text);
     margin-bottom: 0.25rem;
   }
   .again {
@@ -215,12 +245,13 @@
   .again::before {
     content: '↻ ';
   }
-  /* The end of the list stops the wheel: the screen under the note stays put. */
+  /* The end of the list stops the wheel: the screen under it stays put. */
   .list {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0.8rem;
+    padding: 0.4rem 0;
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
@@ -228,7 +259,7 @@
   .notice {
     font-size: 0.82rem;
     margin: 0;
-    color: var(--note-ink);
+    color: var(--text);
   }
   .examples {
     display: flex;
@@ -239,7 +270,7 @@
     text-align: left;
     font-size: 0.85rem;
     background: var(--surface);
-    border-color: var(--note-border);
+    border-color: var(--border);
   }
   .examples button:hover {
     border-color: var(--accent);
@@ -254,14 +285,9 @@
     margin: 0;
     white-space: pre-wrap;
   }
-  .user {
-    align-self: flex-end;
-    max-width: 85%;
-    background: var(--accent-soft);
-  }
   .assistant {
     background: var(--surface);
-    border: 1px solid var(--note-border);
+    border: 1px solid var(--border);
   }
   .md :global(p) {
     margin: 0 0 0.4rem;
@@ -312,17 +338,17 @@
   }
   .md :global(th),
   .md :global(td) {
-    border: 1px solid var(--note-border);
+    border: 1px solid var(--border);
     padding: 0.2rem 0.45rem;
     text-align: left;
     vertical-align: top;
   }
   .md :global(th) {
-    background: var(--note-2);
+    background: var(--surface);
     font-weight: 600;
   }
   .md :global(tbody tr:nth-child(even)) {
-    background: var(--note);
+    background: color-mix(in srgb, var(--text) 4%, transparent);
   }
   .md :global(td a::after) {
     content: '';
@@ -333,8 +359,8 @@
     overflow-x: auto;
     font-family: var(--mono, monospace);
     font-size: 0.78rem;
-    background: var(--note-2);
-    border: 1px solid var(--note-border);
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: var(--radius);
   }
   .omitted {
@@ -348,7 +374,7 @@
   .writing :global(p:last-child)::after {
     content: '▍';
     margin-left: 0.1rem;
-    color: var(--note-ink);
+    color: var(--text);
     animation: blink 1s steps(2) infinite;
   }
   .steps {
@@ -373,7 +399,7 @@
     align-items: center;
     gap: 0.5rem;
     font-size: 0.85rem;
-    color: var(--note-ink);
+    color: var(--text);
   }
   .dots {
     display: inline-flex;
@@ -421,12 +447,30 @@
     font-size: 0.85rem;
     margin: 0;
   }
+  /* The object of the screen, on one line at the head of the body: a long name is cut, whole in its title. */
+  .screen {
+    display: flex;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    font-size: 0.8rem;
+  }
+  .screen .what {
+    color: var(--muted);
+    flex: none;
+  }
+  .screen b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
   form {
     display: flex;
     gap: 0.4rem;
-    padding: 0.6rem 0.8rem;
-    border-top: 1px solid var(--note-border);
-    background: var(--note-2);
+    padding: 0.6rem 0 0;
+    border-top: 1px solid var(--border);
   }
   textarea {
     flex: 1;

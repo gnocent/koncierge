@@ -2,7 +2,40 @@
 
 Cette page répond à : que voit l'assistant IA, que peut-il proposer, et comment le brancher ?
 
-L'assistant est facultatif et éteint par défaut. C'est un panneau de l'interface qui répond à vos questions en langage naturel.
+L'assistant est facultatif et éteint par défaut. C'est un bloc de l'interface qui répond à vos questions en langage naturel.
+
+## Où il se trouve
+
+L'assistant est le dernier bloc de la colonne de droite, sous l'aperçu, le détail et « Que faire ? ». Un clic sur son
+titre le déplie ; la page reste lisible à côté. Replié, son titre dit où il en est : la question en cours, ou le nombre
+d'échanges. Replier le bloc n'arrête pas la réponse.
+
+Sur un écran où la colonne n'a rien d'autre à dire, elle reste repliée en rail : le bouton « Assistant » de l'en-tête
+l'ouvre, et la colonne revient au rail quand le bloc est replié.
+
+Chaque question forme un échange, avec les réponses qui la suivent. Le dernier échange est ouvert, les précédents sont
+repliés sous leur question et se rouvrent d'un clic. Une question restée sans réponse (erreur du modèle, réponse
+arrêtée) garde son message d'erreur dans son échange.
+
+## À l'écran
+
+Sur l'écran d'un cluster, d'un broker, d'un topic, d'un consumer group, d'un rack ou d'une machine, le bloc affiche
+« À l'écran : broker 3 · kafka-prod » en tête (sur l'accueil d'un cluster : « cluster kafka-prod »). Les trois questions proposées et le texte de la saisie portent alors sur cet
+objet : « Pourquoi est-il plus chargé que les autres ? » se comprend sans le nommer. Sur les autres écrans, les questions
+proposées sont générales.
+
+## Dessins
+
+Une réponse qui s'appuie sur un relevé s'ouvre par son dessin, puis donne sa conclusion en une phrase ; la suite se lit
+sous « Lire le détail ». Trois dessins existent :
+
+- une courbe, pour une mesure dans le temps, seule ou comparée ;
+- des barres, pour un classement ;
+- un flux, pour une répartition vers un objet : les topics qui chargent un broker (leaders par topic), ou ceux sur
+  lesquels un consumer group est en retard. L'épaisseur d'une bande est sa part du total ; au-delà de cinq topics, le
+  reste forme une bande grise. Une bande mène à son topic (broker) ou au croisement du groupe et du topic.
+
+Les chiffres d'un dessin viennent des outils de Koncierge, jamais du modèle : le modèle choisit le dessin et le place.
 
 ## Ce qu'il voit
 
@@ -30,6 +63,7 @@ outils sont servis en MCP, listés dans les [outils MCP](../reference/mcp-tools.
 
 ## Voir aussi
 
+- [L'assistant avec un modèle local](assistant-local-model.md) : le brancher, et ce qu'un essai sur processeur seul a donné
 - [Outils MCP](../reference/mcp-tools.md)
 - [Alertes](operations/alerts.md)
 - [Notes](organization/notes.md)
