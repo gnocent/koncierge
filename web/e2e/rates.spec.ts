@@ -89,8 +89,9 @@ async function walk(page: Page) {
   await page.goto('/c/demo/t/clickstream');
   await expect(page.getByTestId('topic-produced')).toBeVisible();
   await expect(page.getByTestId('topic-read')).toBeVisible();
-  await expect(page.getByTestId('topic-reader-clickstream-agg')).toContainText(UNIT);
   await labelled(page, 'topic', 3);
+  await page.goto('/c/demo/t/clickstream?tab=description');
+  await expect(page.getByTestId('topic-reader-clickstream-agg')).toContainText(UNIT);
   await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
   await expect(page.getByTestId('curve-topic_end').getByTestId('curve-value')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('partition-heat-said')).toBeVisible({ timeout: 15_000 });
@@ -182,7 +183,8 @@ test('the families and the topics have a read rate, the groups only that one', a
   await page.goto('/c/demo/org?tab=groups&by=read');
   await expect(page.getByTestId('org-group-clickstream-agg')).toContainText(/msg\/s lus/);
   await page.goto('/c/demo/t/clickstream');
-  await expect(page.getByTestId('topic-read')).toContainText('Débit lu par 1 consumer group');
+  // 0.38: the tile names the consumer group it follows; the reads of several groups are never added up there.
+  await expect(page.getByTestId('topic-read')).toContainText(/msg\/s\s*lu par clickstream-agg/);
 });
 
 // v20 (T6.1): one topic had several rates, each over its own time. Each says over which: beside the figure where there
@@ -193,8 +195,9 @@ test('each rate says the time it is computed over', async ({ page }) => {
 
   // The head of a topic: what is produced over the last two readings, what its groups read over the window of the flow.
   await page.goto('/c/demo/t/clickstream');
-  await expect(page.getByTestId('topic-produced').getByTestId('rate-window')).toHaveText(/sur les 2 dernières lectures/);
-  await expect(page.getByTestId('topic-read').getByTestId('rate-window')).toHaveText(/sur 24 relevés/);
+  // 0.38: on the band of five tiles the window is the tooltip of the figure, the long forms being in bubbles there.
+  await expect(page.getByTestId('topic-produced-fig')).toHaveAttribute('title', /deux dernières lectures/);
+  await expect(page.getByTestId('topic-read-fig')).toHaveAttribute('title', /24 derniers relevés/);
   // The head of its curve: a slice of 5 minutes.
   await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
   const curve = page.getByTestId('curve-topic_end');
@@ -231,7 +234,7 @@ test('each rate says the time it is computed over', async ({ page }) => {
   await page.goto(crossingUrl('demo', 'clickstream-agg', 'clickstream'));
   await expect(page.getByTestId('crossing-produced').locator('.rate')).toHaveAttribute('title', flux);
   await expect(page.getByTestId('crossing-read').locator('.rate')).toHaveAttribute('title', flux);
-  await page.goto('/c/demo/t/clickstream');
+  await page.goto('/c/demo/t/clickstream?tab=description');
   await expect(page.getByTestId('topic-reader-clickstream-agg').locator('.rate')).toHaveAttribute('title', flux);
   await page.goto('/c/demo/t/clickstream?tab=consumers&view=table');
   await expect(page.getByTestId('consumer-clickstream-agg').locator('.rate')).toHaveAttribute('title', flux);

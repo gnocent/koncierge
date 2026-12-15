@@ -9,12 +9,12 @@ import { gaps } from '../src/lib/config/gaps';
 import { ecrans, screenOf } from '../src/lib/tree';
 import { readFileSync } from 'node:fs';
 
-// The page of a topic in v34 (lot D2): the six panes and the addresses of v33, proved outside the browser (decision 1 of the plan of lot D).
-const PANES = ['summary', 'messages', 'partitions', 'consumers', 'config', 'activity'];
+// The page of a topic in v34 (lot D2): the seven panes and the addresses of v33, proved outside the browser (decision 1 of the plan of lot D).
+const PANES = ['summary', 'description', 'messages', 'partitions', 'consumers', 'config', 'activity'];
 const target = (search: string, at = '/c/demo/t/orders') => redirected(at, search);
 
 test.describe('the table of the topic', () => {
-  test('the line of the topic names the six panes in the order of the mock-up', () => {
+  test('the line of the topic names the seven panes in the order of the mock-up', () => {
     expect(ecrans.find((e) => e.id === 'topic')?.volets).toEqual(PANES);
   });
 
@@ -159,7 +159,8 @@ test.describe('the panes follow the address', () => {
   const kept = (pane: string) => Object.entries(paneQuery(pane, q)).filter(([, v]) => v !== undefined).map(([k]) => k).sort();
 
   test('each pane keeps what it shows', () => {
-    expect(kept('summary')).toEqual(['before', 'broker']);
+    // The thread of the Résumé draws the marks of the events: their scope stays in its address (0.38).
+    expect(kept('summary')).toEqual(['before', 'broker', 'marks']);
     expect(kept('messages')).toEqual(['before', 'broker', 'partition', 'tab']);
     expect(kept('partitions')).toEqual(['before', 'broker', 'tab']);
     expect(kept('consumers')).toEqual(['before', 'broker', 'tab']);
@@ -224,7 +225,7 @@ test.describe('the page of a topic in the browser', () => {
     await login(page);
   });
 
-  test('six panes, in the order of the mock-up', async ({ page }) => {
+  test('seven panes, in the order of the mock-up', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(TOPIC);
     await expect(pane(page, 'summary')).toBeVisible();
@@ -234,6 +235,7 @@ test.describe('the page of a topic in the browser', () => {
 
   // Each address of v33 arrives on its pane and on its view (the view is a pressed or an expanded command, never read from the clock).
   const ARRIVALS: [string, string, [string, 'aria-pressed' | 'aria-expanded', string] | null][] = [
+    ['description', 'description', null],
     ['placement', 'partitions', ['topic-tab-placement', 'aria-pressed', 'true']],
     ['history', 'activity', ['topic-tab-history', 'aria-pressed', 'true']],
     ['curves', 'activity', ['topic-tab-curves', 'aria-pressed', 'true']],
@@ -272,31 +274,35 @@ test.describe('the page of a topic in the browser', () => {
   }
 
   test('S-1 answers a click: a node opens its panel', async ({ page }) => {
-    await page.goto(TOPIC);
+    await page.goto(`${TOPIC}?tab=description`);
     const pick = page.getByTestId('topic-flow-pick').first();
     await expect(pick).toBeVisible();
     await pick.click();
     await expect(page.getByTestId('flow-panel')).toBeVisible();
   });
 
-  test('1440 x 900: the indicators and « Qui écrit, qui lit » are in the first screen', async ({ page }) => {
+  test('1440 x 900: the indicators and the fil are in the first screen', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(TOPIC);
     const strip = page.getByTestId('topic-indicators');
     await expect(strip).toBeVisible();
     expect((await strip.boundingBox())!.y + (await strip.boundingBox())!.height, 'bottom of the indicators').toBeLessThanOrEqual(900);
-    await expect(page.getByTestId('topic-flow-block')).toBeVisible();
-    await expect(page.getByTestId('topic-flow-pick').first()).toBeInViewport();
+    await expect(page.getByTestId('topic-fil')).toBeVisible();
+    await expect(page.getByTestId('topic-fil')).toBeInViewport();
   });
 
-  test('no indicator is a bare value: each carries a mark, and the profile says it keeps to 7 days', async ({ page }) => {
+  test('no indicator is a bare value: each carries a mark, and the profile follows the period of the address', async ({ page }) => {
     await page.goto(TOPIC);
-    const figures = page.locator('[data-testid="topic-indicators"] .figure');
-    await expect(figures.first()).toBeVisible();
-    const n = await figures.count();
-    expect(n).toBeGreaterThanOrEqual(4);
-    for (let i = 0; i < n; i++) await expect(figures.nth(i).locator('[data-testid^="topic-mark-"]'), `indicator ${i}`).toHaveCount(1);
-    await expect(page.getByTestId('topic-profile-fixed')).toBeVisible();
+    const tiles = page.locator('[data-testid="topic-indicators"] > .tile');
+    await expect(tiles.first()).toBeVisible();
+    await expect(tiles).toHaveCount(5);
+    for (let i = 0; i < 5; i++) await expect(tiles.nth(i).locator('.cap [data-testid^="topic-mark-"]'), `tile ${i}`).toHaveCount(1);
+    // The profile follows the period of the address: its request spans less than the 7 days it had before.
+    const asked = page.waitForRequest((r) => /\/topics\/orders\/profile\?/.test(r.url()));
+    await page.goto(`${TOPIC}?tab=activity&view=curves&win=6h`);
+    const q = new URL((await asked).url()).searchParams;
+    expect(Number(q.get('to')) - Number(q.get('from'))).toBeLessThan(7 * 86_400_000);
+    await expect(page.getByTestId('topic-profile-block')).toBeVisible();
   });
   // Rule 16 (D3 c27): the date and the period of the address are those of every temporal view of the sheet, or the view says it does not follow.
   // A date of the collection (just after the scenario of the test cluster): a page at a date without data says so and shows no indicator.
@@ -312,12 +318,17 @@ test.describe('the page of a topic in the browser', () => {
     await expect(page.getByTestId('activity-events-link')).toHaveAttribute('href', /\/events\?.*subject=orders/);
   });
 
-  test('the summary says that its rates are those of the moment and its profile those of 7 days, when a period is chosen', async ({ page }) => {
+  test('the summary says that its rates are those of the moment, and its profile follows the date and the period', async ({ page }) => {
     const PAST = after(await scenario(page));
-    await page.goto(`${TOPIC}?at=${PAST}&win=6h`);
+    await page.goto(`${TOPIC}?tab=description&at=${PAST}&win=6h`);
     await expect(page.getByTestId('topic-flow-instant')).toBeVisible();
-    await expect(page.getByTestId('topic-profile-fixed')).toBeVisible();
-    await page.goto(TOPIC);
+    const asked = page.waitForRequest((r) => /\/topics\/orders\/profile\?/.test(r.url()));
+    await page.goto(`${TOPIC}?tab=activity&view=curves&at=${PAST}&win=6h`);
+    const q = new URL((await asked).url()).searchParams;
+    expect(q.get('to')).toBe(String(PAST));
+    expect(Number(q.get('to')) - Number(q.get('from'))).toBeLessThan(7 * 86_400_000);
+    await expect(page.getByTestId('topic-profile-block')).toBeVisible();
+    await page.goto(`${TOPIC}?tab=description`);
     await expect(page.getByTestId('topic-flow-block')).toBeVisible();
     await expect(page.getByTestId('topic-flow-instant')).toHaveCount(0);
   });
@@ -330,10 +341,11 @@ test.describe('the page of a topic in the browser', () => {
     await page.goto(`${TOPIC}?tab=activity&at=${PAST}`);
     await expect(page.getByTestId('activity-ind-size')).toHaveAttribute('data-niveau', 'mute');
     await expect(page.getByTestId('activity-ind-size-detail')).not.toHaveText('');
-    await page.goto(`${TOPIC}?win=6h`);
-    await expect(page.getByTestId('topic-profile-block')).toHaveAttribute('data-fixed', 'true');
-    await page.goto(TOPIC);
-    await expect(page.getByTestId('topic-profile-block')).toHaveAttribute('data-fixed', 'false');
+    const asked = page.waitForRequest((r) => /\/topics\/orders\/profile\?/.test(r.url()));
+    await page.goto(`${TOPIC}?tab=activity&view=curves&win=6h`);
+    const q = new URL((await asked).url()).searchParams;
+    expect(Number(q.get('to')) - Number(q.get('from'))).toBeLessThan(7 * 86_400_000);
+    await expect(page.getByTestId('topic-profile-block')).toBeVisible();
   });
 
   // The settings of a topic (D3 c15, c16): the bars of gap are the way in, the list is the last view, and the pane does not wait for the cluster.
@@ -449,9 +461,9 @@ interface Place { id: string; at: string; testid: string; cluster?: string; topi
 const PLACES: Place[] = [
   { id: 'TO-1', at: '', testid: 'topic-produced' },
   { id: 'TO-2', at: '', testid: 'topic-leaderless', cluster: 'kafka4', topic: 'prod.paiements.ordres-v2' },
-  { id: 'TO-3', at: '', testid: 'connector-mentions' },
+  { id: 'TO-3', at: '?tab=description', testid: 'connector-mentions' },
   { id: 'TO-4', at: '', testid: 'critical-badge', before: 'critical' },
-  { id: 'TO-5', at: '', testid: 'topic-catalog' },
+  { id: 'TO-5', at: '?tab=description', testid: 'topic-catalog' },
   { id: 'TO-6', at: '?tab=consumers', testid: 'topic-consumers' },
   { id: 'TO-7', at: '?tab=messages', testid: 'messages-from', before: 'date' },
   { id: 'TO-8', at: '?tab=partitions&view=table', testid: 'topic-partitions' },
@@ -467,9 +479,9 @@ const PLACES: Place[] = [
   { id: 'TO-17', at: '?tab=config&view=access', testid: 'access' },
   { id: 'TO-18', at: '?tab=config&view=masking', testid: 'topic-masking' },
   { id: 'TO-19', at: '?tab=activity', testid: 'activity' },
-  { id: 'TO-20', at: '', testid: 'topic-readers' },
+  { id: 'TO-20', at: '?tab=description', testid: 'topic-readers' },
   { id: 'TO-21', at: '', testid: 'topic-align-action' },
-  { id: 'TO-22', at: '', testid: 'topic-flow-block' },
+  { id: 'TO-22', at: '?tab=description', testid: 'topic-flow-block' },
 ];
 const SHEET = '/c/atelier/t/clickstream';
 

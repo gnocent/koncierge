@@ -2,7 +2,7 @@
 // sizes and counts.
 import { prefs } from './prefs.svelte';
 
-function locale(): string {
+export function locale(): string {
   return prefs.lang === 'fr' ? 'fr-FR' : 'en-GB';
 }
 

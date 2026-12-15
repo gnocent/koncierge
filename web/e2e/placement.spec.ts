@@ -1214,7 +1214,7 @@ test('a closed cluster and a reader see the jobs, and nothing to act on', async 
   await expect(page.getByTestId('cluster-rebalance-action')).toHaveCount(0);
   await expect(page.getByTestId('cluster-leaders-action')).toHaveCount(0);
   await page.goto('/c/banc/t/orders');
-  await expect(page.getByTestId('topic-readers')).toBeVisible();
+  await expect(page.getByTestId('topic-fil')).toBeVisible();
   await expect(page.getByTestId('topic-reassign-action')).toHaveCount(0);
   await expect(page.getByTestId('topic-replication-action')).toHaveCount(0);
   await expect(page.getByTestId('topic-leaders-action')).toHaveCount(0);
@@ -1241,7 +1241,7 @@ test('a closed cluster and a reader see the jobs, and nothing to act on', async 
   await expect(page.getByTestId('move-rate')).toHaveCount(0);
   await expect(page.getByTestId('move-throttle')).toBeVisible();
   await page.goto(`${base}/t/orders`);
-  await expect(page.getByTestId('topic-readers')).toBeVisible();
+  await expect(page.getByTestId('topic-fil')).toBeVisible();
   await expect(page.getByTestId('topic-reassign-action')).toHaveCount(0);
 });
 

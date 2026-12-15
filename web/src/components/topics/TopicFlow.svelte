@@ -1,5 +1,5 @@
 <script lang="ts">
-  // "Qui écrit, qui lit" (S-1) of a topic (v34 D2 b21): the producers, the partitions (the topic alone beyond twelve) and the groups that
+  // "Qui écrit, qui lit" (S-1) of a topic (v34 D2 b21): the producers, the partitions (the topic alone beyond PARTS_MAX, six) and the groups that
   // read, the ribbons between them as wide as what flows; each node has its facts and, when the series are given, its micro-curve. The
   // parent gives the columns (`topicFlowColumns`): nothing is asked here. A ribbon from a producer to a partition is a share, never a
   // measure: it is dashed and the bubble says so. The level of a node is told by its word and its edge, never by the colour alone.

@@ -165,6 +165,9 @@
     box-sizing: border-box;
     width: 260px;
     height: calc(100vh - var(--sticky-top) - var(--foot-h, 0px));
+    /* dvh: what the window really shows. On a phone, and on its desktop mode, 100vh counts the bars of the browser: the bottom of the
+       column, where the input of the assistant sits, fell under the window. The line above stays for a browser without dvh. */
+    height: calc(100dvh - var(--sticky-top) - var(--foot-h, 0px));
     padding: var(--s4);
     overflow: auto;
     display: flex;
@@ -229,7 +232,9 @@
       display: none;
     }
     section.assistant.open {
-      min-height: 70vh;
+      /* No taller than what the phone really shows between the lines of the header and the time bar (dvh: without the bars of the browser),
+         or its input falls out of view. */
+      min-height: min(70vh, calc(100dvh - var(--sticky-top) - var(--foot-h, 0px) - var(--s4)));
       /* Brought into view under the lines of the header, which stay at the top. */
       scroll-margin-top: var(--sticky-top);
     }

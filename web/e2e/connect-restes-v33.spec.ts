@@ -151,12 +151,13 @@ test.describe('topics internes déclarés', () => {
   test('the summary of a declared topic names its Connect and links to it, another topic has no such line', async ({ page }) => {
     test.setTimeout(200_000);
     await login(page);
-    await page.goto('/c/declare/t/journal.applicatif');
+    await page.goto('/c/declare/t/journal.applicatif?tab=description');
     const line = page.getByTestId('topic-declared-by');
     await expect(line).toContainText('Topic interne de main', { timeout: 60_000 });
     await expect(page.getByTestId('topic-declared-by-link')).toHaveAttribute('href', /\/c\/declare\/connect\?.*connect=main/);
     await page.goto('/c/declare/t/clics.web.bruts');
     await expect(page.getByTestId('topic-flow')).toBeVisible({ timeout: 60_000 });
+    await page.goto('/c/declare/t/clics.web.bruts?tab=description');
     await expect(page.getByTestId('topic-declared-by')).toHaveCount(0);
   });
 });

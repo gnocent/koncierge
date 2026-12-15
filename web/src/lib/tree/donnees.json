@@ -97,6 +97,7 @@
     ],
     "volets": [
       "summary",
+      "description",
       "messages",
       "partitions",
       "consumers",

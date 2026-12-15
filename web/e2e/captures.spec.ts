@@ -149,7 +149,7 @@ test('captures of the flow and the organization', async ({ browser }) => {
       ['flux-large', '/c/large/flow', 'flow'],
       ['flux-famille', `/c/large/flow?family=${family}`, 'flow'],
       ['organisation-large', '/c/large/org', 'family-map'],
-      ['topic', '/c/demo/t/hot-events', 'topic-readers'],
+      ['topic', '/c/demo/t/hot-events', 'topic-fil'],
       ['groupe', `/c/demo/g/clickstream-agg?at=${after(s)}&view=messages`, 'group-positions'],
     ];
     for (const [name, url, ready] of views) {

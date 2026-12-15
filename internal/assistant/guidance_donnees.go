@@ -9,7 +9,7 @@ import (
 // The parameters of open_screen proper to the domain of data (web/src/lib/tree/donnees.json): those that a
 // single domain reads. The ones shared by several domains stay in guidance.go.
 var paramsDonnees = map[string]any{
-	"tab":            enum("The pane of a topic or of a broker. Topic: summary (the default), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity. The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default), replicas, health, restarts, config, activity. Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).", tabAccepted...),
+	"tab":            enum("The pane of a topic or of a broker. Topic: summary (the default: the Activity pane, the thread of the topic over time), description (who writes and reads, where it sits, its main settings), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity (the History pane). The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default), replicas, health, restarts, config, activity. Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).", tabAccepted...),
 	"partition":      prop("integer", "The partition, for the tabs messages, history and curves of a topic."),
 	"mode":           enum("The screen messages, with a topic: read (the default) or produce (the form to write messages, which the person still previews and approves). The content of a message never goes through here.", messagesModes...),
 	"tag":            prop("string", "List topics: only those with this tag."),
@@ -34,7 +34,7 @@ const topicViewsText = " A broker (tab replicas): now, compare, time, rank. A to
 
 // The panes of a topic (decision 1 of the v34 plan) and the names of v33 that open one of them.
 var (
-	topicPanes       = []string{"summary", "messages", "partitions", "consumers", "config", "activity"}
+	topicPanes       = []string{"summary", "description", "messages", "partitions", "consumers", "config", "activity"}
 	topicTabAccepted = append(slices.Clone(topicPanes), "placement", "history", "curves", "schemas", "access", "masking")
 	// The v33 tab, its pane and the view it shows there.
 	topicTabRedirect = map[string][2]string{
@@ -55,12 +55,13 @@ var (
 	// tabAccepted is every value of tab, topic or broker.
 	tabAccepted    = append(slices.Concat(topicTabAccepted, []string{"replicas", "health", "restarts"}), horsTabs...)
 	topicPaneViews = map[string][]string{
-		"summary":    nil,
-		"messages":   {"table", "raw"},
-		"partitions": {"placement", "balance", "table"},
-		"consumers":  {"table"},
-		"config":     {"schemas", "access", "masking"},
-		"activity":   {"history", "curves", "changes"},
+		"summary":     nil,
+		"description": nil,
+		"messages":    {"table", "raw"},
+		"partitions":  {"placement", "balance", "table"},
+		"consumers":   {"table"},
+		"config":      {"schemas", "access", "masking"},
+		"activity":    {"history", "curves", "changes"},
 	}
 )
 

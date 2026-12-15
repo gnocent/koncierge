@@ -52,7 +52,10 @@
     <div class="wide"><PartitionHeat {cluster} topic={name} {at} {win} href={(id) => keep(`${base}/t/${enc(name)}`, { tab: 'activity', view: 'curves', partition: String(id) })} /></div>
   </section>
   <!-- The profile is under the curves: the curves start at the same place as the other views of the pane. -->
-  <TopicProfile {cluster} {name} {at} {win} retention={topic.retention} meanSize={s.mean_size} />
+  <!-- The profile is a panel of its own, with its title: this wrapper only names the block. -->
+  <div data-testid="topic-profile-block">
+    <TopicProfile {cluster} {name} {at} {win} retention={topic.retention} meanSize={s.mean_size} />
+  </div>
 {:else}
   <section class="panel zone curves one" aria-label={t('topic.tab.curves')} data-testid="topic-curves">
     <div class="wide"><MarksPick scope={marksScope} read={markRead} onchange={(v) => router.set({ marks: v }, false)} /></div>

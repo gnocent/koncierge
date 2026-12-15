@@ -5,8 +5,11 @@ import type { Flow, FlowCurve, FlowLink, FlowNode, FlowState } from '../api/flow
 // and the groups read the partitions. The link from a producer to a partition is therefore a share worked out here (`prorata`), never a
 // measure by producer: the drawing says so. Beyond PARTS_MAX partitions the middle column is the node of the topic alone.
 
-/** The partitions drawn one by one; above it the middle column is the node of the topic. */
-export const PARTS_MAX = 12;
+/**
+ * The partitions drawn one by one; above it the middle column is the node of the topic. Six, not twelve (0.38): a dozen partitions made the
+ * Description pane two screens high, and the partitions have their own lane in the fil and their own pane.
+ */
+export const PARTS_MAX = 6;
 
 export type TopicFlowKind = 'producers' | 'partition' | 'topic' | 'group';
 

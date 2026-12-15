@@ -13,16 +13,16 @@ test.beforeEach(async ({ page }) => {
 /** The axis of time that the page of the partitions reads, as the server answered it. */
 const readTimeline = (page: Page) => page.waitForResponse((r) => r.url().includes('/timeline?') && r.status() === 200);
 
-test('the panes of a topic are the six of the mock-up, and the views that were tabs are read in their pane', async ({ page }) => {
+test('the panes of a topic are the seven of the mock-up, and the views that were tabs are read in their pane', async ({ page }) => {
   await page.goto('/c/demo/t/clickstream');
   const panes = page.getByRole('navigation', { name: /Volets/ }).locator('[data-testid^="topic-tab-"]');
-  await expect(panes).toHaveText(['Résumé', 'Messages', 'Partitions', 'Consommateurs', 'Configuration', 'Activité']);
+  await expect(panes).toHaveText(['Activité', 'Description', 'Messages', 'Partitions', 'Consommateurs', 'Configuration', 'Historique']);
   await expect(page.getByTestId('topic-tab-summary')).toHaveAttribute('aria-current', 'page');
   // « Évolution du placement » and « Historique » are views of Activity; Placement is the grid of Partitions.
   await topicTab(page, 'curves');
   await expect(page).toHaveURL(/tab=activity&view=curves/);
   // The views of Activity are icons (D3 c23): their title is the label of the button.
-  await expect(page.getByTestId('topic-tab-history')).toHaveAttribute('aria-label', 'Historique');
+  await expect(page.getByTestId('topic-tab-history')).toHaveAttribute('aria-label', 'Par partition');
   await expect(page.getByTestId('topic-tab-curves')).toHaveAttribute('aria-label', 'Courbes');
   await topicTab(page, 'history');
   await expect(page).toHaveURL(/tab=activity&view=history/);

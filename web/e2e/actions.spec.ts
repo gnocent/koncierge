@@ -14,7 +14,7 @@ const unique = (prefix: string) => `${prefix}-${stamp}-${serial++}`;
 
 // What says that a page has come, whichever it is.
 // The page has read what it shows: the group opens on its flow (v28 lot 5), the messages of a topic list its readers.
-const loaded = 'main table, main [data-testid="log-strip"], main [data-testid="group-positions"], main [data-testid="config-list"], main [data-testid="config-gaps"], main [data-testid="topic-readers"], main [data-testid="group-flow-view"], main [data-testid="log-groups"]';
+const loaded = 'main table, main [data-testid="log-strip"], main [data-testid="group-positions"], main [data-testid="config-list"], main [data-testid="config-gaps"], main [data-testid="topic-fil"], main [data-testid="group-flow-view"], main [data-testid="log-groups"]';
 
 // Since v34 every action button wears .act, the read-only ones too: a link to another screen (data-go), the menu « Autres actions ▾ », Photo and Exporter are not gestures.
 // What acts on the cluster: an annotation is written in Koncierge (its locked button says to a reader why), the reading of the keys writes nothing.
@@ -186,7 +186,7 @@ test('partitions are added: only upwards, the view follows at once', async ({ pa
   await confirm(page).click();
   await expect(done(page)).toContainText(`Partitions de ${topic} ajoutées`);
   // Without waiting for the next poll, ten seconds away.
-  await expect(page.locator('.strip .figure').first()).toContainText('5', { timeout: 4000 });
+  await expect(page.getByTestId('topic-partitions-figure')).toContainText('5', { timeout: 4000 });
 
   const entry = await journal(page, topic);
   await expect(entry.first()).toHaveAttribute('data-action', 'action.topic.partitions');

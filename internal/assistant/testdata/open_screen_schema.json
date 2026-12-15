@@ -509,9 +509,10 @@
       "type": "string"
     },
     "tab": {
-      "description": "The pane of a topic or of a broker. Topic: summary (the default), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity. The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default), replicas, health, restarts, config, activity. Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).",
+      "description": "The pane of a topic or of a broker. Topic: summary (the default: the Activity pane, the thread of the topic over time), description (who writes and reads, where it sits, its main settings), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity (the History pane). The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default), replicas, health, restarts, config, activity. Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).",
       "enum": [
         "summary",
+        "description",
         "messages",
         "partitions",
         "consumers",

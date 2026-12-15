@@ -125,10 +125,10 @@ test.describe('the screens without a usual', () => {
     test.setTimeout(300_000);
     await usualAge(page, 'prod.commandes');
     await page.goto(`/c/${REPLAY}/t/prod.commandes`);
-    const words = page.getByTestId('topic-produced').getByTestId('usual-words');
-    await expect(words).toHaveText(/^pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)$/, { timeout: 30_000 });
+    const words = page.getByTestId('topic-produced-sub');
+    await expect(words).toHaveAttribute('title', /^pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)$/, { timeout: 30_000 });
     // The days it says are those the server counts.
-    const said = Number(((await words.textContent()) ?? '').match(/\d+/)?.[0]);
+    const said = Number(((await words.getAttribute('title')) ?? '').match(/\d+/)?.[0]);
     expect(await usualAge(page, 'prod.commandes')).toBe(said);
     await expect(page.getByTestId('topic-produced').getByTestId('usual-dev')).toHaveCount(0);
     // The list: rows with their rates, and no pill on any.

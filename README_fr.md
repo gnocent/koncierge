@@ -63,6 +63,11 @@ largeur dit le débit et la couleur ce qui ne va pas, d'une famille de topics ju
 
 <p align="center"><img src="docs/assets/flux-fr.gif" alt="Le flux des messages, des producteurs aux topics puis aux consumer groups, animé au débit réel"></p>
 
+**Un topic, dans le temps.** Ce qu'il reçoit et ce que ses consumer groups lisent, le retard étant l'écart entre les deux ; qui le lit,
+partition par partition, et à quel point il est rempli. Un seul dessin, un seul axe de temps.
+
+<p align="center"><img src="docs/assets/topic-fil-fr.png" alt="La première vue d'un topic : débits produit et lu dans le temps avec le retard entre les deux, ses consumer groups, ses partitions et sa taille"></p>
+
 **Demandez à l'assistant.** Une question en langage courant, une réponse avec les chiffres du cluster et un graphique.
 
 <p align="center"><img src="docs/assets/assistant-fr.gif" width="360" alt="L'assistant répond à une question avec les chiffres du cluster et un graphique"></p>
@@ -115,14 +120,15 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.37, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.37 l'ont été par les suites de tests
+Version 0.38, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.38 l'ont été par les suites de tests
 complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc. Koncierge n'a pas
 encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
+- La même première vue, dessinée dans le temps, pour un consumer group, un broker, un rack et une machine.
 - Un seul verdict par objet d'un écran à l'autre, une seule échelle de niveaux, un seul dessin du bandeau d'indicateurs.
 - Un point `/metrics` et un webhook authentifié.
 

@@ -1,11 +1,20 @@
 # Un topic
 
-La page d'un topic : six volets.
+La page d'un topic : sept volets. Elle s'ouvre sur **Activité**.
 
 ## Volets
 
-- **Résumé** : taille, partitions, réplication, débits, dernière écriture et producteurs par partition, et les problèmes du
-  topic (un message daté du futur qui retient la purge, un découpage qui ne convient pas).
+- **Activité** : une ligne d'identité (partitions, facteur de réplication, min ISR, rétention, dernier message, lecteurs), un
+  bandeau de cinq tuiles (Charge, Entrant et sortant, Retard, Taille, Équilibre) et le fil : un axe de temps partagé, un
+  curseur qui lit tous les couloirs à la même heure, et quatre couloirs. **Flux** : le débit produit en haut, le débit lu par
+  le consumer group suivi en miroir, la lentille du retard entre les deux et la bande du débit habituel à cette heure.
+  **Lecteurs** : une ligne par consumer group, teintée par son retard ; cliquez une ligne pour la suivre dans le Flux ;
+  au-delà de six, les lecteurs à jour se replient. **Partitions** : un tapis, une ligne par partition teintée par l'écart à
+  la médiane du topic, avec les barres du débit du moment ; au-delà de 60 partitions, des bandes de quantiles.
+  **Réservoir** : la taille d'une copie face à la rétention, et la limite de taille s'il y en a une.
+- **Description** : qui écrit et qui lit (le flux du topic), où le topic est posé (racks, brokers, réplicas, leaders), six
+  réglages essentiels avec un lien vers Configuration, l'équipe, le schéma si le cluster a un registre, et la carte du
+  catalogue.
 - **Messages** : la bande du log (production par partition dans le temps ; choisissez un groupe dans « Lu par » pour voir sa
   position) et la lecture du topic, voir [messages.md](messages.md). Actions : Produire un message, Rejouer, Copier, Purger.
 - **Partitions** : trois vues, **Placement** (où sont les copies de chaque partition, par rack et machine), **Répartition**
@@ -14,8 +23,8 @@ La page d'un topic : six volets.
 - **Consommateurs** : les groupes qui lisent le topic, en **Flux** (producteurs, topic, groupes) ou en **Tableau**.
 - **Configuration** : quatre vues, **Configuration** (les réglages avec l'origine de chaque valeur, la rétention effective),
   **Schémas** (seulement avec un registre), **Accès** (qui peut faire quoi dessus) et **Masquage**.
-- **Activité** : **Frise** de ce qui s'est passé, **Courbes** (débit produit, taille), **Historique** (chronologie du leader et
-  de l'ISR) et **Changements**.
+- **Historique** : **Frise** de ce qui s'est passé, **Courbes** (débit produit, taille), **Par partition** (chronologie du
+  leader et de l'ISR) et **Changements**.
 
 ## Ce que vous pouvez faire
 

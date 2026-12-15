@@ -9,7 +9,8 @@
   import { t, tn } from '../lib/i18n';
   import { tip } from '../lib/tip';
   import type { UsualFigure } from '../lib/api';
-  import { DAYS_MIN, DAYS_NEEDED, deviation, pctSign } from '../lib/usual';
+  import { deviation, pctSign } from '../lib/usual';
+  import { usualHeadWords } from '../lib/usualWords';
 
   let { figure, unit, head = false }: { figure: UsualFigure | undefined; unit: 'rate' | 'lag' | 'bytes'; head?: boolean } = $props();
 
@@ -30,20 +31,20 @@
 
 {#if dev?.state === 'pct'}
   {#if head}
-    <span class="hd"><span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pctWords(dev.pct)}</span><small data-testid="usual-words">{t('usual.head.pct', { usual: words(dev.value) })}</small></span>
+    <span class="hd"><span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pctWords(dev.pct)}</span><small data-testid="usual-words">{usualHeadWords(figure, unit)}</small></span>
   {:else}
     <span class="dev" data-testid="usual-dev" data-state="pct" data-pct={dev.pct} use:tip={base}>{pctWords(dev.pct)}</span>
   {/if}
 {:else if dev?.state === 'zero'}
   {#if head}
-    <span class="hd"><small data-testid="usual-words" data-state="zero" use:tip={base}>{t(`usual.head.zero.${unit}`)}</small></span>
+    <span class="hd"><small data-testid="usual-words" data-state="zero" use:tip={base}>{usualHeadWords(figure, unit)}</small></span>
   {:else}
     <span class="dev" data-testid="usual-dev" data-state="zero" use:tip={base}>{t('usual.zero')}</span>
   {/if}
 {:else if dev?.state === 'unknown' && head && dev.reason === 'short_history'}
-  <span class="hd"><small data-testid="usual-words" data-state="unknown" data-reason="short_history">{t('usual.head.unknown.history', { age: tn('unit.days', dev.ageDays ?? 0), need: DAYS_NEEDED })}</small></span>
+  <span class="hd"><small data-testid="usual-words" data-state="unknown" data-reason="short_history">{usualHeadWords(figure, unit)}</small></span>
 {:else if dev?.state === 'unknown' && head && dev.reason === 'few_days'}
-  <span class="hd"><small data-testid="usual-words" data-state="unknown" data-reason="few_days">{t('usual.head.unknown.days', { days: dev.days, need: DAYS_MIN })}</small></span>
+  <span class="hd"><small data-testid="usual-words" data-state="unknown" data-reason="few_days">{usualHeadWords(figure, unit)}</small></span>
 {/if}
 
 <style>

@@ -339,12 +339,13 @@ test.describe('en-tête', () => {
   test('the header gains the messages kept, the size of a copy and on disk, the real retention against the set one, the last message', async ({ page }) => {
     await retentionSummary(page, 'paiements.transactions', 'size');
     await expect(page.getByTestId('topic-kept')).toContainText('≈');
-    await expect(page.getByTestId('topic-kept')).toContainText('Messages gardés');
-    await expect(page.getByTestId('topic-copy-size')).toContainText('Taille, une copie');
-    await expect(page.getByTestId('topic-copy-size')).toContainText('sur disque');
+    await expect(page.getByTestId('topic-kept')).toHaveAttribute('title', /Messages gardés/);
+    await expect(page.getByTestId('topic-copy-size')).toHaveAttribute('title', /Taille, une copie/);
+    await expect(page.getByTestId('topic-copy-size')).toHaveAttribute('title', /sur disque/);
+    await expect(page.getByTestId('topic-copy-size')).toContainText('une copie');
     const head = page.getByTestId('topic-retention');
     await expect(head).toContainText('réels');
-    await expect(head).toContainText('Rétention : suppression · 7 j, 50 GiB par partition réglés');
+    await expect(head).toHaveAttribute('title', /Rétention : suppression · 7 j, 50 GiB par partition réglés/);
     // No raw value of the policy (« delete ») in the header.
     await expect(head).not.toContainText('delete');
     await expect(page.getByTestId('topic-last-message')).toContainText('il y a');
@@ -355,10 +356,10 @@ test.describe('en-tête', () => {
   test('a compacted topic says compaction, and one without limit says so', async ({ page }) => {
     await retentionSummary(page, 'audit-log', 'compacted');
     await expect(page.getByTestId('topic-retention')).toContainText('compacté');
-    await expect(page.getByTestId('topic-retention')).toContainText('dernière valeur de chaque clé gardée');
+    await expect(page.getByTestId('topic-retention')).toHaveAttribute('title', /dernière valeur de chaque clé gardée/);
     await retentionSummary(page, 'journal.applicatif', 'unlimited');
     await expect(page.getByTestId('topic-retention')).toContainText('sans limite');
-    await expect(page.getByTestId('topic-retention')).toContainText('ni temps ni taille');
+    await expect(page.getByTestId('topic-retention')).toHaveAttribute('title', /ni temps ni taille/);
   });
 
   test('at a past date the four figures say that they are live only', async ({ page }) => {

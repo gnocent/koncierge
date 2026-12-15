@@ -264,6 +264,7 @@ func TestTopicAddress(t *testing.T) {
 		{"partitions", "balance", "partitions", "balance"},
 		{"partitions", "placement", "partitions", "placement"},
 		{"summary", "", "summary", ""},
+		{"description", "", "description", ""},
 		{"activity", "curves", "activity", "curves"},
 	} {
 		tab, view, err := topicAddress(c.tab, c.view)

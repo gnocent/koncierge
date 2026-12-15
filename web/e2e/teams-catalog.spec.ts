@@ -206,7 +206,7 @@ test.describe('the catalogue', () => {
     const headers = await as(request, 'admin');
     await request.put(`${api}/topics/orders/catalog`, { data: { description: '', tags: [] }, headers });
     try {
-      await page.goto('/c/atelier/t/orders');
+      await page.goto('/c/atelier/t/orders?tab=description');
       await expect(page.getByTestId('topic-catalog')).toContainText('Pas encore de description');
       await page.getByTestId('catalog-edit').click();
       await expect(page.getByTestId('catalog-edit')).toHaveCount(0);
@@ -260,7 +260,7 @@ test.describe('the catalogue', () => {
       expect(update.details).toEqual({ before: { description: '', tags: [] }, after: { description: 'Commandes de la boutique, une ligne par commande.', tags: ['pii', 'ventes'] } });
 
       // Emptying it removes the entry.
-      await page.goto('/c/atelier/t/orders');
+      await page.goto('/c/atelier/t/orders?tab=description');
       await page.getByTestId('catalog-edit').click();
       await page.getByTestId('catalog-description-input').fill('');
       await page.getByTestId('catalog-tags-input').fill('');
@@ -280,7 +280,7 @@ test.describe('the catalogue', () => {
       await login(page, 'alice');
 
       // Reader of atelier: the text and the tags, no button.
-      await page.goto('/c/atelier/t/payments');
+      await page.goto('/c/atelier/t/payments?tab=description');
       await expect(page.getByTestId('catalog-description')).toHaveText('Paiements reçus.');
       await expect(page.getByTestId('catalog-tag-pii')).toBeVisible();
       await expect(page.getByTestId('catalog-edit')).toHaveCount(0);
@@ -291,12 +291,12 @@ test.describe('the catalogue', () => {
       expect((await (await request.get(`${api}/topics/payments`)).json()).summary.description).toBe('Paiements reçus.');
 
       // A topic with no entry shows nothing to a reader.
-      await page.goto('/c/atelier/t/clickstream');
+      await page.goto('/c/atelier/t/clickstream?tab=description');
       await expect(page.getByRole('heading', { name: 'clickstream' })).toBeVisible();
       await expect(page.getByTestId('topic-catalog')).toHaveCount(0);
 
       // Operator of banc: the button is there.
-      await page.goto('/c/banc/t/payments');
+      await page.goto('/c/banc/t/payments?tab=description');
       await expect(page.getByTestId('catalog-edit')).toBeVisible();
       await page.getByTestId('catalog-edit').click();
       await page.getByTestId('catalog-description-input').fill('Paiements du banc.');

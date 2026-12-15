@@ -229,19 +229,19 @@ test('the secrets of a configuration are masked, a reference to a secret is not,
 });
 
 test('a topic and a group name the connectors that work on them, with a link', async ({ page }) => {
-  await page.goto('/c/atelier/t/orders');
+  await page.goto('/c/atelier/t/orders?tab=description');
   await expect(page.getByTestId('connector-mention')).toHaveText(['orders-source']);
   await expect(page.getByTestId('connector-mentions')).toContainText('Connecteurs de Kafka Connect sur ce topic');
-  await page.goto('/c/atelier/t/payments');
+  await page.goto('/c/atelier/t/payments?tab=description');
   const mention = page.getByTestId('connector-mention');
   await expect(mention).toHaveText(['warehouse-sink']);
   await mention.click();
   await expectConnectorUrl(page, 'atelier', 'main', 'warehouse-sink', undefined, {}, true);
   await expect(page.getByTestId('connector-name')).toHaveText('warehouse-sink');
 
-  await page.goto('/c/atelier/t/clickstream');
+  await page.goto('/c/atelier/t/clickstream?tab=description');
   await expect(page.getByTestId('connector-mention')).toHaveText(['clickstream-archive']);
-  await page.goto('/c/atelier/t/audit-log');
+  await page.goto('/c/atelier/t/audit-log?tab=description');
   await expect(page.getByTestId('connector-mention')).toHaveText(['audit-sink']);
   await expect(page.getByTestId('connector-mention')).toHaveAttribute('data-health', 'FAILED');
   // A topic no connector works on, and a cluster without Connect, say nothing.

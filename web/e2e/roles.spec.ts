@@ -59,7 +59,7 @@ test('where she only reads, nothing is offered to change; where she operates, wh
   // atelier is open to actions, but she is a reader of it: no button, the API refuses.
   for (const path of ['/c/atelier/t/orders', '/c/atelier/g/analytics', '/c/atelier/org?tab=topics&as=table']) {
     await page.goto(path);
-    await expect(page.locator('main table, main [data-testid="topic-readers"], main [data-testid="group-positions"], main [data-testid="group-flow-view"]').first()).toBeVisible();
+    await expect(page.locator('main table, main [data-testid="topic-fil"], main [data-testid="group-positions"], main [data-testid="group-flow-view"]').first()).toBeVisible();
     // The annotation is written in Koncierge, its locked button says why: it is no gesture on the cluster.
     await expect(page.locator('main .act:not([data-go]):not(.more):not(.cam):not(.xbtn):not([data-testid="object-annotate-locked"])')).toHaveCount(0);
   }

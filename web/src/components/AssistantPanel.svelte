@@ -475,6 +475,8 @@
   textarea {
     flex: 1;
     resize: none;
+    /* The time bar is fixed at the bottom of the window: a browser that brings the focused input into view must stop above it. */
+    scroll-margin-bottom: calc(var(--foot-h, 0px) + var(--s3));
     font: inherit;
     font-size: 0.88rem;
     background: var(--surface);

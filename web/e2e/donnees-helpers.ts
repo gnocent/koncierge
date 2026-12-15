@@ -29,16 +29,16 @@ const PANE_OF: Record<string, string> = { placement: 'partitions', history: 'act
 
 const isCurrent = async (c: Locator): Promise<boolean> => (await c.getAttribute('aria-pressed')) === 'true' || (await c.getAttribute('aria-expanded')) === 'true' || (await c.getAttribute('aria-current')) !== null;
 
-/** The tabs of the topic are drawn (or, off a topic page, the command given); true once the six panes are there (`topic-tab-summary`), false on the eleven tabs of the v33 and off a topic. */
-async function sixPanes(page: Page, or?: Locator): Promise<boolean> {
+/** The tabs of the topic are drawn (or, off a topic page, the command given); true once the seven panes are there (`topic-tab-summary`), false on the eleven tabs of the v33 and off a topic. */
+async function sevenPanes(page: Page, or?: Locator): Promise<boolean> {
   const tabs = page.getByTestId('topic-tab-messages');
   await (or ? tabs.or(or) : tabs).first().waitFor();
   return (await page.getByTestId('topic-tab-summary').count()) > 0;
 }
 
-/** Opens a pane or a view of the topic (`placement`, `history`, `curves`, `schemas`, `access`, `masking`, or a pane): with the six panes, opens the pane that holds a view first; nothing to do if it is already the current one. */
+/** Opens a pane or a view of the topic (`placement`, `history`, `curves`, `schemas`, `access`, `masking`, or a pane): with the seven panes, opens the pane that holds a view first; nothing to do if it is already the current one. */
 export async function topicTab(page: Page, name: string): Promise<void> {
-  if (PANE_OF[name] && (await sixPanes(page))) {
+  if (PANE_OF[name] && (await sevenPanes(page))) {
     const pane = page.getByTestId(`topic-tab-${PANE_OF[name]}`);
     if (!(await isCurrent(pane))) await pane.click();
   }
@@ -69,7 +69,7 @@ const SHARED_ACT: Record<string, string> = { 'topic-delete-action': 'summary', '
 /** Clicks a gesture of the topic (its `data-testid`). On the eleven tabs of the v33 every gesture is in the header: nothing else is clicked. With the six panes, its pane is opened first. Returns the command. */
 export async function topicAct(page: Page, testid: string): Promise<Locator> {
   const act = page.getByTestId(testid).first();
-  const six = await sixPanes(page, act);
+  const six = await sevenPanes(page, act);
   const pane = six ? (PANE_OF_ACT[testid] ?? (SHARED_ACT[testid] && !(await act.isVisible()) ? SHARED_ACT[testid] : undefined)) : undefined;
   if (pane) {
     const tab = page.getByTestId(`topic-tab-${pane}`);

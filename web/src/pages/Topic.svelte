@@ -26,7 +26,7 @@
   import { paneQuery } from '../lib/topicPanes';
   import { parseMarksScope } from '../lib/marks';
   import { MarksRead, provideMarks } from '../lib/marksRead.svelte';
-  import { api, type ActionBody, type ClusterMap, type Flow, type Grid, type TopicDetail, type TopicMasking as Masking, type TopicTimeline } from '../lib/api';
+  import { api, type ActionBody, type ClusterMap, type CurvePoint, type Flow, type Grid, type TopicDetail, type TopicMasking as Masking, type TopicTimeline } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { preparedPlan } from '../lib/plan.svelte';
   import { topicPlanAction } from '../lib/topicPlans';
@@ -34,7 +34,9 @@
   import { hiding } from '../lib/masking';
   import { num, shortTime } from '../lib/format';
   import { periodColumns } from '../lib/period';
+  import { bandOff } from '../lib/usualBand';
   import Config from './topic/Config.svelte';
+  import Description from './topic/Description.svelte';
   import Partitions, { type PartSeries } from './topic/Partitions.svelte';
   import Summary from './topic/Summary.svelte';
   import TopicFuture, { futureOf } from '../components/TopicFuture.svelte';
@@ -46,6 +48,7 @@
   import type { Snippet } from 'svelte';
   import ViewSwitch from '../components/frame/ViewSwitch.svelte';
   import { t, tn, type Key } from '../lib/i18n';
+  import { identityOf } from '../lib/topicFilBand';
   import { Poll } from '../lib/poll.svelte';
   import { enc, router } from '../lib/router.svelte';
 
@@ -80,23 +83,36 @@
   let topicAt = $state(0);
   let map = $state.raw<ClusterMap | null>(null);
   let flow = $state.raw<Flow | null>(null);
+  // The usual produced rate by hour for the thread (points of `usual-band`, `topic_end`, msg/s); empty when not asked or not known.
+  let usualPts = $state.raw<CurvePoint[]>([]);
+  // The size of a copy of the topic over the window of the thread (`topic_bytes`): the points, whether it is being read, the error.
+  let sizePts = $state.raw<CurvePoint[]>([]);
+  let sizeBusy = $state(false);
+  let sizeError = $state<string | undefined>(undefined);
+  let sizeTry = $state(0);
+  const sizeRetry = () => sizeTry++;
   // The alerts under way that name this topic (the shortcut « Alertes (n) » of the Résumé); undefined while unknown.
   let alertsN = $state<number | undefined>(undefined);
   // The alerts of the groups name a group, which may bear the name of a topic: they do not count here. They are read on the Résumé only.
   const GROUP_ALERTS = new Set(['stopped_with_lag', 'growing_lag', 'group_stuck', 'group_no_position', 'group_rebalancing', 'group_emptied', 'group_coordinator_lost', 'members_unbalanced']);
 
   $effect(() => {
-    const [c, n, d] = [cluster, name, at];
+    const [c, n, d, th] = [cluster, name, at, filOn ? periodColumns(win) : null];
     untrack(() => {
       register(poll);
       poll.start(async (signal) => {
-        const [a, b, f, al] = await Promise.all([
+        const to = d ?? Date.now();
+        const [a, b, f, al, ub] = await Promise.all([
           api.topic(c, n, d, signal),
           api.map(c, d, signal),
-          api.flow(c, { topic: n }, d, signal).catch(() => null),
+          // The thread asks for the series over its window (as the group does); otherwise the call is the plain one.
+          api.flow(c, th ? { topic: n, series: '1', cols: String(th.cols), from: String(to - th.cols * th.step * 1000), to: String(to) } : { topic: n }, d, signal).catch(() => null),
           d === undefined && tab === 'summary' ? api.alerts(c, signal).catch(() => null) : null,
+          // What the topic usually produces, hour by hour (msg/s): live only, and a failure is an empty list.
+          th && d === undefined && bandOff('topic_end', n, th.cols * th.step * 1000) === undefined ? api.usualBand(c, 'topic_end', n, to - th.cols * th.step * 1000, to, signal).catch((): CurvePoint[] => []) : [],
         ]);
         if (signal.aborted) return;
+        usualPts = ub;
         if (d !== undefined) alertsN = undefined;
         else if (al) alertsN = (al.items ?? []).filter((x) => !x.gone && !GROUP_ALERTS.has(x.kind) && (x.subject === n || x.items?.includes(n))).length;
         topic = a;
@@ -106,6 +122,33 @@
       }, d === undefined);
     });
     return () => poll.stop();
+  });
+
+  // The reservoir lane of the thread: read on its own, so that its failure leaves the other lanes intact. Live, it is read again at the
+  // pace of the series of the flow; the busy mark and the error only change on the first read and on a retry (no jump on a plain turn).
+  const sizeLoad = new Poll();
+  $effect(() => {
+    const [c, n, d, th] = [cluster, name, at, filOn ? periodColumns(win) : null, sizeTry];
+    if (!th) return;
+    untrack(() => {
+      sizeBusy = true;
+      sizeLoad.start(async (signal) => {
+        const to = d ?? Date.now();
+        try {
+          const r = await api.curve(c, 'topic_bytes', n, to - th.cols * th.step * 1000, to, d, signal);
+          if (signal.aborted) return;
+          sizePts = r;
+          sizeError = undefined;
+        } catch (e) {
+          if (signal.aborted) return;
+          // A failure on a refresh keeps what is drawn; on the first read (or a retry) it says its message.
+          if (!sizePts.length || sizeError !== undefined || sizeBusy) { sizePts = []; sizeError = e instanceof Error ? e.message : String(e); }
+        } finally {
+          if (!signal.aborted) sizeBusy = false;
+        }
+      }, d === undefined);
+    });
+    return () => sizeLoad.stop();
   });
 
   // The brokers that can hold a copy of a new topic.
@@ -120,11 +163,10 @@
   // for the rest (the head falls back on the flow where the list has none), the slices of 5 minutes at a date.
   const producedOver: RateWindow = $derived(at !== undefined ? 'slice' : topic?.summary.rate !== undefined ? 'last' : 'flux');
   const readOver: RateWindow = $derived(at === undefined ? 'flux' : 'slice');
-  const read = $derived(flow && flow.groups_total > 0 ? { n: readers.reduce((a, g) => a + g.rate, 0), groups: flow.groups_total } : null);
 
-  // The six panes of the topic (lot D, decision 1 of the plan): `tab` names the pane, `view` the view or the block shown in it.
+  // The seven panes of the topic (lot D, decision 1 of the plan): `tab` names the pane, `view` the view or the block shown in it.
   // The schemas of the topic are a block of the settings, there when its cluster declares a Schema Registry.
-  const PANES = ['summary', 'messages', 'partitions', 'consumers', 'config', 'activity'] as const;
+  const PANES = ['summary', 'description', 'messages', 'partitions', 'consumers', 'config', 'activity'] as const;
   const withSchemas = $derived(!!clusters.byId(cluster)?.schema_registry);
 
   // What the masking rules hide of this topic, and whether this account is exempted: read once per topic,
@@ -156,6 +198,8 @@
   const hidden = $derived(hiding(masking).length);
   const tab = $derived((PANES as readonly string[]).includes(router.query.get('tab') ?? '') ? router.query.get('tab')! : 'summary');
   const view = $derived(router.query.get('view'));
+  // The thread is the Activité pane (`view=fil` is still accepted and changes nothing): only then are the series (and the usual band) asked for. `filOn` is part of what the poll watches, so a change between Activité and another pane restarts the poll (one read with or without the series); between two other panes it does not.
+  const filOn = $derived(tab === 'summary');
   // What each pane shows by `view`: the history and the curves in Activity, the blocks in the settings.
   const inActivity = $derived(tab === 'activity' && (view === 'history' || view === 'changes' || view === 'curves' ? view : 'feed'));
   const inConfig = $derived(tab === 'config' && view !== null && ['schemas', 'access', 'masking'].includes(view) && (view !== 'schemas' || withSchemas) ? view : null);
@@ -185,7 +229,7 @@
   provideMarks(markRead);
   const marksScope = $derived(parseMarksScope(router.query.get('marks')));
   $effect(() => {
-    if (inActivity !== 'curves') return;
+    if (inActivity !== 'curves' && !filOn) return;
     const [c, n, d, w, sc] = [cluster, name, at, win, marksScope];
     untrack(() => markRead.start(c, 'topic', n, sc, d, w));
     return () => markRead.stop();
@@ -344,6 +388,7 @@
   // The bar of each pane (lot D, b12): the gestures it carries, in order; the dangerous ones go after the separator. The follow-up (photo, note) is on every pane.
   const BAR: Record<(typeof PANES)[number], string[]> = {
     summary: ['partitions', 'align', 'delete'],
+    description: [],
     messages: ['produce', 'replay', 'copy', 'purge'],
     partitions: ['reassign', 'replication', 'leaders', 'partitions'],
     consumers: ['align'],
@@ -509,6 +554,26 @@
   {@render views()}
   {#if tab === 'messages'}
     <TopicMessages {cluster} {name} {at} canWrite={shut === null} {masking} bind:producing />
+  {:else if tab === 'description'}
+    <Description
+      {topic}
+      {cluster}
+      {base}
+      {name}
+      {at}
+      {win}
+      editable={editable && at === undefined}
+      {keep}
+      {readOver}
+      {readers}
+      identity={identityOf(topic.summary, topic.retention, at !== undefined, readers.length)}
+      {flow}
+      {map}
+      load={(sig) => api.topicConfig(cluster, name, sig)}
+      onsaved={(e) => {
+        if (topic) topic = { ...topic, summary: { ...topic.summary, description: e.description || undefined, tags: e.tags.length ? e.tags : undefined } };
+      }}
+    />
   {:else if tab === 'activity'}
     <Activity {cluster} {base} {name} {at} {win} {keep} {topic} mode={inActivity || 'feed'} {partition} before={Number(router.query.get('before')) || undefined} {marksScope} {markRead} {produced} {timeline} {choose} onmode={(m) => toView(m === 'feed' ? null : m)} />
   {:else if inConfig === 'masking'}
@@ -562,21 +627,19 @@
     {at}
     editable={editable && at === undefined}
     {keep}
-    {produced}
     {producedOver}
-    {read}
-    {readOver}
-    {readers}
     {flow}
+    {usualPts}
+    {sizePts}
+    {sizeBusy}
+    {sizeError}
+    onSizeRetry={sizeRetry}
+    reader={router.query.get('reader')}
     {timeline}
-    {win}
     alerts={alertsN}
     mute={at === undefined && poll.status === 'failed' ? { since: shortTime(topic.at) } : undefined}
     oncritical={(v) => {
       if (topic) topic = { ...topic, summary: { ...topic.summary, critical: v || undefined } };
-    }}
-    onsaved={(e) => {
-      if (topic) topic = { ...topic, summary: { ...topic.summary, description: e.description || undefined, tags: e.tags.length ? e.tags : undefined } };
     }}
   />
   {/if}

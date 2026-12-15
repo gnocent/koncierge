@@ -448,10 +448,11 @@ test('the page of a topic shows where its partitions are, a hover lights their r
   await expect(page.getByTestId('topic-broker-5')).not.toHaveClass(/\blit\b/);
 
   // The groups that read it are on the Résumé.
-  await page.goto('/c/demo/t/hot-events');
+  await page.goto('/c/demo/t/hot-events?tab=description');
   await expect(page.getByTestId('topic-readers')).toContainText('Aucun consumer group');
-  await page.goto('/c/demo/t/orders');
+  await page.goto('/c/demo/t/orders?tab=description');
   await expect(page.getByTestId('topic-reader-billing')).toBeVisible();
+  await page.goto('/c/demo/t/orders');
   await page.getByTestId('topic-flow').click();
   await expect(page).toHaveURL(/\/flow\?topic=orders/);
   await expect(page.getByTestId('flow')).toHaveAttribute('data-level', 'topic');

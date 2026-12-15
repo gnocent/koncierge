@@ -37,7 +37,7 @@ function answer(n: number, rates: number[] | null, groups: Record<string, { stat
 }
 
 test.describe('the columns of S-1', () => {
-  test('up to 12 partitions the middle column draws them, in numeric order, and the producer link is split by their measured rates', () => {
+  test('up to PARTS_MAX partitions the middle column draws them, in numeric order, and the producer link is split by their measured rates', () => {
     const rates = [10, 30, 60, 0];
     const c = topicFlowColumns(answer(4, rates, { billing: { rate: 50 } }))!;
     expect(c.folded).toBe(false);
@@ -49,7 +49,10 @@ test.describe('the columns of S-1', () => {
     expect(Math.max(...c.links.map((l) => l.weight))).toBe(1);
   });
   test('without a measured partition the share is even; partitions sort as numbers, not as text', () => {
-    const c = topicFlowColumns(answer(PARTS_MAX, null, { a: { rate: 12 } }))!;
+    // Partitions named up to 11 whatever PARTS_MAX is (6 since 0.38, 12 before): as text, 10 and 11 would come before 6.
+    const a = answer(PARTS_MAX, null, { a: { rate: 12 } });
+    a.brokers = a.brokers!.map((n, i) => ({ ...n, name: String(i + 12 - PARTS_MAX) }));
+    const c = topicFlowColumns(a)!;
     expect(c.middle.map((n) => n.name).slice(-2)).toEqual(['10', '11']);
     const prod = c.links.filter((l) => l.kind === 'produced');
     expect(prod).toHaveLength(PARTS_MAX);
@@ -57,7 +60,7 @@ test.describe('the columns of S-1', () => {
     const reads = c.links.filter((l) => l.kind === 'read');
     expect(reads.reduce((s, l) => s + l.rate, 0)).toBeCloseTo(12);
   });
-  test('beyond 12 partitions the topic node stands in the middle, producers write to it and the reads are added up by group', () => {
+  test('beyond PARTS_MAX partitions the topic node stands in the middle, producers write to it and the reads are added up by group', () => {
     const c = topicFlowColumns(answer(PARTS_MAX + 1, null, { a: { rate: 13, state: 'ok' }, b: { rate: 26, state: 'bad' } }))!;
     expect(c.folded).toBe(true);
     expect(c.partitions).toBe(PARTS_MAX + 1);

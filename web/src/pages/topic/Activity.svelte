@@ -3,6 +3,7 @@
   // Historique, Changements: one at a time, the table of the changes last) and the view chosen. The page gives the topic, the date, the
   // window, the marks and the partition, and keeps what is shared between panes (`partition`, `marks`, `before`).
   import Activity from '../../components/Activity.svelte';
+  import TimeStrip from '../../components/TimeStrip.svelte';
   import PartitionChrono from '../../components/PartitionChrono.svelte';
   import Indicators, { type Indicateur } from '../../components/frame/Indicators.svelte';
   import ViewSwitch, { type ViewItem } from '../../components/frame/ViewSwitch.svelte';
@@ -88,11 +89,31 @@
 {:else if mode === 'curves'}
   <div data-testid="activity-block-curves"><Curves {cluster} {base} {name} {at} {win} {keep} {topic} {partition} {marksScope} {markRead} {choose} /></div>
 {:else}
+  <section class="panel zone" aria-label={t('log.title')} data-testid="topic-log-block">
+    <header><h2>{t('log.title')}</h2></header>
+    {#if timeline}
+      <TimeStrip tl={timeline} commits={new Map()} colours={new Map()} stateOf={() => undefined} lags={new Map()} aggregate={timeline.items.length > 12} canRead={false} />
+    {:else}
+      <p class="muted">{t('common.loading')}</p>
+    {/if}
+  </section>
   <div data-testid="activity-block-events"><Activity {cluster} kind="topic" {name} {at} {win} {before} /></div>
   <p class="more"><a href={keep(`${base}/events`, { subject: name, of: 'topic' })} data-testid="activity-events-link">{t('donnees.act.events')} ↗</a></p>
 {/if}
 
 <style>
+  .zone {
+    padding: var(--s2) var(--s3) var(--s3);
+    margin-bottom: var(--s3);
+    min-width: 0;
+  }
+  .zone header {
+    margin-bottom: var(--s2);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--t3);
+  }
   .more {
     margin: var(--s2) 0 0;
   }
