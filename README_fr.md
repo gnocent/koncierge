@@ -42,7 +42,7 @@ Pensé pour ceux qui exploitent Kafka : administrateurs, SRE et utilisateurs ava
 
 ## Un aperçu
 
-**Le tour en deux minutes** : [voir la vidéo](https://github.com/gnocent/koncierge/releases/download/v0.37.0/koncierge-demo-fr.mp4), tournée sur la démo simulée.
+**Le tour en deux minutes** : [voir la vidéo](https://github.com/gnocent/koncierge/releases/download/v0.39.0/koncierge-demo-fr.mp4), tournée sur la démo simulée.
 
 **Un cluster, tel qu'il est.** Racks, machines, brokers, disques et partitions, avec les risques d'abord.
 
@@ -67,6 +67,11 @@ largeur dit le débit et la couleur ce qui ne va pas, d'une famille de topics ju
 partition par partition, et à quel point il est rempli. Un seul dessin, un seul axe de temps.
 
 <p align="center"><img src="docs/assets/topic-fil-fr.png" alt="La première vue d'un topic : débits produit et lu dans le temps avec le retard entre les deux, ses consumer groups, ses partitions et sa taille"></p>
+
+**Un consumer group, dans le temps.** Ce qu'il lit face à ce que ses topics reçoivent, topic par topic et membre par membre, le retard de
+chaque partition et ce qui attend d'être lu. Le même dessin, du côté du lecteur.
+
+<p align="center"><img src="docs/assets/group-fil-fr.png" alt="La première vue d'un consumer group : débits lu et produit dans le temps avec le retard entre les deux, ses topics, ses membres par machine, ses partitions et ce qui attend"></p>
 
 **Demandez à l'assistant.** Une question en langage courant, une réponse avec les chiffres du cluster et un graphique.
 
@@ -120,15 +125,15 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.38, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.38 l'ont été par les suites de tests
+Version 0.39, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.39 l'ont été par les suites de tests
 complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc. Koncierge n'a pas
 encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- La même première vue, dessinée dans le temps, pour un consumer group, un broker, un rack et une machine.
+- La même première vue, dessinée dans le temps, pour un broker, un rack et une machine.
 - Un seul verdict par objet d'un écran à l'autre, une seule échelle de niveaux, un seul dessin du bandeau d'indicateurs.
 - Un point `/metrics` et un webhook authentifié.
 

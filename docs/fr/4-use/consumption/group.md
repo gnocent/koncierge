@@ -1,20 +1,31 @@
 # Un consumer group
 
-La page d'un groupe ; la lecture d'un topic par le groupe s'ouvre dessous.
+La page d'un groupe ; la lecture d'un topic par le groupe s'ouvre dessous. Six volets ; elle s'ouvre sur **Activité**.
 
 ## Les volets
 
-- **Résumé** : le flux du groupe, son mot d'état et ses verdicts (une partition bloquée depuis une date, une partition
-  chaude qui porte plus de la moitié du retard).
-- **Retard** : le retard par topic, sur une seule échelle absolue : **Carte** (par partition, groupé par topic), **Temps**,
-  **Rétention** (un groupe que la rétention rattrape est signalé avant qu'il perde des messages), **Courbes**, **Heatmap**,
-  **Tableau**.
-- **Membres** : **Répartition** (la part que porte chaque membre face à la part équitable), **Carte**, **Machines**,
+- **Activité** : d'abord les alertes (coordinateur perdu, partitions bloquées, verdict quand il n'est pas sain, gestion
+  manuelle, bannière des rééquilibrages), une ligne d'identité (état, protocole, stratégie, membres et machines, topics lus,
+  partitions, coordinateur), un bandeau de cinq tuiles (Charge, Entrant / sortant, Retard, Taille, Équilibre, chacune avec sa
+  mini-courbe) et le fil : un axe de temps commun et cinq couloirs. **Flux** : le produit dans les topics lus au-dessus de
+  l'axe, le lu par le groupe en miroir au-dessous, le retard entre les deux, et le ruban lu qui se divise vers les machines.
+  **Topics lus** : une ligne par topic, teintée par son retard ; un clic isole le topic. **Membres** : une ligne par membre,
+  groupés par machine, teinte = débit lu, avec l'écart du moment (« de X à Y msg/s (×n) »). **Partitions** : le retard converti
+  en durée, avec à droite le retard du moment, le pic de la fenêtre et la légende (0 / 1 min / 5 min / 15 min +).
+  **Réservoir** : ce qui reste à lire et la marge avant perte.
+- **Description** : ce qu'est le groupe : identité, le flux du groupe (topics lus, le groupe, puis machines ou partitions et
+  membres, avec un volet de droite), le coordinateur et le leader, les clients et mentions (Connect, Streams),
+  l'**Assignation** (une case par partition d'un topic, colorée par membre), les réglages essentiels (protocole, stratégie,
+  session timeout), et les cartes Accès et Équipe. Un groupe share n'a pas de volet Description.
+- **Retard** : s'ouvre sur le verdict (« Sain » ou ce qui ne va pas) et une bande de chiffres, puis le retard par topic, sur une
+  seule échelle absolue : **Carte** (par partition, groupé par topic), **Temps**, **Rétention** (un groupe que la rétention
+  rattrape est signalé avant qu'il perde des messages), **Courbes**, **Heatmap**, **Tableau**.
+- **Membres** : **Répartition** (la part que porte chaque membre face à la part équitable), **Carte**, **Machines**,
   **Temps**, **Tableau**. Les groupes qui s'assignent eux-mêmes leurs partitions sont reconnus, et jugés sur leurs positions.
-- **Réglages** : « Qui y a accès » (les ACL qui touchent le groupe, comme Kafka les calcule), les règles d'alerte qui le
+- **Réglages** : « Qui y a accès » (les ACL qui touchent le groupe, comme Kafka les calcule), les règles d'alerte qui le
   surveillent avec un lien pour en créer une, et un lien vers les positions enregistrées.
-- **Activité** : les commits (**Barres** ou **Tableau**), les rééquilibrages (**Ruban**) et les événements ; les dates exactes
-  viennent du topic interne des offsets quand Koncierge peut le lire, sinon des captures, et l'écran dit lesquelles.
+- **Historique** : les commits (**Barres** ou **Tableau**), les rééquilibrages en entier (**Ruban**) et les événements ; les
+  dates exactes viennent du topic interne des offsets quand Koncierge peut le lire, sinon des captures, et l'écran dit lesquelles.
 
 ## Deux grandeurs, jamais mélangées
 

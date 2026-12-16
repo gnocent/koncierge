@@ -40,7 +40,7 @@ Made for those who run Kafka: administrators, SREs and power users.
 
 ## A look inside
 
-**The two-minute tour**: [watch the video](https://github.com/gnocent/koncierge/releases/download/v0.37.0/koncierge-demo.mp4), shot on the simulated demo.
+**The two-minute tour**: [watch the video](https://github.com/gnocent/koncierge/releases/download/v0.39.0/koncierge-demo.mp4), shot on the simulated demo.
 
 **One cluster, as it stands.** Racks, hosts, brokers, disks and partitions, with the risks first.
 
@@ -65,6 +65,11 @@ coloured by what is wrong, from a family of topics down to a partition.
 partition by partition, and how full it is. One drawing, one time axis.
 
 <p align="center"><img src="docs/assets/topic-fil.png" alt="The first view of a topic: produced and read rates over time with the lag between them, its consumer groups, its partitions and its size"></p>
+
+**One consumer group, over time.** What it reads against what its topics take in, topic by topic and member by member, the lag of each
+partition and what waits to be read. The same drawing, from the side of the reader.
+
+<p align="center"><img src="docs/assets/group-fil.png" alt="The first view of a consumer group: read and produced rates over time with the lag between them, its topics, its members by host, its partitions and what waits"></p>
 
 **Ask the assistant.** A question in plain words, an answer with the cluster's figures and a chart.
 
@@ -118,15 +123,15 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.38, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
-TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.38 were checked by the full test
+Version 0.39, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.39 were checked by the full test
 suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench. It has not run
 on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- The same first view, drawn over time, for a consumer group, a broker, a rack and a host.
+- The same first view, drawn over time, for a broker, a rack and a host.
 - One verdict per object from one screen to the next, one scale of levels, one design of the indicator strip.
 - A `/metrics` endpoint and an authenticated webhook.
 

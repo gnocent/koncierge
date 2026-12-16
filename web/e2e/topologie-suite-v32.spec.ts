@@ -75,7 +75,7 @@ test.describe('page', () => {
   });
 
   test('8d et 8i : la phrase de retraitement et les brokers qui mènent ses partitions', async ({ page }) => {
-    await page.goto(groupUrl('suite', 'invoice-batcher', 'flow'));
+    await page.goto(groupUrl('suite', 'invoice-batcher', 'description'));
     await expect(page.getByTestId('group-reprocess')).toHaveText(/^Le consumer group valide toutes les .+ : un arrêt brutal lui fait relire environ [\d\s\u202f\u00a0]+ messages\.$/, { timeout: 30_000 });
     await page.goto(groupUrl('suite', 'invoice-batcher', 'members'));
     await expect(page.getByTestId('group-brokers-phrase')).toHaveText(/^\s*Ses partitions sont menées par \d+ brokers/);
@@ -84,7 +84,7 @@ test.describe('page', () => {
   });
 
   test('8c : le membre statique parti, avec l’heure où sa place expire', async ({ page }) => {
-    await page.goto('/c/suite/g/stock-reconciler');
+    await page.goto('/c/suite/g/stock-reconciler?view=description');
     await expect(page.getByTestId('group-static-gone')).toHaveText(/^Membre statique parti : .+ ne valide plus depuis .+ mais garde ses \d+ partitions\. .+ au plus tôt vers \d{2}:\d{2} : aucun rééquilibrage ne viendra avant\.$/, { timeout: 30_000 });
   });
 

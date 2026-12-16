@@ -496,7 +496,7 @@ test.describe('group', () => {
   });
 
   test('the head of the page says the slope beside the catch-up, the retention deadline, and what coincides', async ({ page }) => {
-    await page.goto('/c/retard/g/ledger-writer');
+    await page.goto('/c/retard/g/ledger-writer?view=topics');
     const slope = page.getByTestId('group-slope');
     await expect(slope).toHaveAttribute('data-trend', 'rising', { timeout: 60_000 });
     await expect(slope).toContainText('+');
@@ -509,7 +509,7 @@ test.describe('group', () => {
     await expect(page.getByTestId('group-retention-left')).toContainText(/dans (moins de )?\d/);
     await expect(page.getByTestId('group-retention-left-link')).toHaveAttribute('href', /(?=.*view=topics)(?=.*sub=retention)/);
     // A group that falls says it, with no coincidence to give.
-    await page.goto('/c/retard/g/reindex-nightly');
+    await page.goto('/c/retard/g/reindex-nightly?view=topics');
     await expect(page.getByTestId('group-slope')).toHaveAttribute('data-trend', 'falling', { timeout: 60_000 });
     await expect(page.getByTestId('group-slope')).toContainText('−');
     await expect(page.getByTestId('group-coincides')).toHaveCount(0);
@@ -517,18 +517,18 @@ test.describe('group', () => {
 
   test('the state is said as in the list, the catch-up has its hour, the slope has the colour of the health', async ({ page }) => {
     // An unlisted state is said Inconnu, Kafka's word in the bubble.
-    await page.goto('/c/retard/g/legacy-importer');
+    await page.goto('/c/retard/g/legacy-importer?view=topics');
     await expect(page.getByTestId('group-state')).toHaveText('Inconnu', { timeout: 60_000 });
     await page.getByTestId('group-state').hover();
     await expect(page.locator('#tip-bubble')).toContainText('Sleepy');
     // The time to empty says its hour, on the page of the group and on its crossing: « ≈ 52 min · vers 11:02 ».
-    await page.goto('/c/retard/g/reindex-nightly');
+    await page.goto('/c/retard/g/reindex-nightly?view=topics');
     await expect(page.getByTestId('group-catchup')).toContainText(/≈ .+ · vers \d{2}:\d{2}/, { timeout: 60_000 });
     await expect(page.getByTestId('group-drain')).toContainText(/vers \d{2}:\d{2}/);
     await page.goto(crossingUrl('retard', 'reindex-nightly', 'retard.orders'));
     await expect(page.getByTestId('crossing-catchup')).toContainText(/≈ .+ · vers \d{2}:\d{2}/, { timeout: 60_000 });
     // The slope has the colour of the health of the group, as the catch-up does: only a rise is coloured.
-    await page.goto('/c/retard/g/ledger-writer');
+    await page.goto('/c/retard/g/ledger-writer?view=topics');
     const slope = page.getByTestId('group-slope');
     await expect(slope).toHaveAttribute('data-trend', 'rising', { timeout: 60_000 });
     await expect(page.getByTestId('group-state')).not.toHaveAttribute('data-state', 'none', { timeout: 60_000 });
@@ -539,7 +539,7 @@ test.describe('group', () => {
 
   test('the flow does not answer: the slope is not coloured on a health that is not known', async ({ page }) => {
     await page.route('**/api/v1/clusters/retard/flow**', (route) => route.abort());
-    await page.goto('/c/retard/g/ledger-writer');
+    await page.goto('/c/retard/g/ledger-writer?view=topics');
     const slope = page.getByTestId('group-slope');
     await expect(slope).toHaveAttribute('data-trend', 'rising', { timeout: 60_000 });
     await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'none');

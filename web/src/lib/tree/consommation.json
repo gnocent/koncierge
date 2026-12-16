@@ -128,6 +128,7 @@
     ],
     "volets": [
       "flow",
+      "description",
       "topics",
       "members",
       "access",

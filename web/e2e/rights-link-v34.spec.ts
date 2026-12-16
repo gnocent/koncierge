@@ -26,7 +26,7 @@ for (const [user, shown] of [['supa', true], ['admin', false]] as const) {
       body.roles.leader_reason = 'no_stream';
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/c/topologie/g/orders-enricher');
+    await page.goto('/c/topologie/g/orders-enricher?view=description');
     await expect(page.getByTestId('group-leader-unknown')).toHaveText('Inconnu');
     await expect(page.getByTestId('group-leader-note')).toContainText('__consumer_offsets');
     await expect(page.getByTestId('group-leader-rights')).toHaveCount(shown ? 1 : 0);

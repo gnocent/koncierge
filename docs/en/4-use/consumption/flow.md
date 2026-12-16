@@ -25,7 +25,7 @@ search reaches the others. An animation follows the rate. A **List** replaces th
 
 ## Shortcuts
 
-A topic opens its page, a group its summary, a broker the Physical view ("Open in Overview").
+A topic opens its page, a group its Activity, a broker the Physical view ("Open in Overview").
 
 ## See also
 

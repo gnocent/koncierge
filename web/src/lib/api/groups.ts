@@ -437,6 +437,8 @@ export interface GroupTopic {
   growing?: boolean;
   /** A commit stands before the start of the log: messages went unread. */
   lost?: boolean;
+  /** The retention caught the group on this topic or is about to. */
+  retention_risk?: boolean;
   /** A share group: why the lag on this topic was not read (`lag` is then 0 for want of a reading). */
   lag_unreadable?: string;
 }

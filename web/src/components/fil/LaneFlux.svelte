@@ -2,7 +2,7 @@
   // The "Flux" lane of the thread of a topic: what is produced above the axis, what is read mirrored below, the lens of the lag between.
   import { onDestroy, type Snippet } from 'svelte';
   import { useFil, type FilReading } from './context';
-  import { lens, niceScale, peak, ribbon, type Cells } from '../../lib/fil';
+  import { band as bandPath, lens, niceScale, peak, ribbon, type Cells } from '../../lib/fil';
   import { lagSeconds } from '../../lib/lagtime';
   import { THRESHOLD } from '../../lib/usual';
   import Lane from './Lane.svelte';
@@ -11,6 +11,10 @@
 
   interface Props {
     produced: Cells;
+    /** The produced ribbon in layers, from the bottom (against the axis) to the top; their sum is `produced`, which keeps the scale. At least two: stacked bands. */
+    layers?: { id: string; label: string; values: Cells }[];
+    /** Prefix of the test ids of the lane. */
+    testid?: string;
     read: Cells;
     lag: Cells;
     usual?: Cells | null;
@@ -32,7 +36,7 @@
     height?: number;
     present?: Snippet;
   }
-  let { produced, read, lag, usual = null, scale, unit, refRate = null, live = true, noReader = false, fmtRate, fmtLag, fmtLagShort, fmtWhenShort, fmtSpan, labels, height = 140, present }: Props = $props();
+  let { produced, layers = [], testid = 'fil-flux', read, lag, usual = null, scale, unit, refRate = null, live = true, noReader = false, fmtRate, fmtLag, fmtLagShort, fmtWhenShort, fmtSpan, labels, height = 140, present }: Props = $props();
 
   const fil = useFil();
   const uid = `flux${Math.random().toString(36).slice(2, 8)}`;
@@ -45,6 +49,21 @@
   const lo = $derived(live && usual ? usual.map((v) => (v == null ? null : (v * (100 - THRESHOLD)) / 100)) : []);
   const hi = $derived(live && usual ? usual.map((v) => (v == null ? null : (v * (100 + THRESHOLD)) / 100)) : []);
   const max = $derived(niceScale(Math.max(0, ...produced.map((v) => v ?? 0), ...read.map((v) => v ?? 0), ...hi.map((v) => v ?? 0))));
+  const stacked = $derived(layers.length >= 2);
+  // The layers' tints: the series in order, without the second one (it is the tint of what is read, below the axis); the remainder
+  // (id "__rest") in the muted tone and out of the count.
+  const TINTS = [1, 3, 4, 5, 6, 7, 8];
+  const tints = $derived.by(() => { let k = 0; return layers.map((l) => (l.id === '__rest' ? 'var(--muted)' : `var(--series-${TINTS[k++ % TINTS.length]})`)); });
+  // The stack: the cumulative sum up to each layer (a hole of the produced ribbon is a hole of the stack), the band between two sums.
+  const stack = $derived.by(() => {
+    if (!stacked) return [];
+    let cum: Cells = produced.map((v) => (v == null ? null : 0));
+    return layers.map((l, i) => {
+      const lower = cum;
+      cum = cum.map((c, col) => (c == null || produced[col] == null ? null : c + (l.values[col] ?? 0)));
+      return { id: l.id, tint: tints[i], paths: bandPath(lower, cum, 1, fil.win, fil.width, axisY - GUT, half, max.max) };
+    });
+  });
   const rp = $derived(ribbon(produced, 1, fil.win, fil.width, axisY - GUT, half, max.max));
   const rr = $derived(hasRead ? ribbon(read, -1, fil.win, fil.width, axisY + GUT, half, max.max) : { segments: [], gaps: [] });
   // Per run of columns that have a usual: the two edges of the band (lines through the centres of the columns) and the veil between them.
@@ -80,11 +99,12 @@
     while (a > 0 && (lag[a - 1] ?? 0) > 0) a--;
     while (b < lag.length - 1 && (lag[b + 1] ?? 0) > 0) b++;
     const xr = fil.x(b) + 8, xl = fil.x(a) - 8;
-    // To the right of the lens when it fits, else to the left; else the lens covers the place of the text: it goes just above the lens.
+    // To the right of the lens when it fits, else to the left; else the lens covers the place of the text: it goes out of the lens, above it, in the gutter.
     if (xr + w <= fil.width) return { text, x: xr, y: axisY + 4, anchor: 'start' };
     if (xl - w >= 0) return { text, x: xl, y: axisY + 4, anchor: 'end' };
     return { text, x: Math.min(Math.max(fil.x(hot.col), w / 2), fil.width - w / 2), y: axisY - LENS - 4, anchor: 'middle' };
   });
+  // The ink of the note: a readable ink of the charter by step of the lens, never the fill tint (green on green is unreadable).
   const yOf = (v: number, dir: 1 | -1) => axisY - dir * (GUT + Math.min(v / max.max, 1) * half);
   const dots = $derived.by(() => {
     const c = fil.cursor;
@@ -96,11 +116,13 @@
   });
 
   const tone = (cls: string): FilReading['tone'] => { const n = Number(cls.slice(1)); return n >= 39 ? 'bad' : n >= 20 ? 'warn' : ''; };
+  const noteInk = $derived.by(() => { const k = hot ? tone(scale.cls(hot.value)) : ''; return k === 'bad' ? 'var(--bad-ink)' : k === 'warn' ? 'var(--warn-ink)' : 'var(--ok-ink)'; });
   const off = fil.register({
     id: 'flux',
     at: (col) => {
       const out: FilReading[] = [];
       if (produced[col] != null) out.push({ label: labels.produced, value: `${fmtRate(produced[col] as number)} ${unit}` });
+      if (stacked && produced[col] != null) for (const l of layers) if (l.values[col] != null) out.push({ label: `· ${l.label}`, value: `${fmtRate(l.values[col] as number)} ${unit}` });
       if (hasRead && read[col] != null) out.push({ label: labels.read, value: `${fmtRate(read[col] as number)} ${unit}` });
       const l = lag[col];
       if (l != null) out.push({ label: labels.lag, value: fmtLag(l), tone: l > 0 ? tone(scale.cls(l)) : '' });
@@ -110,9 +132,13 @@
   onDestroy(off);
 </script>
 
-<Lane title={labels.title} testid="fil-flux" {height} {present}>
+<Lane title={labels.title} {testid} {height} {present}>
   {#snippet legend()}
-    <span class="key"><i class="sw sp"></i>{labels.produced}</span>
+    {#if stacked}
+      {#each layers as l, i (l.id)}<span class="key" data-testid="{testid}-key"><i class="sw" style:background="linear-gradient(180deg, color-mix(in srgb, {tints[i]} 45%, transparent), {tints[i]})"></i>{l.label}</span>{/each}
+    {:else}
+      <span class="key"><i class="sw sp"></i>{labels.produced}</span>
+    {/if}
     <span class="key"><i class="sw sr"></i>{labels.read}</span>
     {#if band.length || !live}<span class="key"><i class="sw su"></i>{live ? labels.usual : labels.usualLive}</span>{/if}
     <span class="key"><i class="sw sl"></i>{labels.lag}</span>
@@ -131,6 +157,9 @@
         </pattern>
         <linearGradient id="{uid}-p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="gp" stop-opacity="0.25" /><stop offset="1" class="gp" stop-opacity="0.8" /></linearGradient>
         <linearGradient id="{uid}-r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="gr" stop-opacity="0.8" /><stop offset="1" class="gr" stop-opacity="0.25" /></linearGradient>
+        {#each stack as b, i (b.id)}
+          <linearGradient id="{uid}-s{i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color={b.tint} stop-opacity="0.45" /><stop offset="1" stop-color={b.tint} stop-opacity="0.9" /></linearGradient>
+        {/each}
         {#if hot}
           <linearGradient id="{uid}-l" gradientUnits="userSpaceOnUse" x1="0" x2={fil.width} y1="0" y2="0">
             {#each lensStops as st, i (i)}<stop offset={st.at} style:stop-color="var(--hm-{st.cls})" />{/each}
@@ -150,10 +179,17 @@
         <line class="grid" x1="0" x2={fil.width} y1={yOf(t, 1)} y2={yOf(t, 1)} />
         {#if hasRead}<line class="grid" x1="0" x2={fil.width} y1={yOf(t, -1)} y2={yOf(t, -1)} />{/if}
       {/each}
-      {#each rp.segments as s (s.from)}<path class="fillp" fill="url(#{uid}-p)" d={s.d} data-testid="fil-flux-produced" /><path class="produced" d={crest(s.d)} />{/each}
-      {#each rr.segments as s (s.from)}<path class="fillr" fill="url(#{uid}-r)" d={s.d} data-testid="fil-flux-read" /><path class="read" d={crest(s.d)} />{/each}
+      {#if stacked}
+        <g data-testid="{testid}-produced">
+          {#each stack as b, i (b.id)}{#each b.paths as d}<path class="layer" fill="url(#{uid}-s{i})" {d} data-testid="{testid}-layer" data-layer={b.id} />{/each}{/each}
+        </g>
+        {#each rp.segments as s (s.from)}<path class="produced top" style:stroke={stack[stack.length - 1].tint} d={crest(s.d)} />{/each}
+      {:else}
+        {#each rp.segments as s (s.from)}<path class="fillp" fill="url(#{uid}-p)" d={s.d} data-testid="{testid}-produced" /><path class="produced" d={crest(s.d)} />{/each}
+      {/if}
+      {#each rr.segments as s (s.from)}<path class="fillr" fill="url(#{uid}-r)" d={s.d} data-testid="{testid}-read" /><path class="read" d={crest(s.d)} />{/each}
       {#each [...rp.gaps, ...rr.gaps] as g}
-        <rect class="gap" x={fil.x(g.from) - fil.width / fil.win.cols / 2} y="0" width={((g.to - g.from + 1) * fil.width) / fil.win.cols} {height} fill="url(#{uid}-h)" data-testid="fil-flux-gap"><title>{labels.noData}</title></rect>
+        <rect class="gap" x={fil.x(g.from) - fil.width / fil.win.cols / 2} y="0" width={((g.to - g.from + 1) * fil.width) / fil.win.cols} {height} fill="url(#{uid}-h)" data-testid="{testid}-gap"><title>{labels.noData}</title></rect>
       {/each}
       {#each band as b, i (i)}
         <path class="veil" fill="url(#{uid}-b)" d={b.veil} />
@@ -161,16 +197,16 @@
         <path class="edge" d={b.down}><title>{labels.usual}</title></path>
       {/each}
       {#if hot && lensD}
-        <g mask="url(#{uid}-lm)"><path class="lens" fill="url(#{uid}-l)" stroke="url(#{uid}-l)" d={lensD} data-testid="fil-flux-lens" /></g>
+        <g mask="url(#{uid}-lm)"><path class="lens" fill="url(#{uid}-l)" stroke="url(#{uid}-l)" d={lensD} data-testid="{testid}-lens" /></g>
       {/if}
       {#if noReader}
         <text class="none" x={fil.width / 2} y={axisY + GUT + half / 2 + 4} text-anchor="middle">{labels.noReader}</text>
       {/if}
       <line class="axis" x1="0" x2={fil.width} y1={axisY} y2={axisY} />
       {#if hot && lensD && note}
-        <g data-testid="fil-flux-peak">
+        <g data-testid="{testid}-peak">
           <circle class="pk" style:fill="var(--hm-{scale.cls(hot.value)})" cx={fil.x(hot.col)} cy={axisY} r="3" />
-          <text class="note" style:fill="var(--hm-{scale.cls(hot.value)})" x={note.x} y={note.y} text-anchor={note.anchor}>{note.text}</text>
+          <text class="note" style:fill={noteInk} x={note.x} y={note.y} text-anchor={note.anchor}>{note.text}</text>
         </g>
       {/if}
       {#each dots as d (d.id)}<circle class="dot {d.id}" cx={d.cx} cy={d.cy} r="3.5" />{/each}
@@ -193,6 +229,7 @@
   .gr { stop-color: var(--series-2); }
   .fillp, .fillr { stroke: none; }
   .produced { fill: none; stroke: var(--series-1); stroke-width: 1.25; }
+  .layer { stroke: var(--surface); stroke-width: 0.6; }
   .read { fill: none; stroke: var(--series-2); stroke-width: 1.25; }
   .gb { stop-color: var(--accent); }
   .veil { stroke: none; pointer-events: none; }

@@ -488,8 +488,8 @@ test('the page of a group shows its state, its members and its lag by partition'
   await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'bad');
   const widths = await page.locator('[data-testid="group-partition"] .track i').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
   expect(Math.max(...widths)).toBeGreaterThan(20);
-  // « Ouvrir dans Flux » is a shortcut of the tab Flux, not a button of the head.
-  await page.getByTestId('group-view-flow').click();
+  // « Ouvrir dans Flux » is a shortcut of the tab Description (where the flow of the group lives), not a button of the head.
+  await page.getByTestId('group-view-description').click();
   await page.getByTestId('group-flow').click();
   await expect(page).toHaveURL(/\/flow\?.*group=analytics/);
 });

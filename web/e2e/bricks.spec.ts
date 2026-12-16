@@ -157,7 +157,7 @@ test('an unavailable indicator shows a dash and says why in its bubble', async (
 // v35 F: at 1280 px no label of the strip of indicators is cut (neither sideways nor by a clamp of lines).
 test.describe('labels of the strip whole at 1280 px', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  for (const path of ['/c/demo/g/billing', '/c/retard/org?tab=groups', '/c/demo/flow']) {
+  for (const path of ['/c/demo/g/billing?view=members', '/c/retard/org?tab=groups', '/c/demo/flow']) {
     test(`no label cut on ${path}`, async ({ page }) => {
       await login(page);
       await page.goto(path);

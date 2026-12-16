@@ -248,7 +248,7 @@ test.describe('rôles', () => {
   });
 
   test('un groupe classique dit son coordinateur (un broker) et son leader (un membre) avec la durée de l’affectation', async ({ page }) => {
-    await page.goto('/c/topologie/g/orders-enricher');
+    await page.goto('/c/topologie/g/orders-enricher?view=description');
     const co = page.getByTestId('group-role-coordinator');
     await expect(co).toContainText('Coordinateur');
     await expect(co.getByTestId('group-coordinator-name')).toContainText(/broker \d+/);
@@ -263,7 +263,7 @@ test.describe('rôles', () => {
   });
 
   test('le protocole consumer n’a pas de leader (le broker calcule) ; un groupe share n’a pas de case Leader', async ({ page }) => {
-    await page.goto('/c/topologie/g/inventory-sync');
+    await page.goto('/c/topologie/g/inventory-sync?view=description');
     await expect(page.getByTestId('group-role-leader')).toHaveAttribute('data-kind', 'consumer');
     await expect(page.getByTestId('group-leader-none')).toHaveText('Aucun');
     await expect(page.getByTestId('group-leader-note')).toContainText('KIP-848');
@@ -280,7 +280,7 @@ test.describe('rôles', () => {
       body.roles.leader_reason = 'no_stream';
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/c/topologie/g/orders-enricher');
+    await page.goto('/c/topologie/g/orders-enricher?view=description');
     await expect(page.getByTestId('group-leader-unknown')).toHaveText('Inconnu');
     await expect(page.getByTestId('group-leader-note')).toContainText('__consumer_offsets');
     await expect(page.getByTestId('group-leader-rights')).toHaveCount(0);
@@ -463,7 +463,7 @@ test.describe('états', () => {
     await answering(page, /\/api\/v1\/clusters\/topologie\/groups\/orders-enricher(\?.*)?$/, (b) => {
       b.roles.coordinator.unreachable = true;
     });
-    await page.goto('/c/topologie/g/orders-enricher');
+    await page.goto('/c/topologie/g/orders-enricher?view=description');
     await expect(page.getByTestId('group-coordinator-unreachable')).toContainText('injoignable');
     await expect(page.getByTestId('group-role-coordinator')).toContainText('peuvent manquer au relevé');
     await page.unroute(/\/api\/v1\/clusters\/topologie\/groups\/orders-enricher(\?.*)?$/);

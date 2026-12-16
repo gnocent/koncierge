@@ -551,6 +551,11 @@ func diagnoseGroup(x *exec, a args) (any, error) {
 		screen += "/t/" + esc(g.Readings[0].Topic)
 	}
 	flowLink := x.link(screen, flow)
+	// Highlighted, the flow of a group that reads several topics is on its
+	// Description (the sankey): its Activity has no flow to light.
+	if len(g.Readings) != 1 && !share {
+		flow.Set("view", "description")
+	}
 	flow.Set("hl", "flow")
 	note := "The causes are deduced from the figures above; give the evidence with the figures, and the link of the screens."
 	if partial {

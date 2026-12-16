@@ -189,6 +189,22 @@
     <p class="muted unavailable" data-testid="fil-unavailable">{t('topic.fil.unavailable')}</p>
   {:else if tf}
     <Fil {win} live={at === undefined} nowLabel={t('topic.fil.now')} label={t('topic.fil.label')}>
+      <!-- What is produced stands above the axis of the lag, what is read below: the partitions (produced rate) come before the Flux lane. -->
+      {#if tapis}
+        <LaneTapis
+          rows={tapis.rows}
+          note={tapis.note}
+          title={t('topic.fil.partTitle')}
+          barsLabel={t('topic.fil.partBars')}
+          tintLabel={t('topic.fil.partTint')}
+          fmtRatio={(x) => `×${new Intl.NumberFormat(prefs.lang === 'fr' ? 'fr-FR' : 'en-GB', { maximumFractionDigits: 1 }).format(x)}`}
+          noData={t('topic.fil.noData')}
+          fmt={(v) => `${rate(v)} msg/s`}
+          order={-1}
+          testid="fil-partitions"
+          rowTestid="fil-partition-row"
+        />
+      {/if}
       {#if fluxDown}
         <Lane title={t('topic.fil.title')} testid="fil-flux" height={32}>
           <p class="muted unavailable" data-testid="fil-unavailable">{t('topic.fil.unavailable')}</p>
@@ -241,21 +257,6 @@
           testid="fil-readers"
         />
         </div>
-      {/if}
-      {#if tapis}
-        <LaneTapis
-          rows={tapis.rows}
-          note={tapis.note}
-          title={t('topic.fil.partTitle')}
-          barsLabel={t('topic.fil.partBars')}
-          tintLabel={t('topic.fil.partTint')}
-          fmtRatio={(x) => `×${new Intl.NumberFormat(prefs.lang === 'fr' ? 'fr-FR' : 'en-GB', { maximumFractionDigits: 1 }).format(x)}`}
-          noData={t('topic.fil.noData')}
-          fmt={(v) => `${rate(v)} msg/s`}
-          order={2}
-          testid="fil-partitions"
-          rowTestid="fil-partition-row"
-        />
       {/if}
       {#if sizeError || sizePts.length || !sizeBusy}
         <LaneReservoir

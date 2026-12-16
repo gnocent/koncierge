@@ -69,6 +69,20 @@ export function ribbon(values: Cells, dir: 1 | -1, win: Win, width: number, axis
   return { segments, gaps: runs(values, (v) => v == null) };
 }
 
+/** A band between two ribbons of the same side of the axis (`lower` ≤ `upper`, both on the scale of `max`): the layer of a stack. One closed
+ *  path per continuous run of `upper`; a null in `lower` counts as zero. */
+export function band(lower: Cells, upper: Cells, dir: 1 | -1, win: Win, width: number, axisY: number, height: number, max: number): string[] {
+  const half = width / win.cols / 2;
+  const yAt = (v: number | null | undefined) => axisY - dir * Math.min((v ?? 0) / max, 1) * height;
+  return runs(upper, (v) => v != null).map(({ from, to }) => {
+    const cols = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    const up = cols.map((c) => `${r(x(win, c, width))} ${r(yAt(upper[c]))}`);
+    const down = [...cols].reverse().map((c) => `${r(x(win, c, width))} ${r(yAt(lower[c]))}`);
+    const l = x(win, from, width) - half, h = x(win, to, width) + half;
+    return `M${r(l)} ${r(yAt(lower[from]))}L${r(l)} ${r(yAt(upper[from]))}L${up.join('L')}L${r(h)} ${r(yAt(upper[to]))}L${r(h)} ${r(yAt(lower[to]))}L${down.join('L')}Z`;
+  });
+}
+
 /** The lens: a shape symmetric about the axis whose thickness follows a series, at most `maxHalf` on each side. Empty string when nothing is above zero. */
 export function lens(values: Cells, win: Win, width: number, axisY: number, maxHalf: number, max: number): string {
   return runs(values, (v) => v != null && v > 0).map(({ from, to }) => {

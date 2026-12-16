@@ -132,7 +132,8 @@ test('the page of each group has its verdict at the head, in the colour of its g
   await allJudged(page);
   const tone = { retention: 'bad', stuck: 'bad', stopped: 'bad', hot_partition: 'warn', slow: 'warn', healthy: 'ok', idle: 'idle', unknown: 'unk' };
   for (const [name, verdict, word] of GROUPS) {
-    await page.goto(groupUrl('verdicts', name));
+    // The verdict and the strip of figures are the head of the Lag pane.
+    await page.goto(groupUrl('verdicts', name, 'topics'));
     const block = page.getByTestId('group-verdict');
     await expect(block).toHaveAttribute('data-verdict', verdict);
     await expect(block).toHaveClass(new RegExp(`\\b${tone[verdict]}\\b`));
@@ -162,10 +163,12 @@ test('the page of a stuck group says since when, who is there, and marks the par
   await expect(page.getByTestId('group-verdict-source')).toHaveText('D’après __consumer_offsets');
   // The verdict has a name for the screen readers, and the last advance is a figure of the strip for a coordinated group too.
   await expect(block).toHaveAttribute('aria-label', 'Verdict');
-  await expect(page.getByTestId('group-last-commit')).toContainText('Dernière avancée');
-  await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
   // The v15 banners that the verdict says are gone: no banner of a manual group on a coordinated one.
   await expect(page.getByTestId('group-manual-banner')).toHaveCount(0);
+  // The last advance is a figure of the strip, in the Lag pane.
+  await page.goto(groupUrl('verdicts', 'commandes-facturation', 'topics'));
+  await expect(page.getByTestId('group-last-commit')).toContainText('Dernière avancée');
+  await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
   await page.goto('/c/verdicts/g/commandes-facturation?view=messages');
 
   // The frozen partitions are those the server counts, in amber, with their last advance.

@@ -107,7 +107,7 @@ test.describe('step 2b: the map of the topics read', () => {
     await expect(page.getByTestId('group-part-sheet')).toHaveAttribute('data-topic', topic);
     await page.getByTestId('group-part-sheet-close').click();
     // The gathered topics are told, not a link: the Table shows 30 topics only.
-    await expect(others).toContainText('msg/s en tout');
+    await expect(others).toContainText('msg/s lus en tout');
     await expect(others.locator('a, button')).toHaveCount(0);
   });
 
@@ -867,7 +867,7 @@ test.describe('step 8c: the log timeline of the crossing', () => {
 test.describe('step 9: the flow of the group and of the crossing', () => {
   test('« Ouvrir dans Flux » keeps the detail of the consumers, and the member opens on its partitions filtered', async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/c/demo/g/billing');
+    await page.goto('/c/demo/g/billing?view=description');
     await expect(page.getByTestId('group-flow')).toHaveAttribute('href', /\/c\/demo\/flow\?.*group=billing.*members=1/);
     // The flow with the detail of the consumers is behind the block « Partitions et membres » of the summary.
     await page.getByTestId('group-flow-block-partitions').click();

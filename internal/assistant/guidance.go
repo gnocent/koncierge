@@ -65,9 +65,9 @@ var screens = map[string]struct {
 }
 
 var (
-	// The panes of a group (the five tabs of the page), then the values of before the tabs, which the page still reads (messages and time are
+	// The panes of a group (the six tabs of the page), then the values of before the tabs, which the page still reads (messages and time are
 	// aliases of members and topics).
-	groupViews = []string{"flow", "topics", "members", "access", "activity", "messages", "time", "history", "retention", "rebalances"}
+	groupViews = []string{"flow", "description", "topics", "members", "access", "activity", "messages", "time", "history", "retention", "rebalances"}
 	// The sub-views the page reads under a pane (sub=): the lag of the topics and the members, the retention, the curves and the heatmap of the lag, the balance of the members.
 	groupSubs = []string{"treemap", "machines", "time", "messages", "retention", "curves", "heatmap", "balance", "flow"}
 	// The values of before the tabs that the page no longer reads as an alias, with the pane and the sub-view of v34 where their content lives.
@@ -206,6 +206,7 @@ func openScreen(x *exec, a args) (any, error) {
 	// reading, down to the partitions and the consumers.
 	flow := a.str("highlight") == "flow"
 	zoomed := ""
+	shareGroup := false
 	switch name {
 	case "topic":
 		if topic == "" {
@@ -257,6 +258,9 @@ func openScreen(x *exec, a args) (any, error) {
 			return nil, fmt.Errorf("group is required for the screen group")
 		}
 		var g struct {
+			Summary struct {
+				Type string `json:"type"`
+			} `json:"summary"`
 			Readings []struct {
 				Topic string `json:"topic"`
 			} `json:"readings"`
@@ -264,8 +268,9 @@ func openScreen(x *exec, a args) (any, error) {
 		if err := x.get(base+"/groups/"+esc(group), onePosition(q), &g); err != nil {
 			return nil, err
 		}
+		shareGroup = g.Summary.Type == "share"
 		path += "/g/" + esc(group)
-		if topic == "" && (flow || a.str("view") == "flow") && len(g.Readings) == 1 {
+		if topic == "" && flow && !shareGroup && len(g.Readings) == 1 {
 			topic = g.Readings[0].Topic
 			zoomed = fmt.Sprintf("%s reads only %s: its reading, the closest view of this flow", group, topic)
 		}
@@ -590,16 +595,19 @@ func openScreen(x *exec, a args) (any, error) {
 		if !slices.Contains(sc.anchors, hl) {
 			return nil, fmt.Errorf("highlight on the screen %s: one of %v", name, sc.anchors)
 		}
-		// The flow of a topic is on its consumers tab; that of a group, or of
-		// its reading of one topic, on their flow tab.
+		// The flow of a topic is on its consumers tab; that of a group, on its
+		// Description; that of its reading of one topic, on the crossing. A
+		// share group has no flow of members: no anchor, its first view is its Lag.
 		switch {
 		case hl == "flow" && name == "topic":
 			q.Set("tab", "consumers")
 		case hl == "flow" && name == "group" && topic != "":
 			q.Set("view", "topics")
 			q.Set("sub", "flow")
+		case hl == "flow" && name == "group" && shareGroup:
+			q.Set("view", "topics")
 		case hl == "flow" && name == "group":
-			q.Set("view", "flow")
+			q.Set("view", "description")
 		}
 		q.Set("hl", hl)
 	}

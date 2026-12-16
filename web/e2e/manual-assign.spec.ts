@@ -41,12 +41,14 @@ test('an active manual group says so, lists its committed partitions and has no 
   // The head is read on the Summary, then the view of the members.
   await page.goto(groupUrl('manual', 'ledger-sink'));
   await expect(page.getByTestId('group-manual')).toHaveText('Affectation manuelle');
-  await expect(page.getByTestId('group-members-figure')).toContainText('—');
-  await expect(page.getByTestId('group-members-figure')).toContainText('aucun : affectation manuelle');
   // Active on the stream: the banner says it, no badge of activity.
   await expect(banner(page)).toHaveAttribute('data-kind', 'active');
   await expect(banner(page)).toContainText('Koncierge le juge actif tant que ses positions avancent');
   await expect(page.getByTestId('group-activity')).toHaveCount(0);
+  // The figures of the head are in the Lag pane.
+  await page.goto(groupUrl('manual', 'ledger-sink', 'topics'));
+  await expect(page.getByTestId('group-members-figure')).toContainText('—');
+  await expect(page.getByTestId('group-members-figure')).toContainText('aucun : affectation manuelle');
   await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
   await expect(page.getByTestId('group-last-commit')).toContainText('Dernière avancée');
   await page.goto('/c/manual/g/ledger-sink?view=messages');
@@ -77,6 +79,7 @@ test('a stopped manual group says since when, and shows where it stopped', async
   await expect(page.getByTestId('group-verdict')).toHaveAttribute('data-verdict', 'stopped');
   await expect(page.getByTestId('group-verdict-proof').first()).toContainText('ses commits n’avancent plus depuis');
   await expect(banner(page)).toHaveCount(0);
+  await page.goto(groupUrl('manual', 'nightly-export', 'topics'));
   await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
   await page.goto('/c/manual/g/nightly-export?view=messages');
   await expect(page.getByTestId('group-stop-exports.requests')).toContainText('Là où il s’est arrêté');
@@ -127,6 +130,7 @@ test('a manual group seen on one commit only is not judged', async ({ page }) =>
   await expect(page.getByTestId('group-verdict')).toHaveAttribute('data-verdict', 'unknown');
   await expect(page.getByTestId('group-verdict-proof').first()).toContainText('moins de deux avancées');
   await expect(banner(page)).toHaveCount(0);
+  await page.goto(groupUrl('manual', 'legacy-loader', 'topics'));
   await expect(page.getByTestId('group-last-commit')).toContainText('—');
   await expect(page.getByTestId('group-last-commit')).toContainText('inconnu');
 });
@@ -138,7 +142,8 @@ test('without the stream, the judgement is on the positions and says it is coars
   await expect(page.getByTestId('group-activity')).toHaveText('actif (d’après les positions)');
   await expect(banner(page)).toHaveAttribute('data-kind', 'active-positions');
   await expect(banner(page)).toContainText('positions relevées toutes les 15 s');
-  // No date of last commit without the stream: neither in the strip nor by partition.
+  // No date of last commit without the stream: neither in the strip (Lag pane) nor by partition.
+  await page.goto(groupUrl('manualnoflux', 'ledger-sink', 'topics'));
   await expect(page.getByTestId('group-last-commit')).toContainText('inconnu');
   await page.goto('/c/manualnoflux/g/ledger-sink?view=messages');
   await expect(page.getByTestId('group-committed-row')).toHaveCount(6);

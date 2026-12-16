@@ -45,7 +45,7 @@ func TestOpenScreen(t *testing.T) {
 		// The closest zoom: billing reads orders only, clickstream-agg alone
 		// reads clickstream.
 		`{"screen":"group","group":"billing","highlight":"flow"}`:                "/c/demo/g/billing/t/orders?hl=flow&sub=flow&view=topics",
-		`{"screen":"group","group":"billing","view":"flow"}`:                     "/c/demo/g/billing/t/orders?sub=flow&view=topics",
+		`{"screen":"group","group":"billing","view":"flow"}`:                     "/c/demo/g/billing?view=flow",
 		`{"screen":"topic","topic":"clickstream","highlight":"flow"}`:            "/c/demo/g/clickstream-agg/t/clickstream?hl=flow&sub=flow&view=topics",
 		`{"screen":"topic","topic":"clickstream","tab":"consumers"}`:             "/c/demo/t/clickstream?tab=consumers",
 		`{"screen":"group","group":"billing","view":"messages"}`:                 "/c/demo/g/billing?view=messages",

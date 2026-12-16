@@ -38,8 +38,12 @@
     /** Said in place of the rows when there are none. */
     empty?: string;
     testid?: string;
+    /** The test ids of the rows: their box, the prefix of a row (followed by `-<id>`), the band of the folded ones. */
+    rowsTestid?: string;
+    rowTestid?: string;
+    moreTestid?: string;
   }
-  let { title, rows, cls, folded = null, onunfold, at, order = 1, noData, empty = '', testid }: Props = $props();
+  let { title, rows, cls, folded = null, onunfold, at, order = 1, noData, empty = '', testid, rowsTestid = 'fil-readers-rows', rowTestid = 'fil-reader', moreTestid = 'fil-readers-more' }: Props = $props();
 
   const fil = useFil();
   const uid = `rows${Math.random().toString(36).slice(2, 8)}`;
@@ -66,7 +70,7 @@
 </script>
 
 <Lane {title} {testid} {height}>
-  <div class="rows" style:width="{fil.width}px" style:height="{height}px" data-testid="fil-readers-rows">
+  <div class="rows" style:width="{fil.width}px" style:height="{height}px" data-testid={rowsTestid}>
     <svg class="defs" width="0" height="0" aria-hidden="true">
       <defs>
         <pattern id="{uid}-h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" class="hatch" /></pattern>
@@ -75,7 +79,7 @@
       </defs>
     </svg>
     {#each rows as r, i (r.id)}
-      <a class="row" class:selected={r.selected} href={r.href} style:top="{i * ROW}px" style:height="{ROW}px" aria-current={r.selected ? 'true' : undefined} data-testid="fil-reader-{r.id}">
+      <a class="row" class:selected={r.selected} href={r.href} style:top="{i * ROW}px" style:height="{ROW}px" aria-current={r.selected ? 'true' : undefined} data-testid="{rowTestid}-{r.id}">
         <span class="name" title={r.label}>{r.label}</span>
         <svg width={fil.width} height={ROW} aria-hidden="true">
           {#each runsOf(r.cells, r.cls ?? cls) as run (run.from)}
@@ -96,7 +100,7 @@
     {/each}
     {#if !rows.length && empty}<span class="empty">{empty}</span>{/if}
     {#if folded}
-      <button class="more {folded.tone ?? ''}" type="button" style:top="{rows.length * ROW}px" style:height="{BAND}px" onclick={onunfold} data-testid="fil-readers-more">
+      <button class="more {folded.tone ?? ''}" type="button" style:top="{rows.length * ROW}px" style:height="{BAND}px" onclick={onunfold} data-testid={moreTestid}>
         <span class="chev" aria-hidden="true">▾</span>{folded.label}
       </button>
     {/if}

@@ -27,7 +27,7 @@ et la recherche atteint les autres. Une animation suit le débit. Une **Liste** 
 
 ## Raccourcis
 
-Un topic ouvre sa page, un groupe son résumé, un broker la vue Physique (« Ouvrir dans Vue d’ensemble »).
+Un topic ouvre sa page, un groupe son Activité, un broker la vue Physique (« Ouvrir dans Vue d’ensemble »).
 
 ## Voir aussi
 

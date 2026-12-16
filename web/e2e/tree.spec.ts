@@ -124,7 +124,7 @@ test.describe('the redirections', () => {
 
   // Lot C3a: the three tabs of the group that became a place under another tab, never in the presence of a topic (the crossing keeps its own pages until C3b).
   test('the group redirects its three old tabs, keeping the date and the rebalance, and never under a topic', () => {
-    expect(ecrans.find((e) => e.id === 'groupe')!.volets).toEqual(['flow', 'topics', 'members', 'access', 'activity']);
+    expect(ecrans.find((e) => e.id === 'groupe')!.volets).toEqual(['flow', 'description', 'topics', 'members', 'access', 'activity']);
     const g = '/c/a/g/G';
     expect(redirected(g, 'view=retention&at=2026-12-01')).toBe(`${g}?at=2026-12-01&view=topics&sub=retention`);
     expect(redirected(g, 'view=rebalances&rb=7&at=2026-12-01')).toBe(`${g}?rb=7&at=2026-12-01&view=activity`);

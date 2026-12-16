@@ -8,7 +8,8 @@
   import { t } from '../lib/i18n';
   import { enc, router } from '../lib/router.svelte';
 
-  let { rebalances, base, now }: { rebalances: RebalanceSummary | undefined; base: string; now: number } = $props();
+  // part: the whole (default), the count alone, or the banner alone (the page lifts it above the thread); inline: the figure on one line, no card, for a header (the banner stays).
+  let { rebalances, base, now, part = 'all' }: { rebalances: RebalanceSummary | undefined; base: string; now: number; part?: 'all' | 'count' | 'banner' | 'inline' } = $props();
 
   const epoch = $derived(rebalances?.source === 'epoch');
   const problem = $derived(!!rebalances?.over); // the server judges (diag/rebalance.go), the page only says it
@@ -17,7 +18,8 @@
 </script>
 
 {#if rebalances}
-  <div class="panel strip" data-testid="group-rebalances" data-source={rebalances.source}>
+  {#if part !== 'banner'}
+  <div class="strip" class:panel={part !== 'inline'} class:inline={part === 'inline'} data-testid="group-rebalances" data-source={rebalances.source}>
     <div class="figure" class:warn={problem}>
       <b data-testid="group-rebalances-count">{t('group.rebalances.count', { n: rebalances.count })}</b>
       <span>{t(epoch ? 'group.rebalances.label.epoch' : 'group.rebalances.label')}</span>
@@ -25,7 +27,8 @@
     </div>
     <a class="go" href={history} data-testid="group-rebalances-history">{t('group.rebalances.history')}</a>
   </div>
-  {#if problem}
+  {/if}
+  {#if problem && part !== 'count' && part !== 'inline'}
     <div class="banner warn" data-testid="group-rebalances-banner">
       <b>{t(epoch ? 'group.rebalances.banner.epoch' : 'group.rebalances.banner', { n: rebalances.count })}</b>{#if rebalances.longest_ms > 0}, {t('group.rebalances.longest', { d: duration(rebalances.longest_ms) })}{/if}{#if last}, {t('group.rebalances.last', { ago: last })}{/if}.
       {#if rebalances.top_member}
@@ -53,5 +56,11 @@
   }
   .go {
     font-size: var(--t1);
+  }
+  .strip.inline {
+    padding: 0;
+    margin: 0 0 0 auto;
+    flex-wrap: nowrap;
+    white-space: nowrap;
   }
 </style>

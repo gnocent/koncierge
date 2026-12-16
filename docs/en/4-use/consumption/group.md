@@ -1,19 +1,31 @@
 # A consumer group
 
-The page of one group; the reading of one topic by the group opens under it.
+The page of one group; the reading of one topic by the group opens under it. Six panes; it opens on **Activity**.
 
 ## Panes
 
-- **Summary**: the flow of the group, its state word and verdicts (a partition blocked since a date, a hot partition holding
-  more than half of the lag).
-- **Lag**: the lag by topic, on one absolute scale: **Map** (by partition, grouped by topic), **Time**, **Retention** (a
-  group the retention is catching up with is flagged before it loses messages), **Curves**, **Heatmap**, **Table**.
+- **Activity**: the alerts first (lost coordinator, blocked partitions, the verdict when it is not healthy, manual management,
+  the banner of rebalances), an identity line (state, protocol, strategy, members and machines, topics read, partitions,
+  coordinator), a band of five tiles (Load, In and out, Lag, Size, Balance, each with its small curve) and the thread: one
+  shared time axis and five lanes. **Flow**: what is produced in the topics read above the axis, what the group reads mirrored
+  below, the lag between them, and the read ribbon that splits towards the machines. **Topics read**: one line per topic,
+  tinted by its lag; click one to isolate it. **Members**: one line per member, grouped by machine, tinted by the rate read,
+  with the gap of the moment ("from X to Y msg/s (×n)"). **Partitions**: the lag converted into a duration, with on the right
+  the lag of the moment, the peak of the window and the legend (0 / 1 min / 5 min / 15 min +). **Reservoir**: what is left to
+  read and the margin before loss.
+- **Description**: what the group is: identity, the flow of the group (topics read, the group, then machines or partitions and
+  members, with a side panel), the coordinator and the leader, the clients and mentions (Connect, Streams), the
+  **Assignment** (one cell per partition of a topic, coloured by member), the essential settings (protocol, strategy, session
+  timeout), and the Access and Team cards. A share group has no Description.
+- **Lag**: opens on the verdict ("Healthy" or what is wrong) and a band of figures, then the lag by topic, on one absolute
+  scale: **Map** (by partition, grouped by topic), **Time**, **Retention** (a group the retention is catching up with is flagged
+  before it loses messages), **Curves**, **Heatmap**, **Table**.
 - **Members**: **Balance** (the share each member carries against the fair share), **Map**, **Machines**, **Time**, **Table**.
   Groups that assign their own partitions are recognized, and judged by their positions.
 - **Settings**: "Who has access" (the ACLs that touch the group, as Kafka computes them), the alert rules that watch it
   with a link to create one, and a link to the saved positions.
-- **Activity**: commits (Bars or Table), rebalances (Ribbon) and events; the exact dates come from the internal offsets topic when Koncierge
-  may read it, otherwise from the captures, and the screen says which.
+- **History**: commits (Bars or Table), rebalances in full (Ribbon) and events; the exact dates come from the internal offsets
+  topic when Koncierge may read it, otherwise from the captures, and the screen says which.
 
 ## Two quantities, never mixed
 

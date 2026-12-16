@@ -30,13 +30,13 @@ async function answering(page: Page, group: string, patch: (g: Group) => void) {
     patch(body);
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto(`/c/banc/g/${group}`);
+  await page.goto(`/c/banc/g/${group}?view=topics`);
 }
 
 test('a group that does not catch up says so with its base, and says why it has no hypothesis', async ({ page }) => {
   test.setTimeout(120_000);
   await settled(page, 'clickstream-agg', 'never');
-  await page.goto('/c/banc/g/clickstream-agg');
+  await page.goto('/c/banc/g/clickstream-agg?view=topics');
   const figure = page.getByTestId('group-catchup');
   await expect(figure).toContainText('ne rattrape pas');
   await expect(figure).toContainText('Rattrapage estimé');
@@ -53,13 +53,13 @@ test('a group that does not catch up says so with its base, and says why it has 
 test('a group up to date says so, a stopped one has a dash and a sentence', async ({ page }) => {
   test.setTimeout(120_000);
   await settled(page, 'billing', 'up_to_date');
-  await page.goto('/c/banc/g/billing');
+  await page.goto('/c/banc/g/billing?view=topics');
   await expect(page.getByTestId('group-catchup')).toContainText('à jour');
   await expect(page.getByTestId('group-catchup-base')).toHaveCount(0);
   await expect(page.getByTestId('group-catchup-hypothesis')).toHaveCount(0);
 
   await settled(page, 'analytics', 'stopped');
-  await page.goto('/c/banc/g/analytics');
+  await page.goto('/c/banc/g/analytics?view=topics');
   const figure = page.getByTestId('group-catchup');
   await expect(figure.locator('b')).toHaveText('—');
   await expect(page.getByTestId('group-catchup-note')).toHaveText(/Consumer group arrêté : rien n’est lu, pas d’estimation/);

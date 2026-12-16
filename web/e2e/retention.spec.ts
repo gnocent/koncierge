@@ -50,8 +50,8 @@ test('the corridor opens from the problem of the home and from the verdict, and 
   await expect(page.getByTestId('group-view-topics')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('group-retention')).toBeVisible();
 
-  // The page has five tabs: the history, the rebalances and the retention are no tab of their own.
-  await expect(page.locator('[data-testid^="group-view-"]')).toHaveText(['Résumé', 'Retard', 'Membres', 'Réglages', 'Activité']);
+  // The page has six tabs: the history, the rebalances and the retention are no tab of their own.
+  await expect(page.locator('[data-testid^="group-view-"]')).toHaveText(['Activité', 'Description', 'Retard', 'Membres', 'Réglages', 'Historique']);
 
   // The summary says the two partitions caught, the messages lost and the retention of the topic.
   const summary = page.getByTestId('retention-summary');

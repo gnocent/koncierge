@@ -59,7 +59,7 @@ test('a share group with members: read only, a banner, and the partitions as the
   await expect(page.getByTestId('group-orphans')).toHaveCount(0);
   await expect(page.getByTestId('group-member')).toHaveCount(0);
   // Three tabs only: the lag, the settings, the activity; no tab of a view that needs a position.
-  await expect(page.locator('[data-testid^="group-view-"]')).toHaveText(['Retard', 'Réglages', 'Activité']);
+  await expect(page.locator('[data-testid^="group-view-"]')).toHaveText(['Retard', 'Réglages', 'Historique']);
   await expect(page.getByTestId('group-view-retention')).toHaveCount(0);
   await expect(page.getByTestId('group-view-time')).toHaveCount(0);
   await expect(page.getByTestId('group-rebalances')).toHaveCount(0);

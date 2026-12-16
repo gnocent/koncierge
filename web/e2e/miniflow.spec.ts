@@ -67,6 +67,7 @@ test.describe('small flows', () => {
     await page.goto('/c/demo/g/billing');
     // The flow is the first tab of the page of a group, the one it opens on; the flow with the detail of the consumers is behind the block « Partitions et membres ».
     await expect(page.getByTestId('group-view-flow')).toHaveAttribute('aria-current', 'page');
+    await page.getByTestId('group-view-description').click();
     await page.getByTestId('group-flow-block-partitions').click();
     const flow = page.getByTestId('group-flowchart');
     await expect(flow).toBeVisible();

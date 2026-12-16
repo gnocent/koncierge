@@ -100,7 +100,7 @@ async function walk(page: Page) {
   await expect(page.getByTestId('consumer-clickstream-agg')).toContainText(UNIT);
   await labelled(page, 'consumers of a topic');
 
-  await page.goto('/c/demo/g/clickstream-agg');
+  await page.goto('/c/demo/g/clickstream-agg?view=topics');
   await expect(page.getByTestId('group-read')).toBeVisible();
   await labelled(page, 'group');
   await page.goto(crossingUrl('demo', 'clickstream-agg', 'clickstream'));
@@ -229,7 +229,7 @@ test('each rate says the time it is computed over', async ({ page }) => {
   // What a group reads, on its page, on its crossing with a topic (and what is produced into it), in the readers of a
   // topic and in its table of consumers: the window of the flow, by the tooltip of the rate.
   const flux = /24 derniers relevés/;
-  await page.goto('/c/demo/g/clickstream-agg');
+  await page.goto('/c/demo/g/clickstream-agg?view=topics');
   await expect(page.getByTestId('group-read').locator('.rate')).toHaveAttribute('title', flux);
   await page.goto(crossingUrl('demo', 'clickstream-agg', 'clickstream'));
   await expect(page.getByTestId('crossing-produced').locator('.rate')).toHaveAttribute('title', flux);

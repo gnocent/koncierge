@@ -240,7 +240,7 @@ test('a second group that reads the repartition is an anomaly, on the list and o
 });
 
 test('the page of a group that is an application links to its topology, and back', async ({ page }) => {
-  await page.goto('/c/streams/g/orders-enricher');
+  await page.goto('/c/streams/g/orders-enricher?view=description');
   const mention = page.getByTestId('stream-mention');
   await expect(mention).toContainText('Application Kafka Streams');
   await expect(page.getByTestId('stream-mention-confidence')).toHaveText('certaine');
@@ -251,7 +251,7 @@ test('the page of a group that is an application links to its topology, and back
   await expect(page).toHaveURL(/\/c\/streams\/g\/orders-enricher$/);
 
   // The probable one says so; a group that is not an application has no line.
-  await page.goto('/c/streams/g/legacy-billing-sync');
+  await page.goto('/c/streams/g/legacy-billing-sync?view=description');
   await expect(page.getByTestId('stream-mention-confidence')).toHaveText('probable');
   // The page of the group says that it is not one: its topology is not asked for, so no answer is a 404.
   const asked: string[] = [];
@@ -293,6 +293,7 @@ test('at a date in the past, the list and the page are deduced from what was sto
   // The way back to the group keeps the date.
   await page.getByTestId('stream-group').click();
   await expect(page).toHaveURL(new RegExp(`/c/streams/g/orders-enricher\\?at=${at}$`));
+  await page.getByTestId('group-view-description').click();
   await expect(page.getByTestId('stream-mention-link')).toBeVisible();
 
   // Before the first reading, nothing to say.

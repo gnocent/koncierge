@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 test('a group committed past the end never says "up to date": the head says so in amber', async ({ page }) => {
   test.setTimeout(150_000);
   // The head is read on the Summary, then the view of the partitions.
-  await page.goto(groupUrl('rewind', 'audit-archivage'));
+  await page.goto(groupUrl('rewind', 'audit-archivage', 'topics'));
   // Told once two readings agree (about 30 s after the start of the cluster).
   await expect(page.getByTestId('group-lag')).toContainText('au-delà de la fin', { timeout: 100_000 });
 
@@ -52,7 +52,7 @@ test('a group that reads again from where it was put back keeps the head of an o
   await expect(page.getByTestId('group-partition').first()).toBeVisible({ timeout: 100_000 });
   await expect(page.getByTestId('group-beyond')).toHaveCount(0);
   // The head is read on the Summary, once the partitions have shown the group is read.
-  await page.goto(groupUrl('rewind', 'commandes-notifications'));
+  await page.goto(groupUrl('rewind', 'commandes-notifications', 'topics'));
   await expect(page.getByTestId('group-lag')).toBeVisible();
   await expect(page.getByTestId('group-lag')).not.toContainText('au-delà de la fin');
   await expect(page.getByTestId('group-behind')).not.toContainText('au-delà de la fin');

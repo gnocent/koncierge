@@ -178,6 +178,7 @@ test('a connector shows its tasks with their trace in fixed-width, its topics an
   await expect(page.getByTestId('sink-group')).toContainText('connect-warehouse-sink');
   await page.getByTestId('sink-group').click();
   await expect(page).toHaveURL(/\/c\/atelier\/g\/connect-warehouse-sink$/);
+  await page.getByTestId('group-view-description').click();
   await expect(page.getByTestId('connector-mention')).toHaveText(['warehouse-sink']);
   await page.getByTestId('connector-mention').click();
   await expect(page.getByTestId('connector-name')).toHaveText('warehouse-sink');
@@ -253,10 +254,10 @@ test('a topic and a group name the connectors that work on them, with a link', a
   await expect(page.getByTestId('connector-mentions')).toHaveCount(0);
 
   // A group: the connector it is the group of.
-  await page.goto('/c/atelier/g/connect-warehouse-sink');
+  await page.goto('/c/atelier/g/connect-warehouse-sink?view=description');
   await expect(page.getByTestId('connector-mention')).toHaveText(['warehouse-sink']);
   await expect(page.getByTestId('connector-mentions')).toContainText('de ce consumer group');
-  await page.goto('/c/atelier/g/billing');
+  await page.goto('/c/atelier/g/billing?view=description');
   await expect(page.getByTestId('group-state')).toBeVisible();
   await expect(page.getByTestId('connector-mentions')).toHaveCount(0);
 });

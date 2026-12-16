@@ -92,7 +92,7 @@ test.describe('shortcuts between the axes keep the date and the window', () => {
   test('the group of a connector shows its connectors, with the plug and the arrow', async ({ page }) => {
     await login(page);
     await posed(page, 'atelier', 'connect-warehouse-sink');
-    await page.goto(withDate('/c/atelier/g/connect-warehouse-sink'));
+    await page.goto(withDate('/c/atelier/g/connect-warehouse-sink?view=description'));
     const a = await shows(page, 'connector-mention', 'plug', 'connector-mention-icon');
     expect(await a.evaluate((e) => getComputedStyle(e, '::after').content)).toContain('↗');
     await a.click();
@@ -120,7 +120,7 @@ test.describe('shortcuts between the axes keep the date and the window', () => {
   test('the group of a Streams application leads to its topology, with the pictogram and the arrow', async ({ page }) => {
     await login(page);
     await posed(page, 'streams', 'orders-enricher');
-    await page.goto(withDate('/c/streams/g/orders-enricher'));
+    await page.goto(withDate('/c/streams/g/orders-enricher?view=description'));
     const a = await shows(page, 'stream-mention-link', 'streams', 'stream-mention-icon');
     expect(await a.evaluate((e) => getComputedStyle(e.closest('p')!.querySelector('a')!, '::after').content)).toContain('↗');
     await a.click();

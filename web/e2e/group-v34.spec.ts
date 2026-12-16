@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the band of the summary has its six tiles in order, and the other panes carry it too', async ({ page }) => {
-  await page.goto(groupUrl('banc', 'analytics'));
+  await page.goto(groupUrl('banc', 'analytics', 'members')); // the generic band is no longer the head of the Lag pane: Members still draws it
   await expect(page.getByTestId('group-summary-band')).toBeVisible();
   const xs: number[] = [];
   for (const k of KEYS) {
@@ -23,6 +23,7 @@ test('the band of the summary has its six tiles in order, and the other panes ca
   }
   expect(xs, 'the tiles run left to right in the order of the plan').toEqual([...xs].sort((a, b) => a - b));
   // The figures of the v33 stay in the page, under the band.
+  await page.goto(groupUrl('banc', 'analytics', 'topics'));
   await expect(page.getByTestId('group-lag')).toBeVisible();
   await page.goto(groupUrl('banc', 'analytics', 'members'));
   await expect(page.getByTestId('group-view-members')).toBeVisible();
@@ -32,7 +33,7 @@ test('the band of the summary has its six tiles in order, and the other panes ca
 
 // v34 C3a.12: the roles and the mentions are lines of the summary, and the mention of Streams is a shortcut to the topology of the group.
 test('the roles and the mention of Streams are lines of the summary, the mention leads to the topology', async ({ page }) => {
-  await page.goto('/c/streams/g/orders-enricher');
+  await page.goto('/c/streams/g/orders-enricher?view=description');
   const lines = page.getByTestId('group-summary-lines');
   await expect(lines.getByTestId('group-roles')).toBeVisible();
   const link = lines.getByTestId('stream-mention').getByTestId('stream-mention-link');
@@ -102,7 +103,7 @@ test.describe('the sankey of a group', () => {
 });
 
 test('the summary opens on the sankey of the machines, the block leads to partitions and members and back', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing'));
+  await page.goto(groupUrl('demo', 'billing', 'description'));
   const sankey = page.getByTestId('group-sankey');
   await expect(sankey).toBeVisible();
   // Three columns: the topics read, the group, the machines.
@@ -124,13 +125,11 @@ test('the summary opens on the sankey of the machines, the block leads to partit
 
 // v34 C3a.16: the detail of a node opens in the column on the right, not in the block; a second click closes it.
 test('a machine of the sankey opens its sheet on the right, with its facts and the shortcut to the machines; a second click closes it', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing'));
-  // The flow opens the summary right under the band, before the roles and the figures of the v33.
-  const band = (await page.getByTestId('group-summary-band').boundingBox())!;
+  await page.goto(groupUrl('demo', 'billing', 'description'));
+  // The Description opens with the line of identity, above the flow (the band and the lag are on other panes now).
+  const identity = (await page.getByTestId('group-identity').boundingBox())!;
   const block = (await page.getByTestId('group-flow-view').boundingBox())!;
-  const lag = (await page.getByTestId('group-lag').boundingBox())!;
-  expect(block.y).toBeGreaterThanOrEqual(band.y + band.height - 1);
-  expect(block.y).toBeLessThan(lag.y);
+  expect(block.y).toBeGreaterThanOrEqual(identity.y + identity.height - 1);
   const machine = page.getByTestId('group-sankey-machine').first();
   const pick = machine.getByRole('button');
   await expect(pick).toHaveAttribute('aria-pressed', 'false');
@@ -153,7 +152,7 @@ test('a machine of the sankey opens its sheet on the right, with its facts and t
 });
 
 test('a topic of the sankey opens its sheet with the ways to the topic and to the lag', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing'));
+  await page.goto(groupUrl('demo', 'billing', 'description'));
   await page.getByTestId('group-sankey-topic').first().getByRole('button').click();
   const sheet = page.getByTestId('side-detail').getByTestId('group-sankey-sheet');
   await expect(sheet).toBeVisible();
@@ -164,7 +163,7 @@ test('a topic of the sankey opens its sheet with the ways to the topic and to th
 });
 
 test('the node chosen in « Partitions et membres » opens its panel on the right, no longer in the block', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing'));
+  await page.goto(groupUrl('demo', 'billing', 'description'));
   await page.getByTestId('group-flow-block-partitions').click();
   const flow = page.getByTestId('group-flowchart');
   await flow.getByTestId('flow-node-t:orders').locator('.name').click();
@@ -431,23 +430,25 @@ test('Membres › Tableau: every member carries a bar of partitions and a bar of
 test.describe('critères de l’écran', () => {
   const tabs = (page: import('@playwright/test').Page) => page.locator('[data-testid^="group-view-"]');
 
-  test('a group has five panes, a share group three', async ({ page }) => {
+  test('a group has six panes, a share group three', async ({ page }) => {
     await page.goto(groupUrl('demo', 'billing'));
-    await expect(tabs(page)).toHaveCount(5);
+    await expect(tabs(page)).toHaveCount(6);
     await expect(tabs(page).first()).toHaveAttribute('data-testid', 'group-view-flow');
-    for (const v of ['flow', 'topics', 'members', 'access', 'activity']) await expect(page.getByTestId(`group-view-${v}`)).toBeVisible();
+    for (const v of ['flow', 'description', 'topics', 'members', 'access', 'activity']) await expect(page.getByTestId(`group-view-${v}`)).toBeVisible();
     await page.goto('/c/kafka4/g/notifications-mail-dispatch');
     await expect(tabs(page)).toHaveCount(3);
     for (const v of ['topics', 'access', 'activity']) await expect(page.getByTestId(`group-view-${v}`)).toBeVisible();
   });
 
-  test('1440 x 900: the summary holds in the screen with its sankey, no scrolling of the page', async ({ page }) => {
+  // 0.39: the old summary held in one screen. The Description that takes its flow also stacks the assignment and the essential settings under it
+  // (validated mock-up): the page scrolls for them (71 px on this group). What is kept of the criterion: the flow is whole in the first screen.
+  test('1440 x 900: the Description shows its sankey whole in the first screen, above the foot', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(groupUrl('demo', 'billing'));
+    await page.goto(groupUrl('demo', 'billing', 'description'));
     await expect(page.getByTestId('group-sankey')).toBeVisible();
     await expect(page.getByTestId('group-sankey-machine').first()).toBeVisible();
-    const over = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-    expect(over, 'px of page below the screen').toBeLessThanOrEqual(0);
+    const [flow, foot] = await Promise.all([page.getByTestId('group-flow-view').boundingBox(), page.getByTestId('time-band').boundingBox()]);
+    expect(flow!.y + flow!.height, 'bottom of the flow, above the foot').toBeLessThanOrEqual(foot!.y);
   });
 
   // v34 L2.8b (A10): the balance joins the views of the Members, first and by default; the test still proves « Tableau » last and the order of the rest, the first view being the one pressed.
@@ -494,7 +495,7 @@ test.describe('critères de l’écran', () => {
 
   // v34 L2.9 (A10b): the verdict of the balance is a tile of the band on every pane, and leads to the balance; it is absent when the balance has no object.
   test('the band carries the tile of the balance for a coordinated group, which leads to the balance, and none for a manual one', async ({ page }) => {
-    await page.goto(groupUrl('demo', 'billing', 'topics'));
+    await page.goto(groupUrl('demo', 'billing', 'members'));
     const tile = page.getByTestId('group-summary-balance');
     await expect(tile).toBeVisible();
     await expect(tile).toHaveAttribute('href', /sub=balance/);
@@ -520,7 +521,7 @@ test.describe('critères de l’écran', () => {
   // The commands of the work zone, as the other screens of the v34 count them: not the rows, the nodes of the drawing, the menus and the column on the right.
   test('1440 x 900: 35 commands at most in the first screen, the rows and the nodes aside', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(groupUrl('demo', 'billing'));
+    await page.goto(groupUrl('demo', 'billing', 'description'));
     await expect(page.getByTestId('group-sankey')).toBeVisible();
     await expect(page.getByTestId('action-bar')).toBeVisible();
     const n = await page
@@ -570,7 +571,7 @@ test.describe('C3a.31: presentation defects of the group sheet', () => {
   });
 
   test('Résumé › the band of indicators: no value overflows its tile and no tile covers its neighbour', async ({ page }) => {
-    await page.goto(groupUrl('demo', 'billing'));
+    await page.goto(groupUrl('demo', 'billing', 'members'));
     const tiles = page.locator('[data-testid="group-summary-band"] > a');
     await expect(tiles.first()).toBeVisible();
     const boxes = await tiles.evaluateAll((els) => els.map((e) => {
@@ -589,7 +590,7 @@ test.describe('C3a.31: presentation defects of the group sheet', () => {
   });
 
   test('Résumé › a verdict of one proof has no list bullet', async ({ page }) => {
-    await page.goto(groupUrl('demo', 'billing'));
+    await page.goto(groupUrl('demo', 'billing', 'topics'));
     const li = page.getByTestId('group-verdict-proof');
     await expect(li).toHaveCount(1);
     expect(await li.evaluate((e) => getComputedStyle(e).listStyleType)).toBe('none');

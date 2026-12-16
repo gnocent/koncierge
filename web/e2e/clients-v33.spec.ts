@@ -177,7 +177,7 @@ test.describe('membres', () => {
       await expect(member.getByTestId('group-member-new')).toHaveCount(isNew ? 1 : 0);
     }
     // v34 C3a.12: the facts about the clients are a line of the summary, not of the members.
-    await page.goto('/c/clients/g/checkout-api');
+    await page.goto('/c/clients/g/checkout-api?view=description');
     await expect(page.getByTestId('group-clients-new')).toContainText('2 membres avec un client.id jamais vu');
     await expect(page.getByTestId('group-clients-new-name')).toHaveText(['checkout-api-4', 'checkout-api-5']);
   });
@@ -188,7 +188,7 @@ test.describe('membres', () => {
     expect(listed).toBeGreaterThan(0);
     for (const [extra, said] of [[1, 'et 1 autre'], [3, 'et 3 autres']] as const) {
       await page.route(/\/groups\/checkout-api(\?.*)?$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...real, clients: { ...real.clients, new_total: listed + extra } }) }));
-      await page.goto('/c/clients/g/checkout-api');
+      await page.goto('/c/clients/g/checkout-api?view=description');
       await expect(page.getByTestId('group-clients-new').locator('xpath=following-sibling::ul[1]').getByText(said, { exact: true })).toBeVisible();
       await page.unroute(/\/groups\/checkout-api(\?.*)?$/);
     }
@@ -198,7 +198,7 @@ test.describe('membres', () => {
     await page.goto('/c/clients/g/report-builder?view=messages');
     await expect(page.getByTestId('group-member')).toHaveCount(2);
     await expect(page.getByTestId('group-member-new')).toHaveCount(0);
-    await page.goto('/c/clients/g/report-builder'); // v34 C3a.12: the facts about the clients are a line of the summary
+    await page.goto('/c/clients/g/report-builder?view=description'); // v34 C3a.12: the facts about the clients are a line of the summary
     await expect(page.getByTestId('group-clients-gone')).toContainText('2 membres partis');
     await expect(page.getByTestId('group-clients-gone-name')).toHaveText(['report-builder-3', 'report-builder-4']);
   });
@@ -349,7 +349,7 @@ test.describe('états', () => {
   test('nom très long : coupé à l’écran, entier à l’infobulle, la page ne déborde pas', async ({ page }) => {
     const long = `checkout-api-${'x'.repeat(240)}`;
     await patch(page, 'checkout-api', (d) => { d.clients = { new: [long], new_total: 1, since_ms: FIXED - 3 * 864e5 }; });
-    await page.goto('/c/clients/g/checkout-api');
+    await page.goto('/c/clients/g/checkout-api?view=description');
     const name = page.getByTestId('group-clients-new-name');
     await expect(name).toHaveCount(1);
     await expect(name).toHaveAttribute('title', long);
@@ -361,13 +361,13 @@ test.describe('états', () => {
     await page.goto('/c/clients/g/checkout-api?view=messages');
     await expect(page.getByTestId('group-member')).toHaveCount(0);
     await expect(page.getByTestId('group-member-new')).toHaveCount(0);
-    await page.goto('/c/clients/g/checkout-api'); // v34 C3a.12: the facts about the clients are a line of the summary
+    await page.goto('/c/clients/g/checkout-api?view=description'); // v34 C3a.12: the facts about the clients are a line of the summary
     await expect(page.getByTestId('group-clients-gone')).toContainText('Un membre parti');
   });
 
   test('groupe non lu : aucun nom, et la phrase dit que cela ne veut pas dire « aucun »', async ({ page }) => {
     await patch(page, 'checkout-api', (d) => { d.clients = { new: ['checkout-api-4'], new_total: 1, unread: true, since_ms: FIXED - 3 * 864e5 }; });
-    await page.goto('/c/clients/g/checkout-api');
+    await page.goto('/c/clients/g/checkout-api?view=description');
     await expect(page.getByTestId('group-clients-unread')).toContainText('ce qui ne veut pas dire qu’il n’y en a pas');
     await expect(page.getByTestId('group-clients-new-name')).toHaveCount(0);
   });
@@ -377,7 +377,7 @@ test.describe('états', () => {
     const ready = FIXED + 3 * 3600e3;
     const at = (ms: number) => shownTime(ms, false, 'fr-FR', FIXED); // the page lives at FIXED, not at the hour of the test
     await patch(page, 'checkout-api', (d) => { d.at = FIXED; d.clients = { since_ms: FIXED - 3600e3, ready_ms: ready, gone_from_ms: ready + 3600e3 }; });
-    await page.goto('/c/clients/g/checkout-api');
+    await page.goto('/c/clients/g/checkout-api?view=description');
     await expect(page.getByTestId('group-clients-since')).toHaveText(`Clients suivis depuis ${at(FIXED - 3600e3)} : les nouveaux se diront à partir de ${at(ready)}.`);
     await expect(page.getByTestId('group-clients-goneFrom')).toHaveText(`Clients partis dits à partir de ${at(ready + 3600e3)}.`);
   });
@@ -391,8 +391,8 @@ test.describe('captures', () => {
       await login(page);
       const shots: [string, string, string][] = [
         ['topology', '/c/clients/org?tab=groups&as=topology', 'topo-nets'],
-        ['members-new', '/c/clients/g/checkout-api', 'group-clients'],
-        ['members-gone', '/c/clients/g/report-builder', 'group-clients'],
+        ['members-new', '/c/clients/g/checkout-api?view=description', 'group-clients'],
+        ['members-gone', '/c/clients/g/report-builder?view=description', 'group-clients'],
         ['history', '/c/clients/g/checkout-api?view=history&win=7d', 'group-moments'],
       ];
       for (const [name, path, ready] of shots) {

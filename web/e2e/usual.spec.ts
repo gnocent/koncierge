@@ -158,7 +158,8 @@ test.describe('the groups without a usual', () => {
         { timeout: 240_000, intervals: [3000] },
       )
       .not.toBe('');
-    await page.goto(`/c/${REPLAY}/g/${encodeURIComponent(group)}`);
+    // The figures of the head (lag, read) are in the Lag pane.
+    await page.goto(`/c/${REPLAY}/g/${encodeURIComponent(group)}?view=topics`);
     const sentence = /^pas d’habitude connue \(\d+ jours? d’historique, il en faut 7\)$/;
     await expect(page.getByTestId('group-lag').getByTestId('usual-words')).toHaveText(sentence, { timeout: 30_000 });
     await expect(page.getByTestId('group-read').getByTestId('usual-words')).toHaveText(sentence, { timeout: 30_000 });

@@ -574,7 +574,7 @@
       "type": "string"
     },
     "view": {
-      "description": "Screen moves: list (the partitions of the job as a list; their flow is the default). Screen compare: flux (the replicas moved, broker to broker), table (the partitions); the drawing by rack is the default. Screen versions: history (the history by machine), table; the map is the default, without a value. Screen settings: versions (the versions of the settings) or exchange (export and import); the sections are the default. Screen clusters: dense (the Compacte) or table (the Table); the blocks are the default. Screen connector: the pane of its sheet (flow, config or history; none for its summary). The view of a consumer group: flow (the summary), topics (the lag of the topics read), members, access, activity; messages and time, of before the tabs, open members and topics; of a Kafka Streams application (screen stream): members or activity, none for its summary. A broker (tab replicas): now, compare, time, rank. A topic: the view put forward in its pane. partitions: placement, balance, table; activity: history, curves, changes; consumers: table; config: schemas, access, masking; messages: table, raw. Screen schemas, with a subject: history, version, diff, usage.",
+      "description": "Screen moves: list (the partitions of the job as a list; their flow is the default). Screen compare: flux (the replicas moved, broker to broker), table (the partitions); the drawing by rack is the default. Screen versions: history (the history by machine), table; the map is the default, without a value. Screen settings: versions (the versions of the settings) or exchange (export and import); the sections are the default. Screen clusters: dense (the Compacte) or table (the Table); the blocks are the default. Screen connector: the pane of its sheet (flow, config or history; none for its summary). The view of a consumer group, six panes: flow (Activity, the thread of the group, the default), description (Description: what the group is, its identity, flow, roles and clients, assignment and essential settings), topics (Retard, the lag of the topics read), members (Membres), access (Réglages, the settings), activity (History, the changes over time); messages and time, of before the tabs, open members and topics; of a Kafka Streams application (screen stream): members or activity, none for its summary. A broker (tab replicas): now, compare, time, rank. A topic: the view put forward in its pane. partitions: placement, balance, table; activity: history, curves, changes; consumers: table; config: schemas, access, masking; messages: table, raw. Screen schemas, with a subject: history, version, diff, usage.",
       "enum": [
         "access",
         "activity",
@@ -585,6 +585,7 @@
         "config",
         "curves",
         "dense",
+        "description",
         "diff",
         "disk",
         "exchange",

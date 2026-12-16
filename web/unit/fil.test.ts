@@ -1,7 +1,7 @@
 // Unit tests of the geometry of the thread of the object: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hourTicks, lens, niceScale, peak, resample, ribbon, x } from '../src/lib/fil.ts';
+import { band, hourTicks, lens, niceScale, peak, resample, ribbon, x } from '../src/lib/fil.ts';
 
 const win = { from: 3600, step: 60, cols: 4 };
 
@@ -58,4 +58,12 @@ test('hourTicks: positions and labels follow the given offset, not the machine',
   const days = hourTicks({ from: 0, step: 3600, cols: 120 }, 60, 120);
   assert.deepEqual(days.map((t) => t.label).slice(0, 2), ['02/01', '03/01']);
   assert.equal(days[0].col, 23);
+});
+
+test('band: one closed path per run of the upper edge, between the two edges; a null lower counts as zero', () => {
+  const d = band([null, 1, 1, 1], [2, 2, null, 4], 1, win, 400, 100, 50, 4);
+  assert.equal(d.length, 2);
+  assert.ok(d.every((p) => p.startsWith('M') && p.endsWith('Z')));
+  // First run: lower is zero (y = axis 100) at its left edge, the upper 2/4 of 50 above it (y = 75).
+  assert.ok(d[0].startsWith(`M0 100L0 75`));
 });

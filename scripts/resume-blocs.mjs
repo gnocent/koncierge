@@ -2,6 +2,7 @@
 // Proof that nothing of the former Summary of a topic sheet is lost when its blocks are spread over three panes (v0.38, lot 3).
 //   node scripts/resume-blocs.mjs           table block -> pane -> found or missing
 //   node scripts/resume-blocs.mjs --check   same, exit 1 when a block is missing (red until the switch, green after)
+//   node scripts/resume-blocs.mjs group [--check]   same for the former Summary of a group page (v0.39, lot 3)
 // The list is fixed here, not deduced from the code. A block is found when every one of its strings
 // is in at least one of its files; a file that does not exist holds nothing (not an error).
 // An identifier rendered by a child component is searched as the name of that component, said in the label.
@@ -58,6 +59,39 @@ export const blocks = [
   ['Facts: live head', 'Activité', ACT, ['topic-head-live']],
 ];
 
+const gdir = 'web/src/pages/group/';
+const gf = (...n) => n.map((f) => `${gdir}${f}.svelte`);
+const GDESC = gf('Description', 'DescAssign', 'DescSettings');
+const GLAG = gf('LagFigures');
+const GACT = gf('Fil', 'FilBand', 'Identity', 'FluxSplit');
+const GTOP = ['web/src/pages/Group.svelte'];
+
+/** Same format as `blocks`, for the group page. Files null: proved by e2e, not counted. */
+export const groupBlocks = [
+  // The flow keeps its state in Group.svelte (snippet flowSection) and is rendered by the Description, which receives it: two proofs.
+  ['Flow of the group, handed to the Description (snippet flowSection of Group.svelte, component GroupSankey)', 'Description', GTOP, ['group-flow-view', 'group-flow-block', 'group-flowchart', 'GroupSankey', 'data-testid="group-flow"', 'flow={flowSection}']],
+  ['Flow of the group, rendered by the Description', 'Description', GDESC, ['{@render flow()}']],
+  ['Roles, clients, mentions (GroupRoles, ClientsFacts, ConnectorMentions, StreamMention)', 'Description', GDESC, ['group-summary-lines', 'GroupRoles', 'ClientsFacts', 'ConnectorMentions', 'StreamMention']],
+  ['Static members gone, reprocessing (StaticGone)', 'Description', GDESC, ['StaticGone', 'group-reprocess']],
+
+  ['Figures band', 'Retard', GLAG, ['group-members-figure', 'group-lag', 'group-behind', 'group-catchup', 'group-slope', 'group-retention-left', 'group-last-commit', 'group-read']],
+  ['Verdict, healthy', 'Retard', GLAG, ['group-verdict']],
+
+  ['Band', 'Activité', GACT, ['group-summary-band', 'group-summary-']],
+
+  ['Coordinator lost', 'Activité (au-dessus du fil)', GTOP, ['group-coord-lost']],
+  ['Blocked partitions', 'Activité (au-dessus du fil)', GTOP, ['group-blocked', 'group-blocked-text', 'group-blocked-others', 'group-blocked-skip', 'group-blocked-see']],
+  ['Verdict, not healthy', 'Activité (au-dessus du fil)', GTOP, ['group-verdict']],
+  ['Manual management', 'Activité (au-dessus du fil)', GTOP, ['group-manual-banner']],
+  ['Rebalances banner (component GroupRebalances, part banner)', 'Activité (au-dessus du fil)', GTOP, ['GroupRebalances']],
+
+  ['Rebalances (count, history)', 'Historique (e2e)', null, ['group-rebalances', 'group-rebalances-count', 'group-rebalances-history']],
+];
+
+const args = process.argv.slice(2);
+const list = args.includes('group') ? groupBlocks : blocks;
+const panes = args.includes('group') ? ['Description', 'Retard', 'Activité', 'Activité (au-dessus du fil)', 'Historique (e2e)'] : ['Description', 'Historique', 'Activité'];
+
 const cache = new Map();
 const text = (f) => {
   if (!cache.has(f)) {
@@ -70,13 +104,15 @@ const text = (f) => {
 /** The strings of a block that none of its files holds. */
 export const lacking = (files, strings) => strings.filter((s) => !files.some((f) => text(f).includes(s)));
 
-const rows = blocks.map(([name, pane, files, strings]) => ({ name, pane, miss: lacking(files, strings) }));
+const rows = list.map(([name, pane, files, strings]) => ({ name, pane, e2e: !files, miss: files ? lacking(files, strings) : [] }));
 const w = Math.max(...rows.map((r) => r.name.length));
-for (const r of rows) console.log(`${r.name.padEnd(w)}  ${r.pane.padEnd(10)}  ${r.miss.length ? `MISSING (${r.miss.join(', ')})` : 'found'}`);
-const bad = rows.filter((r) => r.miss.length);
-for (const pane of ['Description', 'Historique', 'Activité']) {
-  const p = rows.filter((r) => r.pane === pane);
-  console.log(`resume-blocs: ${pane}: ${p.filter((r) => !r.miss.length).length}/${p.length} found`);
+const wp = Math.max(...rows.map((r) => r.pane.length));
+for (const r of rows) console.log(`${r.name.padEnd(w)}  ${r.pane.padEnd(wp)}  ${r.e2e ? 'e2e (not counted)' : r.miss.length ? `MISSING (${r.miss.join(', ')})` : 'found'}`);
+const counted = rows.filter((r) => !r.e2e);
+const bad = counted.filter((r) => r.miss.length);
+for (const pane of panes) {
+  const p = counted.filter((r) => r.pane === pane);
+  if (p.length) console.log(`resume-blocs: ${pane}: ${p.filter((r) => !r.miss.length).length}/${p.length} found`);
 }
-console.log(`resume-blocs: ${bad.length ? 'FAILED' : 'ok'} (${rows.length} block(s), ${bad.length} missing)`);
-if (process.argv[2] === '--check') process.exit(bad.length ? 1 : 0);
+console.log(`resume-blocs: ${bad.length ? 'FAILED' : 'ok'} (${counted.length} block(s), ${bad.length} missing)`);
+if (args.includes('--check')) process.exit(bad.length ? 1 : 0);

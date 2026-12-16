@@ -26,7 +26,6 @@
   import GroupMachines from '../components/GroupMachines.svelte';
   import GroupBrokers from '../components/group/GroupBrokers.svelte';
   import GroupRoles from '../components/group/GroupRoles.svelte';
-  import StaticGone from '../components/group/StaticGone.svelte';
   import MemberBalance from '../components/group/MemberBalance.svelte';
   import MemberFacts from '../components/group/MemberFacts.svelte';
   import GroupRebalanceList from '../components/GroupRebalanceList.svelte';
@@ -36,6 +35,12 @@
   import GroupRetention from '../components/GroupRetention.svelte';
   import GroupTreemap from '../components/GroupTreemap.svelte';
   import PanelTabs from '../components/frame/PanelTabs.svelte';
+  import GroupFil from './group/Fil.svelte';
+  import GroupIdentity from './group/Identity.svelte';
+  import GroupDescription from './group/Description.svelte';
+  import LagFigures from './group/LagFigures.svelte';
+  import FilBand from './group/FilBand.svelte';
+  import { groupBand, identityOf } from '../lib/groupFilBand';
   import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
   import { groupFigures, groupIndicators } from '../lib/groupSummary';
   import Icon from '../components/Icon.svelte';
@@ -71,9 +76,8 @@
   import { delayScale } from '../lib/heat';
   import { periodColumns } from '../lib/period';
   import { lagSeconds, readRef } from '../lib/lagtime';
-  import { eagerPhrase, reprocessPhrase } from '../lib/groupSuite';
+  import { eagerPhrase } from '../lib/groupSuite';
   import { clientsBands, rebalanceBands, rebalanceCause, removedBands } from '../lib/rebalances';
-  import ClientsFacts from '../components/group/ClientsFacts.svelte';
   import MemberHolders from '../components/group/MemberHolders.svelte';
   import { clientName, holdersByMember } from '../lib/groupClients';
   import Members from './group/Members.svelte';
@@ -99,7 +103,7 @@
     base,
     name,
     at,
-    keep,
+    keep: keepRaw,
     register,
     screenId,
     fil,
@@ -189,24 +193,29 @@
   const win = $derived(router.query.get('win'));
   // A share group: the broker holds its positions and counts its lag; Koncierge reads, and changes nothing.
   // The query that the links keep (the date), once: a group of 2,000 topics draws thousands of partitions, each with the link to its broker.
+  // The topic isolated in the thread (?lu=) goes on in the links of this page, as the date does; the other addresses do not carry them.
+  const keep = (path: string, extra: Record<string, string | undefined> = {}) =>
+    keepRaw(path, path === `${base}/g/${enc(name)}` ? { lu: router.query.get('lu') ?? undefined, ...extra } : extra);
   const brokerQuery = $derived(keep('/b').slice('/b'.length));
   // The label of the link of a partition to its broker, worded once (a group of thousands of partitions draws thousands of them).
   const leaderTipOf = $derived.by(() => {
     const word = t('group.member.leaderBroker', { id: '\u0000' });
     return (id: number) => word.replace('\u0000', String(id));
   });
+  // The spread between the members of the thread over time, told by the thread (null while it does not know it).
+  let balanceSerie = $state<{ cells: (number | null)[]; from: number; step: number } | null>(null);
   const share = $derived(group?.summary.type === 'share');
   // The leader, named in the bubble of CompletingRebalance when the page knows it (v31, lot B3).
   const leaderName = $derived(group?.roles?.leader ? group.roles.leader.client_id || group.roles.leader.member : undefined);
 
   // The tabs, the one shown in the address (view=). The flow opens the page, the lag by topic and by member are sub-views of the tabs.
-  const VIEWS = ['flow', 'topics', 'members', 'access', 'activity'] as const;
+  const VIEWS = ['flow', 'description', 'topics', 'members', 'access', 'activity'] as const;
   type View = (typeof VIEWS)[number];
   // The pages that read under a tab: the corridor of retention and the curves and the heatmap of the lag (under the lag), the curves (under the activity).
   type Shown = View | 'history' | 'retention' | 'curves';
   // A share group has no flow of members' reads, no rebalance of its own to list and no corridor of retention: nothing it is told has a position to read.
   const SHARE_VIEWS: readonly View[] = ['topics', 'access', 'activity'];
-  const views = $derived<readonly View[]>(share ? SHARE_VIEWS : VIEWS);
+  const views = $derived<readonly View[]>(share ? SHARE_VIEWS : topic !== undefined ? VIEWS.filter((v) => v !== 'description') : VIEWS);
   const firstView = $derived<View>(share || topic !== undefined ? 'topics' : 'flow');
   // The addresses of before the tabs: view=messages is the lag in messages of the members, view=time the lag in time of the topics read.
   const ALIASES: Record<string, View> = { messages: 'members', time: 'topics' };
@@ -214,6 +223,8 @@
   // The head of the page (the verdict, the figures, the roles...) is read under the first view: the summary, and the lag for a share group (which has no summary).
   const head = $derived<View>(share ? 'topics' : 'flow');
   const view = $derived<View>(views.find((v) => v === (ALIASES[asked] ?? asked)) ?? (share && asked === 'messages' ? 'topics' : firstView));
+  // The thread of the group, the arrival of the page: on the flow pane of a group that is not a share one, with no crossing open (?fil=1 is still accepted and changes nothing).
+  const filOn = $derived(!share && topic === undefined && view === 'flow');
   let noteHost = $state<HTMLElement>();
   // The addresses of v34 that name a page under a tab: sub=retention under the lag (the corridor), sub=curves under the activity (the curves). The tab keeps its value of view=;
   // `shown` is the page that reads, the one of the v33 tabs it stands for.
@@ -234,7 +245,7 @@
   const crossP = (n: CrossingName) => crossingParams(n, true);
   // The entries of the bar of the topic, given by the block: with a topic, the bar of the group draws these and no entry of its own.
   let barre = $state<{ items: ActionItem[]; past: boolean }>();
-  const marks = pageMarks(() => ({ cluster, kind: 'group', name, at, win, on: shown === 'history' || shown === 'curves' }));
+  const marks = pageMarks(() => ({ cluster, kind: 'group', name, at, win, on: shown === 'history' || shown === 'curves' || filOn }));
   // With a topic open the tabs keep it (the block reads under them); the trail of the block is the one way out.
   // The Summary is the one tab that leaves it: `view=flow` with a topic is the v33 address of the flow of the crossing, which the table of places rewrites to Retard.
   const viewHref = (v: View) => keep(topic !== undefined && v !== 'flow' ? `${base}/g/${enc(name)}/t/${enc(topic)}` : `${base}/g/${enc(name)}`, { view: v === firstView || v === 'flow' ? undefined : v });
@@ -272,7 +283,7 @@
   const subChoices = $derived<{ value: Sub; text: string }[]>(subList.map((x) => ({ value: x, text: t(`group.sub.${x}` as Key) })));
 
   $effect(() => {
-    const [c, n, d, w, filter, v, full, cols] = [cluster, name, at, windowMs(win), serverQ, shown, allParts, view === 'flow' && !share ? periodColumns(win) : null];
+    const [c, n, d, w, filter, v, full, cols] = [cluster, name, at, windowMs(win), serverQ, shown, allParts, (view === 'flow' || view === 'description') && !share ? periodColumns(win) : null];
     untrack(() => {
       if (topic === undefined) register(poll);
       poll.start(async (signal) => {
@@ -339,8 +350,10 @@
 
   const node = $derived(flow?.groups?.find((g) => g.name === name));
   // The six figures of the band of the summary, from what the page holds; each links to the pane that tells it.
-  const bandView: Record<string, { view: string; sub?: string }> = { lag: { view: 'topics' }, delay: { view: 'topics', sub: 'time' }, read: { view: 'topics', sub: 'curves' }, produced: { view: 'flow' }, members: { view: 'members' }, balance: { view: 'members', sub: 'balance' }, orphans: { view: 'members' } };
-  const band = $derived.by<Indicateur[] | null>(() => (group && !share ? groupIndicators(groupFigures(group, flow, name, beyondGroup, balanceOn), (key) => keep(`${base}/g/${enc(name)}`, bandView[key])) : null));
+  const bandView: Record<string, { view: string; sub?: string }> = { lag: { view: 'topics' }, delay: { view: 'topics', sub: 'time' }, read: { view: 'topics', sub: 'curves' }, produced: { view: 'description' }, members: { view: 'members' }, balance: { view: 'members', sub: 'balance' }, orphans: { view: 'members' } };
+  const figures = $derived.by(() => (group && !share ? groupFigures(group, flow, name, beyondGroup, balanceOn) : null));
+  const bandHref = (key: string) => keep(`${base}/g/${enc(name)}`, bandView[key]);
+  const band = $derived.by<Indicateur[] | null>(() => (group && figures ? groupIndicators(figures, bandHref) : null));
   // What its rate is computed over: the window of the flow live, the slices of 5 minutes at a date.
   const readOver: RateWindow = $derived(at === undefined ? 'flux' : 'slice');
   const members = $derived(group?.group.members ?? []);
@@ -363,6 +376,11 @@
   const stampOf = $derived(new Map((stamps?.source === 'stream' ? (stamps.partitions ?? []) : []).map((p) => [`${p.topic}/${p.partition}`, p.at])));
   // The verdict, the one word of the head of the page, with its proofs and where they were read.
   const verdict = $derived(group?.summary.verdict);
+  // With the thread the alerts rise above it: which of them exist (a healthy verdict stays where it is).
+  const upVerdict = $derived(!!verdict && verdictTone(verdict.name) !== 'ok');
+  const upBlocked = $derived(at === undefined ? (group?.summary.blocked ?? []) : []);
+  const upManual = $derived(manual && (activity === 'active' || activity === undefined));
+  const hasAlerts = $derived(!!group && (!!group.coord_lost || upBlocked.length > 0 || upVerdict || upManual || !!group.summary.rebalances?.over));
   // A partition committed past the end of its log (live only: a view at a date does not tell): its lag reads 0 and says
   // nothing of the reading, so the head of the page does not say "up to date", nor show the state of Kafka as green.
   const beyondGroup = $derived(positions.some((p) => p.beyond_end) || !!verdict?.proofs?.some((p) => p.code === 'beyond_end'));
@@ -391,6 +409,8 @@
   const coincides = $derived(coincidesView(group?.summary.lag_context, group?.summary.catchup?.topic));
   // The deadline of the retention, a lower bound: live only, absent for a group with nothing waiting.
   const retention = $derived(group?.summary.retention_left ? retentionView(group.summary.retention_left) : undefined);
+  const filBand = $derived.by(() => (filOn && group && figures ? groupBand({ group, figures, catchup, retention }) : null));
+  const filMargin = $derived(retention && at === undefined ? { label: t('group.fil.margin', { x: retention.main }), tone: retention.tone } : undefined);
   const verdictSrc = $derived(group ? verdictSource(group.summary) : undefined);
   // The verdict is the state of the screen on every pane (its level and its word); « Que faire ? » carries its proofs, the way to the retention and each blocked crossing.
   // The blocks themselves (`group-verdict`, `group-blocked`, `group-reprocess`) stay in the content of the summary.
@@ -840,7 +860,7 @@
 {/snippet}
 
 {#snippet flowSection()}
-    <section class="panel zone" aria-label={t('group.view.flow')} data-testid="group-flow-view" data-anchor="flow">
+    <section class="panel zone" aria-label={t('miniflow.groupTitle')} data-testid="group-flow-view" data-anchor="flow">
       <header>
         <h2>{t('miniflow.groupTitle')}</h2>
         <span class="spacer"></span>
@@ -856,7 +876,7 @@
     </section>
 {/snippet}
 
-<Screen id={screenId} {fil} aide={topic !== undefined ? t('pagehelp.crossing') : undefined} {etat} titre={title} actions={group ? bar : undefined} volets={poll.status === 'notfound' || ((poll.status === 'nodata' || poll.status === 'failed') && !group) ? undefined : panes} droite={group && ((view === 'flow' && (skNode || nodeSheet)) || partSheet || memberSheet) ? side : undefined}>
+<Screen id={screenId} {fil} aide={topic !== undefined ? t('pagehelp.crossing') : undefined} {etat} titre={title} actions={group ? bar : undefined} volets={poll.status === 'notfound' || ((poll.status === 'nodata' || poll.status === 'failed') && !group) ? undefined : panes} droite={group && ((view === 'description' && (skNode || nodeSheet)) || partSheet || memberSheet) ? side : undefined}>
 {@render banners?.()}
 {#if poll.status === 'notfound'}
   <div class="banner warn" data-testid="group-unknown">{t('group.unknown', { name })}</div>
@@ -903,36 +923,15 @@
   <div bind:this={noteHost} data-testid="note-host"></div>
 
   <!-- With a topic open the crossing has its own tiles: the band of the group would double them and push the first screen past its budget of commands. -->
-  {#if !share && topic === undefined && band}<Indicators items={band} testid="group-summary-band" />{/if}
-
-  {#if view === head}
-  {#if !share && view === 'flow'}{@render flowSection()}{/if}
-  {#if group.coord_lost}
+  {#snippet coordLost()}
+  {#if group?.coord_lost}
     <div class="banner warn" role="status" data-testid="group-coord-lost">
       {t('group.coordLost', { since: timeOfDay(group.coord_lost.since, true), cause: (group.coord_lost.cause === 'aside' ? t('group.coordLost.aside') : t('group.coordLost.no_leader')), broker: group.coord_lost.broker ?? '?' })}
     </div>
   {/if}
-
-  <!-- The coordinator (a broker) and the leader (a member): the two roles that a group has and that are confused (v31, lot B3). -->
-  <!-- The lines of the summary (v34, C3a.12): the roles, the clients, then the mentions of Connect and Streams, each a shortcut ↗ to its own screen. -->
-  <div class="summary-lines" data-testid="group-summary-lines">
-    {#if group.roles}<GroupRoles roles={group.roles} {base} {keep} assignor={group.summary.protocol} />{/if}
-    {#if (group.clients || at !== undefined) && !share}<ClientsFacts clients={group.clients} now={group.at} past={at !== undefined} />{/if}
-    <ConnectorMentions {cluster} {base} group={name} row />
-    {#if group.streams_app}<StreamMention {cluster} {base} {name} {at} {keep} row />{/if}
-  </div>
-  {#if !share}
-    <!-- The sequel of the topology (v32, lot B3b): the static member gone, the window of reprocessing (the balance and the brokers are the head of the members). -->
-    <StaticGone gone={group.static_gone} reason={group.static_reason} now={group.at ?? Date.now()} />
-    {#if group.summary.reprocess}<p class="small" data-testid="group-reprocess">{reprocessPhrase(group.summary.reprocess)}</p>{/if}
-  {/if}
-
-  {/if}
-
-  {#if view === head}
-  <!-- A topic read whose crossing has a blocked verdict (the server judges it, as on the crossing): said at the top, with the way to the jump. -->
-  {#if at === undefined}
-    {#each group.summary.blocked ?? [] as b (b.topic)}
+  {/snippet}
+  {#snippet blockedBanners(list: typeof upBlocked)}
+    {#each list as b (b.topic)}
       {@const cross = `${base}/g/${enc(name)}/t/${enc(b.topic)}`}
       <div class="banner warn blocked" role="alert" data-testid="group-blocked" data-topic={b.topic} data-partition={b.partition}>
         <span data-testid="group-blocked-text">{t('group.blocked.text', { topic: b.topic, p: String(b.partition), since: b.since ? dateTime(b.since) : '', lag: num(b.lag ?? 0) })}</span>
@@ -947,9 +946,9 @@
         <a data-go class="act" href={keep(cross, crossP('partitions'))} data-testid="group-blocked-see">{t('group.blocked.see')}</a>
       </div>
     {/each}
-  {/if}
-
-  {#if verdict}
+  {/snippet}
+  {#snippet verdictBlock()}
+  {#if verdict && group}
     <div class="verdict {verdictTone(verdict.name)}" role="group" aria-label={t('verdict.label')} data-testid="group-verdict" data-verdict={verdict.name}>
       <span class="name" data-testid="group-verdict-name">{verdictWord(verdict.name)}</span>
       <div>
@@ -965,6 +964,55 @@
       </div>
     </div>
   {/if}
+  {/snippet}
+  {#snippet manualBanners()}
+    {#if activity === 'active'}
+      <div class="banner" data-testid="group-manual-banner" data-kind={fromStream ? 'active' : 'active-positions'}>{t(fromStream ? 'group.manual.active' : 'group.manual.activePositions')}</div>
+    {:else if activity === undefined}
+      <!-- The banners "stopped", "indiscernible" and "unknown" of the v15 are proofs of the verdict now. -->
+      {#if at === undefined}
+        <div class="banner" data-testid="group-manual-banner" data-kind="pending">{t('group.manual.pending')}</div>
+      {:else}
+        <div class="banner" data-testid="group-manual-banner" data-kind="past">{t('group.manual.past')}</div>
+      {/if}
+    {/if}
+  {/snippet}
+
+  {#if filOn && group && hasAlerts}
+    <div class="fil-alerts" data-testid="group-fil-alerts">
+      {@render coordLost()}
+      {@render blockedBanners(upBlocked)}
+      {#if upVerdict}{@render verdictBlock()}{/if}
+      <GroupRebalances rebalances={group.summary.rebalances} {base} now={group.at} part="banner" />
+      {#if upManual}{@render manualBanners()}{/if}
+    </div>
+  {/if}
+  {#if filOn && group && figures && filBand}
+    <GroupIdentity identity={identityOf(group)} href={bandHref} />
+    <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} />
+  {:else if !share && topic === undefined && band && view !== 'description' && view !== 'topics'}<Indicators items={band} testid="group-summary-band" />{/if}
+
+  {#if filOn && group}<GroupFil onSpread={(s) => (balanceSerie = s)} {flow} {group} {name} {at} {cluster} {base} {keep} margin={filMargin} selected={router.query.get('lu') || null} />{/if}
+
+  {#if view === head}
+  {#if !filOn}{@render coordLost()}{/if}
+
+  <!-- A share group has no Description: its roles and mentions stay at its head, as before (the others are in the Description). -->
+  {#if share}
+  <div class="summary-lines" data-testid="group-summary-lines">
+    {#if group.roles}<GroupRoles roles={group.roles} {base} {keep} assignor={group.summary.protocol} />{/if}
+    <ConnectorMentions {cluster} {base} group={name} row />
+    {#if group.streams_app}<StreamMention {cluster} {base} {name} {at} {keep} row />{/if}
+  </div>
+  {/if}
+
+  {/if}
+
+  {#if view === head}
+  <!-- A topic read whose crossing has a blocked verdict (the server judges it, as on the crossing): said at the top, with the way to the jump. -->
+  {#if at === undefined && !filOn}{@render blockedBanners(group.summary.blocked ?? [])}{/if}
+
+  {#if verdict && !(filOn && upVerdict) && (share || upVerdict)}{@render verdictBlock()}{/if}
 
   {/if}
 
@@ -982,82 +1030,11 @@
         <b>{shareLag === undefined ? '—' : num(shareLag)}</b><span>{t('group.lag')}</span><small>{t('group.share.lagHelp')}</small>
       </div>
     </div>
-  {:else}
-  <div class="panel strip">
-    {#if manual}
-      <div class="figure" data-testid="group-members-figure"><b>—</b><span>{t('group.members')}</span><small>{t('group.manual.none')}</small></div>
-    {:else}
-      <div class="figure"><b>{num(members.length)}</b><span>{t('group.members')}</span></div>
-    {/if}
-    <div class="figure"><b>{num(group.summary.topics?.length ?? 0)}</b><span>{t('group.topics')}</span></div>
-    <div class="figure" class:warn={lag > 0 || beyondGroup} data-testid="group-lag"><b>{lag === 0 && beyondGroup ? t('gravity.beyondEnd') : num(lag)}</b>{#if at === undefined}<Deviation figure={group.summary.usual?.lag} unit="lag" head />{/if}<span>{t('group.lag')}</span></div>
-    {#if behind}
-      {@const word = behindWords(behind, beyondGroup)}
-      <div class="figure" class:warn={word === t('gravity.beyondEnd')} data-testid="group-behind"><b>{word}</b><span>{t('group.behindLabel')}</span></div>
-    {/if}
-    {#if catchup}
-      <div class="figure eta {catchup.tone}" data-testid="group-catchup" data-state={catchup.view.state}>
-        <b>{catchup.word}{#if catchup.view.state === 'eta' && drain?.clock}{' '}<span class="dr" data-testid="group-drain" use:tip={t('lagtrend.drain.help')}>· {drain.clock}</span>{/if}</b><span>{t('group.delay')}</span>
-        {#if catchup.view.base}<small class="base" data-testid="group-catchup-base" title={windowHelp(readOver)}>{catchup.view.base}</small>{/if}
-        {#if catchup.view.hypothesis}
-          <div class="hyp" data-testid="group-catchup-hypothesis">
-            <span class="t">{catchup.view.hypothesis.tag}</span>
-            <span data-testid="group-catchup-hypothesis-line">{catchup.view.hypothesis.line}</span>
-            <span class="b">{catchup.view.hypothesis.base}</span>
-          </div>
-        {:else if catchup.note}
-          <small class="base" data-testid="group-catchup-note">{catchup.note}</small>
-        {/if}
-      </div>
-    {/if}
-    {#if slope && slope.kind !== 'up_to_date'}
-      <div class="figure slope {slopeTone}" data-testid="group-slope" data-trend={slope.kind} use:tip={slope.tip || undefined}>
-        <b>{#if slope.arrow}<span aria-hidden="true">{slope.arrow}</span> {/if}{slope.main}</b><span>{t('lagtrend.col')}</span>
-        {#if slope.sub}<small class="base" data-testid="group-slope-base">{slope.sub}</small>{/if}
-        {#if coincides}<small class="base" data-testid="group-coincides" use:tip={t('lagtrend.co.help')}><strong>{coincides.tag}</strong> {coincides.text}</small>{/if}
-      </div>
-    {/if}
-    {#if retention}
-      <div class="figure slope {retention.tone}" data-testid="group-retention-left" data-tone={retention.tone || undefined}>
-        <b>{retention.main}</b><span>{t('lagtrend.ret.col')}</span>
-        {#if retention.sub}<small class="base">{retention.sub}</small>{/if}
-        {#if retention.note}<small class="base" data-testid="group-retention-left-note">{retention.note}</small>{/if}
-        {#if group.summary.retention_left && (group.summary.retention_left.ms !== undefined || group.summary.retention_left.lost)}
-          <small class="base"><a href={keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'retention' })} data-testid="group-retention-left-link">{t('lagtrend.ret.page')}</a></small>
-        {/if}
-      </div>
-    {/if}
-    <!-- A manual group always says it (unknown without the stream); a coordinated one when the server dates its last advance. -->
-    {#if at === undefined && (manual || group.summary.last_advance)}
-      {@const last = manual && !fromStream ? 0 : (group.summary.last_advance ?? 0)}
-      <div class="figure" class:bad={stopped} data-testid="group-last-commit">
-        <b>{last ? ago(last) : '—'}</b><span>{t('group.lastAdvance')}</span>{#if !last}<small>{t('group.unknownWord')}</small>{/if}
-      </div>
-    {/if}
-    {#if node}<div class="figure" data-testid="group-read"><b>{rateWords(node.rate)}</b>{#if at === undefined}<Deviation figure={group.summary.usual?.read} unit="rate" head />{/if}<span><Rate gesture="read" text={t('group.rate')} over={readOver} /></span></div>{/if}
-  </div>
-
   {/if}
 
   {/if}
 
-  {#if view === head}
-  {#if !share}<GroupRebalances rebalances={group.summary.rebalances} {base} now={group.at} />{/if}
-
-  {/if}
-
-  {#if manual}
-    {#if activity === 'active'}
-      <div class="banner" data-testid="group-manual-banner" data-kind={fromStream ? 'active' : 'active-positions'}>{t(fromStream ? 'group.manual.active' : 'group.manual.activePositions')}</div>
-    {:else if activity === undefined}
-      <!-- The banners "stopped", "indiscernible" and "unknown" of the v15 are proofs of the verdict now. -->
-      {#if at === undefined}
-        <div class="banner" data-testid="group-manual-banner" data-kind="pending">{t('group.manual.pending')}</div>
-      {:else}
-        <div class="banner" data-testid="group-manual-banner" data-kind="past">{t('group.manual.past')}</div>
-      {/if}
-    {/if}
-  {/if}
+  {#if manual && !filOn}{@render manualBanners()}{/if}
 
   {#if topic === undefined && making === 'fresh'}
     <NewGroupAction {cluster} group={name} topics={topics.map((x) => x.topic)} {initial} onclose={() => ((making = null), (initial = undefined))} />
@@ -1203,7 +1180,10 @@
     {#if topic !== undefined && blocPart}<Crossing {cluster} {base} group={name} {topic} {at} {keep} {register} bloc={{ part: blocPart }} onsub={(x) => router.set({ view: 'topics', sub: x })} bind:barre />{/if}
   {/snippet}
   {#if view === 'topics'}
+    {#if !share && topic === undefined && group}<LagFigures {group} {name} {base} {at} {keep} {manual} {members} {lag} {beyondGroup} {behind} {catchup} {drain} {readOver} {slope} {slopeTone} {coincides} {retention} {stopped} {fromStream} {node} {verdictSrc} {shown} {ago} />{/if}
     {#if topic !== undefined && blocPart}{@render topicsEl('bar')}{:else}{@render topicsEl()}{/if}
+  {:else if view === 'description' && group}
+    <GroupDescription {group} href={bandHref} flow={flowSection} lu={router.query.get('lu')} settingsHref={keep(`${base}/g/${enc(name)}`, { view: 'access' })} {cluster} {base} {name} {at} {keep} />
   {:else if view === 'members'}
     {#if topic === undefined}
     <Members {balanceOn} {cluster} {base} {name} {at} {keep} {group} {manual} {share} {streams} {sub} {setSub} {partial} {partialNote} {memberStats} {committed} {matching} {staleCount} {stalledTopics} {showStamps} {ago} {lagOf} {advCol} {scale} {legendLine} {bars} {dot} {shownMembers} {ofMember} {holders} {holdersBy} {shut} {stuckIn} {sum} {lagWords} {assigned} {needle} {members} {positions} {orphans} {shownTopics} {topics} {dotOf} {saidOf} {beyondSaid} {rowsOf} {stopped} {removing} {memberPicked} {pickMember} onremove={(m) => ((acting = null), (making = null), (removing = removing?.id === m.id ? null : m))} />
@@ -1223,8 +1203,9 @@
     {/if}
   {:else if view === 'activity'}
     {#if topic === undefined}
+    {#if group}<GroupRebalances rebalances={group.summary.rebalances} {base} now={group.at} part="banner" />{/if}
     <section class="actblock" data-testid="group-activity-block" aria-labelledby="group-activity-title">
-      <header><h2 id="group-activity-title">{t('group.activity.title')}</h2><span class="muted small">{t('group.activity.sub')}</span></header>
+      <header><h2 id="group-activity-title">{t('group.activity.title')}</h2><span class="muted small">{t('group.activity.sub')}</span>{#if group}<GroupRebalances rebalances={group.summary.rebalances} {base} now={group.at} part="inline" />{/if}</header>
       <Activity {cluster} kind="group" {name} {at} {win} before={Number(router.query.get('before')) || undefined} bind:items={chronicle} />
       {#snippet rbHead()}{@render rbSwitch()}{#if rbShown === 'ribbon'}{@render rbRibbon()}{/if}{/snippet}
       {#if group}<History part="facts" between={rbHead} {cluster} {base} {name} {at} {win} {share} {group} {marks} {bands} {changes} {commits} {gridTopics} {removedEvents} {rebalanceHref} rebalances={rbShown === 'table' ? rebalanceEvents : undefined} frieze={rbShown === 'table' ? frieze : undefined} {chronicle} />{:else}{@render rbHead()}{#if rbShown === 'table'}{@render rbTable()}{/if}{/if}
@@ -1379,9 +1360,6 @@
     flex: 1 1 17rem;
     max-width: 30rem;
   }
-  .figure.eta small.base {
-    font-size: var(--t1);
-  }
   .figure.slope {
     flex: 0 1 17rem;
   }
@@ -1389,10 +1367,6 @@
     font-weight: 400;
     font-size: var(--t1);
     color: var(--muted);
-  }
-  .figure.slope small.base {
-    display: block;
-    font-size: var(--t1);
   }
   .hyp {
     display: grid;
@@ -1411,9 +1385,6 @@
   }
   .hyp .b {
     font-size: var(--t1);
-  }
-  .figure.bad b {
-    color: var(--bad-ink);
   }
   .zone {
     padding: var(--s2) var(--s3) var(--s2);
@@ -1727,5 +1698,10 @@
   }
   .state p {
     margin: var(--s1) 0 0;
+  }
+  .fil-alerts {
+    display: grid;
+    gap: var(--s2);
+    margin-bottom: var(--s3);
   }
 </style>

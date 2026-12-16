@@ -35,8 +35,8 @@ test('a broker has its curves', async ({ page }) => {
 
 test('a group says its delay in seconds, bounded, and its curves', async ({ page }) => {
   await scenario(page);
-  // The delay is read on the Summary; the curves and the rebalances are the view History of the group.
-  await page.goto(groupUrl('demo', 'billing', undefined, { win: '1h' }));
+  // The delay is read on the Delay pane; the curves and the rebalances are the view History of the group.
+  await page.goto(groupUrl('demo', 'billing', undefined, { win: '1h', view: 'topics' }));
   await expect(page.getByTestId('group-behind')).toBeVisible();
   await expect(page.getByTestId('group-behind')).toContainText(/entre .+ et .+|≈ .+|plus de|à jour/);
   await page.goto('/c/demo/g/billing?win=1h&view=activity');
