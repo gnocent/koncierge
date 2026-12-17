@@ -22,6 +22,10 @@ const (
 	// those of the metrics of the agents: bytes_in, bytes_out, messages_in, messages_out; and bytes_replicated, messages_replicated,
 	// what a broker takes in as a follower (the same rise, counted at each broker that copies the partition).
 	KindBrokerEst = "broker_est"
+	// KindTopicEst is a counter per topic (key: its name): the bytes produced into it, as estimated for the brokers that
+	// lead it (the bytes_in of broker_est, summed by topic), since the start of this run, 5 min. Not taken up at a restart:
+	// the counter starts again from zero, so the first slot of a run underestimates the rate and never inflates it.
+	KindTopicEst = "topic_est"
 )
 
 // route is what the last capture of the topology says of the partitions of a topic, to attribute what a reading finds
@@ -70,14 +74,15 @@ func newBrokerEst(id int32) *brokerEst {
 func (b *brokerEst) told() bool { return b.known && !b.aware }
 
 // estimate adds n messages of the partition p, taken in (read false) or read by a group, to the counters of its leader.
+// It returns the bytes it counted as taken in (0 for a read, for a leader that has no counters, for a compacted topic).
 // The caller holds bufMu.
-func (c *Cluster) estimate(r *route, p int32, n int64, read bool) {
+func (c *Cluster) estimate(r *route, p int32, n int64, read bool) float64 {
 	if p < 0 || int(p) >= len(r.leader) {
-		return
+		return 0
 	}
 	b := c.est[r.leader[p]]
 	if b == nil {
-		return
+		return 0
 	}
 	bytes := float64(n) * r.perMsg[p]
 	if read {
@@ -85,7 +90,7 @@ func (c *Cluster) estimate(r *route, p int32, n int64, read bool) {
 			b.n[estMsgsOut] += float64(n)
 			b.n[estBytesOut] += bytes
 		}
-		return
+		return 0
 	}
 	b.n[estMsgsIn] += float64(n)
 	b.n[estBytesIn] += bytes
@@ -95,10 +100,20 @@ func (c *Cluster) estimate(r *route, p int32, n int64, read bool) {
 			fb.n[estBytesRepl] += bytes
 		}
 	}
+	return bytes
 }
 
 // writeEstimates adds the counters of the brokers to their series, at t (seconds). The caller holds bufMu.
 func (c *Cluster) writeEstimates(t int64) {
+	// One point a topic of the last topology: a topic that is gone leaves the table and is not written any more.
+	for topic := range c.routes {
+		c.aggTopicEst.Add(topic, t, int64(c.topicEst[topic]))
+	}
+	for topic := range c.topicEst {
+		if _, ok := c.routes[topic]; !ok {
+			delete(c.topicEst, topic)
+		}
+	}
 	for _, b := range c.est {
 		for i, key := range b.keys {
 			if (i == estBytesOut || i == estMsgsOut) && !b.told() {

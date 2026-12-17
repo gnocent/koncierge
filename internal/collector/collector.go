@@ -301,6 +301,8 @@ type Cluster struct {
 	sizes                                                     []source.ReplicaSize    // the sizes of the last reading of the log directories (c.mu), see rememberSizes
 	sizesAt                                                   int64
 	est                                                       map[int32]*brokerEst   // the counters of broker_est, by broker
+	aggTopicEst                                               *series.Buffer         // topic_est (newseries.go)
+	topicEst                                                  map[string]float64     // the bytes produced into each topic since the start of the run, for topic_est (bufMu)
 	manual                                                    map[string]bool        // the groups that assign their partitions themselves
 	advanced, advancedPrev                                    map[commitRef]struct{} // the positions of those that moved forward in the slice, and in the one before
 	advancedSlot                                              int64
@@ -420,7 +422,7 @@ func New(cfg config.Cluster, src source.Source, hist *store.History, o Options) 
 		aggCaptureAt:   series.NewBuffer(StepAgg, spanDay),
 		aggTopicBytes:  series.NewBuffer(StepAgg, spanDay), aggGroupTotal: series.NewBuffer(StepAgg, spanDay), aggGroupBehind: series.NewBuffer(StepAgg, spanDay),
 		aggBrokerReplicas: series.NewBuffer(StepAgg, spanDay), aggBrokerLeaders: series.NewBuffer(StepAgg, spanDay), aggBrokerOutOfISR: series.NewBuffer(StepAgg, spanDay), aggBrokerDisk: series.NewBuffer(StepAgg, spanDay), aggBrokerDiskRatio: series.NewBuffer(StepAgg, spanDay),
-		aggPartBytes: series.NewBuffer(StepHour, spanDay), aggPartReaders: series.NewBuffer(StepAgg, spanDay), aggGroupParts: series.NewBuffer(StepAgg, spanDay), aggBrokerEst: series.NewBuffer(StepAgg, spanDay),
+		aggPartBytes: series.NewBuffer(StepHour, spanDay), aggPartReaders: series.NewBuffer(StepAgg, spanDay), aggGroupParts: series.NewBuffer(StepAgg, spanDay), aggBrokerEst: series.NewBuffer(StepAgg, spanDay), aggTopicEst: series.NewBuffer(StepAgg, spanDay), topicEst: map[string]float64{},
 		lastCoarseSlot: -1,
 		lags:           map[string]*lagTrack{}, topics: map[string]*topicTrack{}, ends: map[string]*topicMarks{}, topicIDs: map[string]string{},
 		activeAt: map[string]int64{}, lastAct: map[actKey]int64{}, est: map[int32]*brokerEst{}, gc30: series.NewBuffer(StepCommits, spanHour), gc300: series.NewBuffer(StepAgg, spanDay), commitMeans: map[string]*slotMean{},
@@ -475,7 +477,7 @@ func (c *Cluster) aggKinds() []struct {
 		{KindTopicBytes, c.aggTopicBytes}, {KindGroupTotal, c.aggGroupTotal}, {KindGroupBehind, c.aggGroupBehind},
 		{KindBrokerReplicas, c.aggBrokerReplicas}, {KindBrokerLeaders, c.aggBrokerLeaders}, {KindBrokerOutOfISR, c.aggBrokerOutOfISR}, {KindBrokerDisk, c.aggBrokerDisk}, {KindBrokerDiskRatio, c.aggBrokerDiskRatio},
 		{KindBrokerMetric, c.bm300}, {KindHostMetric, c.hm300}, {KindGroupCommits, c.gc300},
-		{KindPartBytes, c.aggPartBytes}, {KindPartReaders, c.aggPartReaders}, {KindGroupParts, c.aggGroupParts}, {KindBrokerEst, c.aggBrokerEst},
+		{KindPartBytes, c.aggPartBytes}, {KindPartReaders, c.aggPartReaders}, {KindGroupParts, c.aggGroupParts}, {KindBrokerEst, c.aggBrokerEst}, {KindTopicEst, c.aggTopicEst},
 	}
 }
 
@@ -1042,10 +1044,11 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 		}
 		tm.seen = s.At
 		rt := c.routes[topic]
+		var produced float64
 		for p, v := range parts {
 			key := source.PartitionKey(topic, p)
 			if _, before, ok := c.fineEnd.Last(key); ok && v > before && rt != nil {
-				c.estimate(rt, p, v-before, false)
+				produced += c.estimate(rt, p, v-before, false)
 			}
 			c.fineEnd.Add(key, t, v)
 			if coarse {
@@ -1059,6 +1062,9 @@ func (c *Cluster) feed(s *source.OffsetsSample, groupsIncomplete bool) {
 			}
 			tm.parts[p] = tm.parts[p].observe(v, began, s.At)
 			sum += v
+		}
+		if produced > 0 {
+			c.topicEst[topic] += produced
 		}
 		if rose {
 			c.noteAct(ActivityTopic, topic, ActivityWrite, s.At)

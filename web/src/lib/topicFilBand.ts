@@ -16,6 +16,8 @@ export interface BandInput {
   parts: Partitions;
   /** A past date is shown: nothing usual, nothing live. */
   past?: boolean;
+  /** At a past date: the cells of `topic_est` (bytes produced per second, one per column, null where not measured) around it. */
+  estBytes?: (number | null)[] | null;
 }
 
 export interface LoadTile { tone: Tone; rate: number | null; bytesRate: number | null; /** Rate over the usual (1 = as usual); null when the usual is not known or a past date is shown. */ vsUsual: number | null }
@@ -38,6 +40,11 @@ export interface Identity { partitions: number; replication: number; minIsr: num
 export interface Band { load: LoadTile; flow: FlowTile | null; lag: LagTile | null; size: SizeTile; balance: BalanceTile | null; identity: Identity }
 
 const fin = (v: number | undefined | null): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** The last valued cell of a series; null when there is none (an unknown figure is never a 0). */
+const lastValued = (cells: (number | null)[] | null | undefined): number | null => {
+  for (let c = (cells?.length ?? 0) - 1; c >= 0; c--) { const v = fin(cells![c]); if (v !== null) return v; }
+  return null;
+};
 const limit = (v: number | undefined): number | null => (v === undefined || v < 0 ? null : v);
 
 /** The line of identity of a topic: the one figure set the Activité band and the Description share. `readers`: how many readers are known. */
@@ -55,7 +62,7 @@ export function topicBand(i: BandInput): Band {
   // Load. Tone: warn at 2 times the usual or more, or half of it or less; nothing is said without a usual.
   const usual = i.past ? null : fin(s.usual?.rate?.value);
   const vsUsual = usual !== null && usual > 0 && produced !== null ? produced / usual : null;
-  const load: LoadTile = { tone: vsUsual !== null && (vsUsual >= 2 || vsUsual <= 0.5) ? 'warn' : '', rate: produced, bytesRate: i.past ? null : fin(s.bytes_rate), vsUsual };
+  const load: LoadTile = { tone: vsUsual !== null && (vsUsual >= 2 || vsUsual <= 0.5) ? 'warn' : '', rate: produced, bytesRate: i.past ? lastValued(i.estBytes) : fin(s.bytes_rate), vsUsual };
 
   // Entering and leaving: what is produced against what the followed reader reads, never the sum of the readers (each rereads it all).
   // Tone: no reader or nothing produced, ''; reads at 90 % of the production or more, ok; under half, warn.

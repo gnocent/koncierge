@@ -74,7 +74,12 @@ partition and what waits to be read. The same drawing, from the side of the read
 **One broker, over time.** What is written to it and what is read from it against the other brokers, what it costs its machine, how
 it compares inside its rack, and when its disk would be full. The same drawing, from the side of the machine.
 
-<p align="center"><img src="docs/assets/broker-fil.png" alt="The first view of a broker: written and read rates over time against the mean of the brokers, the resources of its machine, the brokers of its rack and its disk"></p>
+<p align="center"><img src="docs/assets/broker-fil.png" alt="The Activity of a broker: written and read rates over time against the mean of the brokers, the resources of its machine, the brokers of its rack and its disk"></p>
+
+**One rack, one machine.** What its loss would cost, computed before it happens, and the same drawing over time: what its brokers
+take in and give out, broker against broker and rack against rack, and the disk that fills first.
+
+<p align="center"><img src="docs/assets/rack-fil.png" alt="The Activity of a rack: what its brokers write and read over time against the mean of the racks, each of its brokers on one scale, the racks side by side and their disk"></p>
 
 **Ask the assistant.** A question in plain words, an answer with the cluster's figures and a chart.
 
@@ -128,15 +133,14 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.40, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
-TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.40 were checked by the full test
+Version 0.41, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.41 were checked by the full test
 suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench. It has not run
 on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- The same first view, drawn over time, for a rack and a host.
 - One verdict per object from one screen to the next, one scale of levels, one design of the indicator strip.
 - A `/metrics` endpoint and an authenticated webhook.
 

@@ -14,7 +14,7 @@ import type { Flow, FlowLink, FlowNode } from '../src/lib/api/flow';
 // The fiche of a broker in v34 (lot P2): the six panes and the addresses of v33, proved outside the browser (decision 1 of the plan of lot P).
 const PANES = ['summary', 'replicas', 'health', 'restarts', 'config', 'activity'];
 // The panes drawn by the fiche since 0.40: the Description is second.
-const DRAWN_PANES = ['summary', 'description', ...PANES.slice(1)];
+const DRAWN_PANES = ['description', 'summary', ...PANES.slice(1)];
 const at = '/c/demo/b/4';
 /** The address a v33 address arrives on: the path and its query as an object (the order of the parameters is not the point). */
 const arrives = (search: string) => {
@@ -637,7 +637,7 @@ test.describe('the fiche of a broker: the criteria', () => {
 
   for (const pane of PANES) {
     test(`1280 px, ${pane}: the bar of actions is on one line`, async ({ page }) => {
-      await page.goto(pane === 'summary' ? '/c/demote/b/1' : `/c/demote/b/1?tab=${pane}`);
+      await page.goto(`/c/demote/b/1?tab=${pane}`);
       await expect(page.getByTestId(`broker-tab-${pane}`)).toHaveAttribute('aria-current', /.+/);
       const bar = page.getByTestId('action-bar');
       await expect(bar).toBeVisible();
@@ -1305,10 +1305,10 @@ test.describe('Santé and Redémarrages: the awkward states, the height, the bro
     return page.evaluate(() => document.documentElement.scrollHeight);
   };
 
-  // Measured at 1338 px after the three steps on one line and the four figures of the impact on one row (c24b).
-  test('Redémarrages holds in 1,350 px at 1440 x 900 (the broker 1 of the cluster with agents)', async ({ page }) => {
+  // Measured at 1338 px after the three steps on one line and the four figures of the impact on one row (c24b); 1419 px since 0.41, the identity and the band standing above every pane (+81 px).
+  test('Redémarrages holds in 1,430 px at 1440 x 900 (the broker 1 of the cluster with agents)', async ({ page }) => {
     const h = await settle(page, 'restarts');
-    expect(h, `Redémarrages: ${h} px`).toBeLessThanOrEqual(1350);
+    expect(h, `Redémarrages: ${h} px`).toBeLessThanOrEqual(1430);
   });
 
   // Measured at 1557 px (c24b), at 1191 px after the three curves on one line, the helps in a bubble, the empty banner on one line and the legend of the heat under its grid (c24c).
@@ -1606,10 +1606,13 @@ test.describe('the fiche of a broker: each zone at its place', () => {
 
   // The same count as the other fiches (topic-v34.spec.ts): the commands of the work zone, the rows and the nodes aside, the first screen only.
   // Santé is counted apart (e2e/broker-v34-red.spec.ts, not committed): 42 commands, 26 of them the controls repeated under each of its three curves.
+  // Since 0.41 the identity and the band stand above every pane: four commands more on each (the rack, and the tiles of the lag, of the
+  // size and of the balance). Réplicas had 34 of its own: its budget is 38, the other panes keep 35.
   for (const pane of PANES.filter((p) => p !== 'health')) {
-    test(`${pane}: 35 commands at most in the first screen, the rows aside`, async ({ page }) => {
+    const budget = pane === 'replicas' ? 38 : 35;
+    test(`${pane}: ${budget} commands at most in the first screen, the rows aside`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(pane === 'summary' ? '/c/demote/b/1' : `/c/demote/b/1?tab=${pane}`);
+      await page.goto(`/c/demote/b/1?tab=${pane}`);
       await expect(page.getByTestId(`broker-tab-${pane}`)).toHaveAttribute('aria-current', /.+/);
       await expect(page.getByTestId('action-bar')).toBeVisible();
       const n = await page
@@ -1617,7 +1620,7 @@ test.describe('the fiche of a broker: each zone at its place', () => {
         .locator('button:visible, a:visible, input:visible, select:visible')
         .evaluateAll((els) => els.filter((e) => !e.closest('tbody, [data-testid="broker-flow-node"], [data-testid="menu-band"], [data-testid="side-panel"]') && e.getBoundingClientRect().top < 900).length);
       expect(n, 'visible commands').toBeGreaterThan(0);
-      expect(n, 'visible commands').toBeLessThanOrEqual(35);
+      expect(n, 'visible commands').toBeLessThanOrEqual(budget);
     });
   }
 });

@@ -29,7 +29,7 @@ var curveKinds = map[string]bool{
 	collector.KindGroupCommits: false,
 	// The v28 series: the size and the readers of a partition (held: see heldKinds), the size of a group in
 	// partitions, and the counters of a broker estimated from the partitions it leads.
-	collector.KindPartBytes: false, collector.KindPartReaders: false, collector.KindGroupParts: false, collector.KindBrokerEst: true,
+	collector.KindPartBytes: false, collector.KindPartReaders: false, collector.KindGroupParts: false, collector.KindBrokerEst: true, collector.KindTopicEst: true,
 }
 
 // heldKinds are the kinds that are not written at each slice of their step: a size once an hour, a count of readers

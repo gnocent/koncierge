@@ -239,7 +239,7 @@
 <div class="timeband card" class:off={!!off} class:foldable class:folded data-testid="time-band" data-off={off ? 'true' : 'false'}>
   {#if foldable}
     <div class="pillrow">
-      <button class="pill" data-testid="band-pill" aria-expanded={open} title={t('frame.time.toggle')} onclick={() => (open = !open)}>{pill}</button>
+      <button class="pill" data-testid="band-pill" aria-expanded={open} use:tip={t('frame.time.toggle')} onclick={() => (open = !open)}>{pill}</button>
       {#if off}<span class="pilloff muted" data-testid="time-band-off">{off}</span>{/if}
       {#if folded}<div class="mini" bind:this={mini} data-testid="band-mini"><HealthBand {buckets} height={12} /></div>{/if}
     </div>

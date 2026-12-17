@@ -248,8 +248,8 @@
     /* The height of one line, whatever the screen measured (`--ln3-h` follows a header that wraps). */
     min-height: var(--ln3-min);
     padding: 0 var(--s4);
-    background: var(--frame);
-    backdrop-filter: var(--frame-blur);
+    /* Opaque, of the colour of the page (see SubMenu): what scrolls under the line is not read through it. */
+    background: var(--bg);
   }
   /* The line of an object: the way up, the name, the panes, the state, the actions; one row, never wrapped. */
   .entete.objet {

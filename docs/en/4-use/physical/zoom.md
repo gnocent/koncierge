@@ -4,28 +4,47 @@ The pages that open when you zoom on one place of the map.
 
 ## Rack and machine
 
-A **rack** page shows its machines and brokers with the same cards and layers as the map. A **machine** page has two panes: **Map** (its
-brokers) and **Health** (its file systems, CPU, memory, disks and network, when the host agents are declared). A rack or a
+Both pages open on **Description**. Under the title, a line of identity (a rack: its machines and brokers; a machine: its rack,
+its brokers) and a band of five indicators (load, what is written and read, lag, size, balance) are the same in every pane.
+
+A **rack** page has two panes:
+
+- **Description** (the default): the map, cropped to the rack; **If it falls**, what the loss of the rack would cost, computed
+  without a click; and **Its machines**, one line each with its CPU, memory and disk.
+- **Activity**: the rack over time, on a single axis: what is written and read, its brokers, the racks side by side and the
+  disk reservoir.
+
+A **machine** page has three panes:
+
+- **Description** (the default): the map, cropped to the machine; **If it falls**, what its loss would cost; and **Its disks**,
+  one reservoir per file system.
+- **Activity**: the machine over time: what is written and read, the resources of the host agent, its brokers and the
+  reservoir.
+- **Health**: the detail of the measures of the host agent (file systems, CPU, memory, disks and network), when the agents
+  are declared.
+
+The pane is kept in the address (`?pane=activity`, `?pane=health`); without it, the page opens on Description. A rack or a
 machine that does not exist at the chosen date says so.
 
 ## Broker
 
 Seven panes, and an action bar (**Ready to restart?**, **Simulate the loss of broker**, **Take its leaders away…**,
-**Move its replicas**, **Drain this broker**, Photo, Annotate). The page opens on **Activity**.
+**Move its replicas**, **Drain this broker**, Photo, Annotate). The page opens on **Description**; **Activity** is its
+second pane. Above the panes, on all of them, its identity (rack, machine, version, leaders and followers) and five
+indicators: the load of its machine, what is written and read, the replicas out of ISR, the disk, and its balance
+against the other brokers.
 
-- **Activity**: the broker over time, on a single axis, from the chosen window to now. At the top, its identity (rack,
-  machine, version, leaders and followers) and five indicators: the load of its machine, what is written and read, the
-  replicas out of ISR, the disk, and its balance against the other brokers. Below, four lanes: **Flow** (what producers
-  write above the axis, what consumers read below it, replication hatched; the ribbon opens on its topics), **Resources**
-  (CPU, memory, network, request queue, with thresholds where the server judges the measure), **Its rack** (one row per
-  broker of the rack, to see who carries what) and **Reservoir** (the disk, its slope and the date it would be full). A
-  stopped broker says so, and the time it was down is hatched. Without a host agent, what is not measured reads "not
-  measured", never zero.
 - **Description**: what the broker is. **Where it sits** (its rack, its machine, its neighbours), **What it carries** (its
   topics, the area follows the size on disk, the tint the share of leaders), its **Disks** (one log directory per row), its
   **Essential settings** (version, listeners, threads, replication throttle, marked when they differ from the other
   brokers). Below, two folded blocks, opened by a click on their title: **What goes through the broker** (what comes in,
   what goes out, by family and by consumer group) and its detailed **Identity**. Last, links to its other panes.
+- **Activity**: the broker over time, on a single axis, from the chosen window to now (`?tab=summary`). Four lanes:
+  **Flow** (what producers write above the axis, what consumers read below it, replication hatched; the ribbon opens on
+  its topics), **Resources** (CPU, memory, network, request queue, with thresholds where the server judges the measure),
+  **Its rack** (one row per broker of the rack, to see who carries what) and **Reservoir** (the disk, its slope and the
+  date it would be full). A stopped broker says so, and the time it was down is hatched. Without a host agent, what is
+  not measured reads "not measured", never zero.
 - **Replicas**: one tile per topic it holds, in four views (**Now**, **Compare**, **In time**, **Ranking**); the colour
   follows Role, Disk, Growth 24 h or Produced.
 - **Health**: the process of the broker (CPU, memory, deleted per second, lag of the partitions it leads), indicators

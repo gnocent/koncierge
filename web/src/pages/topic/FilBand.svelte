@@ -121,7 +121,7 @@
           <span class="sub" title={live && s.rate !== undefined ? usualHeadWords(s.usual?.rate, 'rate') || undefined : undefined} data-testid="topic-produced-sub">
             <span>{t('topic.fil.tile.loadWord')}</span>
             {#if trend}<span class="trend" data-testid="topic-produced-trend" role="img" aria-label={t(`frame.trend.${trend}`)}>{ARROW[trend]}</span>{/if}
-            {#if live && s.rate !== undefined}<Deviation figure={s.usual?.rate} unit="rate" /><VolumeBytes said={topicVolume(s)} />{/if}
+            {#if live && s.rate !== undefined}<Deviation figure={s.usual?.rate} unit="rate" /><VolumeBytes said={topicVolume(s)} />{:else if !live && band.load.bytesRate !== null}<VolumeBytes said={topicVolume({ rate: band.load.rate, bytes_rate: band.load.bytesRate, compacted: s.compacted, mean_size: s.mean_size })} />{/if}
           </span>
         </div>
         {#if spark && spark.cells.filter((v) => v !== null).length > 1}<span class="draw"><Spark cells={spark.cells} from={spark.from} step={spark.step} w={48} h={28} fade testid="topic-produced-spark" /></span>{/if}

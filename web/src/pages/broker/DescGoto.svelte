@@ -28,7 +28,7 @@
   } = $props();
 
   const base = $derived(`/c/${enc(cluster)}`);
-  type Go = { id: string; picto: 'copies' | 'gauge' | 'hourglass' | 'events' | 'people' | 'stamp'; title: string; say: string; href: string; testid: string };
+  type Go = { id: string; picto: 'copies' | 'flow' | 'gauge' | 'hourglass' | 'events' | 'people' | 'stamp'; title: string; say: string; href: string; testid: string };
   const goTo = $derived.by<Go[]>(() => {
     const disk = used === null ? t('phys.broker.go.health') : t(level(used, diskLimits) === 'ok' ? 'phys.broker.go.healthDisk' : 'phys.broker.go.healthDiskHigh', { pct: pct(used * 100) });
     return [
@@ -38,6 +38,7 @@
       { id: 'activity', picto: 'events', title: t('phys.broker.pane.activity'), say: t('phys.broker.go.activity'), href: hrefOf('activity'), testid: 'broker-go-activity' },
       { id: 'groups', picto: 'people', title: t('broker.toTopology'), say: t('phys.broker.go.groups'), href: href(`${base}/org`, { tab: 'groups', as: 'topology', side: 'brokers', pick: String(broker.id), at: router.query.get('at') }), testid: 'broker-to-topology' },
       { id: 'version', picto: 'stamp', title: t('phys.broker.go.versionTitle'), say: t('phys.broker.go.version'), href: keep(`${base}/operations`, { block: 'versions' }), testid: 'broker-go-version' },
+      { id: 'summary', picto: 'flow', title: t('phys.broker.pane.summary'), say: t('phys.broker.go.summary'), href: hrefOf('summary'), testid: 'broker-to-activity' },
     ];
   });
 </script>
@@ -54,7 +55,7 @@
 </section>
 
 <style>
-  /* Three columns, two rows: the six shortcuts stay in the first screen. One column when the page is narrow. */
+  /* Three columns: the seven shortcuts stand on three rows, the Activity last. One column when the page is narrow. */
   .goto {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

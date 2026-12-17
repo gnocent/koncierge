@@ -4,6 +4,8 @@
   const MEASURES: EvoMeasure[] = ['replicas', 'leaders', 'disk', 'growth', 'produced', 'read', 'cpu', 'ram'];
   /** What the measures that only an agent gives need. */
   const NEEDS_AGENT: EvoMeasure[] = ['cpu', 'ram'];
+  // A link that starts from a rate or a curve leads to the Activity pane of the broker.
+  const toActivity = (u: string) => u + (u.includes('?') ? '&' : '?') + 'tab=summary';
 </script>
 
 <script lang="ts">
@@ -250,7 +252,7 @@
               value: last === undefined ? undefined : `${shown.estimated.has(b.id) ? '≈ ' : ''}${f(last)}`,
               sub: shown.estimated.has(b.id) ? '≈' : undefined,
               na: cells ? undefined : shown.noAgent.has(b.id) ? t('heat.in.noAgent') : t('evo.noData'),
-              href: link(`${base}/b/${b.id}`),
+              href: toActivity(link(`${base}/b/${b.id}`)),
             };
           }),
         });

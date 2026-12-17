@@ -363,6 +363,16 @@ func openScreen(x *exec, a args) (any, error) {
 		}
 		seg := map[string]string{"rack": "/rack/", "machine": "/m/"}[name]
 		path += seg + esc(place)
+		if v := a.str("pane"); v != "" {
+			panes := rackPanes
+			if name == "machine" {
+				panes = machinePanes
+			}
+			if !slices.Contains(panes, v) {
+				return nil, fmt.Errorf("pane of the screen %s must be one of %v (map, the Description, is the default)", name, panes)
+			}
+			q.Set("pane", v)
+		}
 	case "flow":
 		path += "/flow"
 		if topic != "" {

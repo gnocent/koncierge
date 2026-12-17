@@ -366,6 +366,7 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		"plan_topic_copy":       `{"cluster":"atelier","source":"orders","topic":"orders-copy"}`,
 		"topics_partitioning":   `{"cluster":"atelier"}`,
 		"topics_growth":         `{"cluster":"atelier","of":"topics"}`,
+		"lag_grid":              `{"cluster":"atelier","group":"billing","topic":"orders"}`,
 		"plan_group_deletion":   `{"cluster":"atelier","group":"billing"}`, "plan_group_remove_member": `{"cluster":"atelier","group":"billing","instance_id":"pod-1"}`,
 		"plan_retry": `{"cluster":"atelier","job":1}`, "plan_cancel_outside": `{"cluster":"atelier"}`, "plan_unthrottle": `{"cluster":"atelier","brokers":[1]}`,
 		"plan_offsets_restore": `{"cluster":"atelier","audit_id":1}`,

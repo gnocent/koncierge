@@ -15,21 +15,23 @@
     at,
     base,
     keep,
-  }: { cluster: string; brokers: number[]; at?: number; base: string; keep: (path: string, extra?: Record<string, string | undefined>) => string } = $props();
+    total = $bindable(null),
+  }: { cluster: string; brokers: number[]; at?: number; base: string; keep: (path: string, extra?: Record<string, string | undefined>) => string; total?: number | null } = $props();
 
   const ids = $derived([...brokers].sort((a, b) => a - b));
+  const idsKey = $derived(ids.join(','));
   const poll = new Poll();
-  let total = $state<number | null>(null);
   let act = $state(0);
 
   $effect(() => {
-    const [c, list, d] = [cluster, ids, at];
+    // The text of the ids, not their array: the page gives a new one at each poll of the map, for the same brokers.
+    const [c, key, d] = [cluster, idsKey, at];
     untrack(() => {
       total = null;
-      if (!list.length) return poll.stop();
+      if (!key) return poll.stop();
       poll.start(
         async (signal) => {
-          const page = await api.groups(c, { broker: list.join(','), limit: 1, offset: 0, at: d }, signal);
+          const page = await api.groups(c, { broker: key, limit: 1, offset: 0, at: d }, signal);
           total = page.total;
           act = page.counts?.class.act ?? 0;
         },

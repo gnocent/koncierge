@@ -12,6 +12,7 @@
   import { brokerState, type Say } from '../lib/physique/state';
   import type { Etat } from '../lib/frame.svelte';
   import Summary from '../pages/broker/Summary.svelte';
+  import Head from '../pages/broker/Head.svelte';
   import Description from '../pages/broker/Description.svelte';
   import Replicas from '../pages/broker/Replicas.svelte';
   import HealthPane from '../pages/broker/Health.svelte';
@@ -20,6 +21,7 @@
   import ActivityPane from '../pages/broker/Activity.svelte';
   import { brokerDisk } from '../lib/limits';
   import { Poll } from '../lib/poll.svelte';
+  import { BrokerData } from '../lib/brokerData.svelte';
   import { enc, href, router } from '../lib/router.svelte';
   import { tip } from '../lib/tip';
   import ObjectActs from './ObjectActs.svelte';
@@ -83,6 +85,12 @@
       }, d === undefined);
     });
     return () => poll.stop();
+  });
+
+  // The readings of the band and of the thread: built once, outside any pane, so that changing pane reads nothing again.
+  const data = new BrokerData({
+    get cluster() { return cluster; }, get id() { return id; }, get broker() { return broker; }, get win() { return win; },
+    get at() { return at; }, get map() { return map; }, get health() { return health; }, get diskThreshold() { return diskLimits.warn; },
   });
 
   const replicas = $derived<Replica[]>(broker?.items ?? []);
@@ -184,10 +192,10 @@
     initial = undefined;
     acting = acting === kind ? null : kind;
   };
-  // The six panes of the broker (lot P2, decision 1 of the plan): `tab` names the pane, without it the summary.
-  const PANES = ['summary', 'description', 'replicas', 'health', 'restarts', 'config', 'activity'] as const;
+  // The six panes of the broker (lot P2, decision 1 of the plan): `tab` names the pane, without it the Description (the Activity is `tab=summary`).
+  const PANES = ['description', 'summary', 'replicas', 'health', 'restarts', 'config', 'activity'] as const;
   // A link that frames a partition (`focus=`, from the leader of a partition of a topic) lands on the Replicas pane, where the frame is drawn.
-  const tab = $derived((PANES as readonly string[]).includes(router.query.get('tab') ?? '') ? router.query.get('tab')! : router.query.get('focus') ? 'replicas' : 'summary');
+  const tab = $derived((PANES as readonly string[]).includes(router.query.get('tab') ?? '') ? router.query.get('tab')! : router.query.get('focus') ? 'replicas' : 'description');
   // The detail on the right belongs to the pane that drew it: another pane starts without one, « Que faire ? » is open again.
   $effect(() => {
     void tab;
@@ -195,7 +203,7 @@
   });
   const paneHref = (v: (typeof PANES)[number]) =>
     keep(`/c/${enc(cluster)}/b/${id}`, {
-      tab: v === 'summary' ? undefined : v,
+      tab: v === 'description' ? undefined : v,
       dir: at === undefined ? (router.query.get('dir') ?? undefined) : undefined,
       // The marks of the curves are the ones of Santé and of Activité: they go with those panes only.
       marks: v === 'health' || v === 'activity' || v === 'summary' ? (router.query.get('marks') ?? undefined) : undefined,
@@ -286,8 +294,12 @@
     </div>
   {/if}
 
+  <div data-testid="broker-head">
+    <Head {broker} {id} {cluster} {at} {map} {health} {simLost} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {data} />
+  </div>
+
   {#if tab === 'summary'}
-  <Summary {broker} {id} {cluster} {at} {map} {health} {used} {diskLimits} {simLost} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {onsim} />
+  <Summary {broker} {id} {cluster} {at} {diskLimits} {data} />
 
   {:else if tab === 'description'}
     <Description {broker} {id} {cluster} {at} {map} {health} {used} {diskLimits} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {onsim} onside={(d) => (side = d)} />

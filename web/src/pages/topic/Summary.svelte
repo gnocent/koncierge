@@ -103,7 +103,7 @@
   <p class="mute" data-testid="topic-mute-note"><StatePill niveau="mute" texte={t('donnees.topics.state.mute')} testid="topic-mute-pill" /> {t('topic.advice.mute', { since: mute.since })}</p>
 {/if}
 
-  <TopicFil {flow} {name} {reader} {at} {usualPts} {timeline} {topic} {oneCopyBytes} {base} {keep} {producedOver} mute={!!mute} {trend} {total} {sizePts} {sizeBusy} {sizeError} {onSizeRetry} >
+  <TopicFil {cluster} {flow} {name} {reader} {at} {usualPts} {timeline} {topic} {oneCopyBytes} {base} {keep} {producedOver} mute={!!mute} {trend} {total} {sizePts} {sizeBusy} {sizeError} {onSizeRetry} >
     {#snippet tools()}{@render bar()}{/snippet}
   </TopicFil>
 

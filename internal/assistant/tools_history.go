@@ -34,13 +34,15 @@ func historyTools() []*Tool {
 			Name: "history",
 			Description: "How a measure moved over time, on up to 24 points: the lag of a consumer group (group_lag; on one of its topics, " +
 				"group_topic_lag), its delay in seconds (group_delay), what it read per second of one topic (group_read), the size of " +
-				"a topic (topic_size), its produced rate (topic_rate), the disk used by a broker (broker_disk), its leaders " +
+				"a topic (topic_size), its produced rate (topic_rate), the bytes per second produced into it, estimated (topic_bytes_in), the disk used by a broker (broker_disk), its leaders " +
 				"(broker_leaders), its replicas out of the ISR (broker_out_of_isr), what it takes in and what it gives out in bytes per second, " +
 				"estimated (broker_in, broker_out, broker_replicated: what it takes in as a follower; broker_out is not told for a broker whose consumers read the copy of their rack). Answers \"since when\" and \"is it growing\": the curve is a chart." + chartHint,
-			Params: object([]string{"measure", "object"}, map[string]any{
+			Params: object([]string{"measure"}, map[string]any{
 				"cluster": argCluster,
-				"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "broker_disk", "broker_leaders", "broker_out_of_isr", "broker_in", "broker_out", "broker_replicated"),
-				"object":  prop("string", "The consumer group, the topic or the id of the broker."),
+				"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "topic_bytes_in", "broker_disk", "broker_leaders", "broker_out_of_isr", "broker_in", "broker_out", "broker_replicated"),
+				"object":  prop("string", "The consumer group, the topic or the id of the broker; or give rack or machine."),
+				"rack":    prop("string", "With a measure of a broker (broker_*) instead of object: the brokers of this rack added up."),
+				"machine": prop("string", "With a measure of a broker (broker_*) instead of object: the brokers of this machine added up."),
 				"topic":   prop("string", "With group_topic_lag and group_read: the topic of the consumer group; its only one when left out."),
 				"from":    prop("string", "Start, RFC 3339 with its offset or a duration before now such as -24h; 6 hours before to when left out."),
 				"to":      prop("string", "End; now when left out."),
@@ -161,8 +163,10 @@ var measures = map[string]measureInfo{
 	"group_read":      {"group_commit", "messages per second (committed)", true, true, ""},
 	"topic_size":      {"topic_bytes", "bytes (all replicas)", false, false, ""},
 	"topic_rate":      {"topic_end", "messages per second", true, false, ""},
-	"broker_disk":     {"broker_disk", "bytes", false, false, ""},
-	"broker_leaders":  {"broker_leaders", "partitions led", false, false, ""},
+	// The bytes produced into a topic: a counter of topic_est, estimated from the partitions it leads like broker_in.
+	"topic_bytes_in": {"topic_est", "bytes per second (estimated)", true, false, ""},
+	"broker_disk":    {"broker_disk", "bytes", false, false, ""},
+	"broker_leaders": {"broker_leaders", "partitions led", false, false, ""},
 	// What a broker takes in and gives out is a counter of broker_est since the start of the run, estimated from the partitions it leads.
 	"broker_out_of_isr": {"broker_out_of_isr", "replicas out of the ISR", false, false, ""},
 	"broker_in":         {"broker_est", "bytes per second (estimated)", true, false, "bytes_in"},
@@ -260,6 +264,12 @@ func history(x *exec, a args) (any, error) {
 	id, err := x.cluster(a)
 	if err != nil {
 		return nil, err
+	}
+	if a.str("rack") != "" || a.str("machine") != "" {
+		return historyOfPlace(x, a, id)
+	}
+	if a.str("object") == "" {
+		return nil, fmt.Errorf("object is required: the consumer group, topic or broker id (or a rack or a machine for a measure of a broker)")
 	}
 	t, err := x.target(id, a)
 	if err != nil {

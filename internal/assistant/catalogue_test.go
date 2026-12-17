@@ -151,6 +151,7 @@ func TestReadTools(t *testing.T) {
 		"list_topics":         `{}`,
 		"topics_partitioning": `{}`,
 		"topics_growth":       `{"of":"topics"}`,
+		"lag_grid":            `{"group":"clickstream-agg","topic":"clickstream"}`,
 		"topic_detail":        `{"topic":"clickstream"}`,
 		"message_reading":     `{"topic":"clickstream","mode":"last","last":50}`,
 		"list_groups":         `{}`,
@@ -361,6 +362,7 @@ func TestToolsBounded(t *testing.T) {
 		{"list_clusters", `{}`},
 		{"events", `{"cluster":"atelier","limit":60}`},
 		{"search", `{"q":"ingest"}`},
+		{"lag_grid", `{"cluster":"wide","group":"ingest","topic":"ingest.orders.0000","limit":48}`},
 	} {
 		b.run(c.tool, c.args)
 	}
@@ -396,5 +398,61 @@ func TestToolErrors(t *testing.T) {
 	out, err := b.cat.Run(ctx, env, "list_topics", json.RawMessage(`{"cluster":"a","limit":1}`))
 	if err != nil || !strings.Contains(string(out), `"link":"https://koncierge.example/c/a/t/`) {
 		t.Errorf("absolute links: %s %v", out, err)
+	}
+}
+
+// lag_grid gives the most late partitions of a group on a topic, folds the others and keeps its columns and its rows within the bounds.
+func TestLagGrid(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(140)
+	cells := func(m map[string]any) []any { return m["cells"].([]any) }
+	g := b.run("lag_grid", `{"group":"clickstream-agg","topic":"clickstream","hours":72,"limit":5}`)
+	rows := g["rows"].([]any)
+	if len(rows) != 5 || len(cells(rows[0].(map[string]any))) != 24 || g["step_s"].(float64) != 10800 {
+		t.Fatalf("5 rows of 24 columns of 3 hours expected: %d rows, step %v", len(rows), g["step_s"])
+	}
+	rest := g["rest"].(map[string]any)
+	if int(rest["count"].(float64)) != 7 || len(cells(rest)) != 24 {
+		t.Errorf("the 7 other partitions fold in one row: %v", rest)
+	}
+	if !strings.HasSuffix(g["link"].(string), "/c/demo/g/clickstream-agg/t/clickstream") || g["thresholds"] == nil {
+		t.Errorf("link and thresholds: %v", g)
+	}
+	// The folded row is at least as late as the latest partition it holds, column by column.
+	first, last := rows[0].(map[string]any), rows[4].(map[string]any)
+	if first["max"].(float64) < last["max"].(float64) {
+		t.Errorf("the most late partition comes first: %v then %v", first["max"], last["max"])
+	}
+	// The folded row is, column by column, the maximum of the rows it holds: read the same grid with every row kept.
+	full := b.run("lag_grid", `{"group":"clickstream-agg","topic":"clickstream","hours":72,"limit":48}`)
+	fullRows := full["rows"].([]any)
+	if len(fullRows) != 12 || full["rest"] != nil {
+		t.Fatalf("12 rows and no rest expected: %d, %v", len(fullRows), full["rest"])
+	}
+	for i, c := range cells(rest) {
+		var want *float64
+		for _, r := range fullRows[5:] {
+			if v, ok := cells(r.(map[string]any))[i].(float64); ok && (want == nil || v > *want) {
+				want = &v
+			}
+		}
+		got, ok := c.(float64)
+		switch {
+		case want == nil && c != nil:
+			t.Errorf("column %d: the folded row has %v where the folded rows have nothing", i, c)
+		case want != nil && (!ok || got != *want):
+			t.Errorf("column %d: the folded row has %v, the maximum of its rows is %v", i, c, *want)
+		}
+	}
+	// Past the bounds: the rows are those of the topic (12), the columns 24 at most.
+	all := b.run("lag_grid", `{"group":"clickstream-agg","topic":"clickstream","hours":500,"limit":500}`)
+	if n := len(all["rows"].([]any)); n != 12 || all["rest"] != nil {
+		t.Errorf("all 12 partitions and no rest: %d, %v", n, all["rest"])
+	}
+	if n := len(cells(all["rows"].([]any)[0].(map[string]any))); n != 24 {
+		t.Errorf("columns: %d", n)
+	}
+	if _, err := b.cat.Run(t.Context(), b.env(operator), "lag_grid", []byte(`{"group":"clickstream-agg"}`)); err == nil {
+		t.Error("a topic is required")
 	}
 }

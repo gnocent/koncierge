@@ -134,8 +134,8 @@
     box-sizing: border-box;
     height: var(--ln2-h);
     overflow: hidden;
-    background: var(--frame);
-    backdrop-filter: var(--frame-blur);
+    /* Opaque, of the colour of the page: the mesh shows around the frame, not through a line that sticks over the content. */
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
   .scroller {

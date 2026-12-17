@@ -315,6 +315,15 @@
       ],
       "type": "string"
     },
+    "pane": {
+      "description": "The pane of the screen rack (map, activity) or of the screen machine (map, activity, health): map is Description, the default without a value; activity is Activity, the thread; health (machine only) is Santé, the detail of the measures of the agent.",
+      "enum": [
+        "map",
+        "activity",
+        "health"
+      ],
+      "type": "string"
+    },
     "panel": {
       "description": "Screen alerts: the pane. history = the alerts that are over, rules = the rules, channels = the channels of the notifications; left out, the alerts in progress. Screen operations: the pane. declared = the operations declared, history = the history (the frieze, or the table with as), versions = the v33 name, still accepted: it opens the screen versions; left out, the operation in progress.",
       "enum": [
@@ -509,7 +518,7 @@
       "type": "string"
     },
     "tab": {
-      "description": "The pane of a topic or of a broker. Topic: summary (the default: the Activity pane, the thread of the topic over time), description (who writes and reads, where it sits, its main settings), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity (the History pane). The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default: the Activity pane, the thread of the broker over time), description (where it is, what it carries, its disks, its essential settings, its flow, its identity), replicas, health, restarts, config, activity (the History pane: events and notes). Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).",
+      "description": "The pane of a topic or of a broker. Topic: summary (the default: the Activity pane, the thread of the topic over time), description (who writes and reads, where it sits, its main settings), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity (the History pane). The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): description (the default: where it is, what it carries, its disks, its essential settings, its flow, its identity), summary (the Activity pane: the thread of the broker over time), replicas, health, restarts, config, activity (the History pane: events and notes). Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).",
       "enum": [
         "summary",
         "description",

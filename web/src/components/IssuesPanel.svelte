@@ -40,6 +40,7 @@
     waiting = false,
     canElect = false,
     past = false,
+    scoped,
   }: {
     issues: Issues;
     /** Id of the issue lit on the map. */
@@ -59,6 +60,8 @@
     canElect?: boolean;
     /** The view is at a date in the past: "what to do" has its text alone. */
     past?: boolean;
+    /** The column of one rack or one machine: only its own problems, the rest of the cluster one link away. */
+    scoped?: { own: Set<string>; others: number; href: string; title: string };
   } = $props();
 
   const cluster = $derived(decodeURIComponent(base.split('/')[2] ?? ''));
@@ -97,12 +100,14 @@
     }
   });
   const linkedOf = (it: Issue) => (it.linked ?? []).map((l) => items.find((x) => x.id === l.id)).filter((x): x is Issue => !!x);
-  const severe = $derived(items.filter((i) => i.severity === 'severe').length);
-  const others = $derived(items.length - severe);
-  const tone = $derived(severe ? 'severe' : items.length ? 'calm' : 'good');
+  // What is shown: the whole list, or the own problems when scoped (the lookups above keep the whole list).
+  const shown = $derived(scoped ? items.filter((i) => scoped.own.has(i.id)) : items);
+  const severe = $derived(shown.filter((i) => i.severity === 'severe').length);
+  const others = $derived(shown.length - severe);
+  const tone = $derived(severe ? 'severe' : shown.length ? 'calm' : 'good');
   const c = $derived(issues.counts);
-  const fleet = $derived(waiting ? '' : t('panel.fleet', { brokers: num(c.brokers), topics: num(c.topics), partitions: num(c.partitions) }));
-  const title = $derived(severe ? t('panel.title.major') : t('panel.title.risk'));
+  const fleet = $derived(waiting || scoped ? '' : t('panel.fleet', { brokers: num(c.brokers), topics: num(c.topics), partitions: num(c.partitions) }));
+  const title = $derived(scoped ? scoped.title : severe ? t('panel.title.major') : t('panel.title.risk'));
 
   const icons: Record<Issue['severity'], string> = { severe: 'cross', warn: 'losses', info: 'info' };
 
@@ -143,10 +148,10 @@
   <div class="verdict {tone}" data-testid="verdict" data-tone={tone}>
     <span class="mark"><Icon name={severe ? 'cross' : 'check'} size={26} /></span>
     <div class="words">
-      <strong>{severe ? tn('panel.severe', severe) : items.length ? t('panel.calm') : t('panel.allGood')}</strong>
+      <strong>{severe ? tn('panel.severe', severe) : shown.length ? t('panel.calm') : t('panel.allGood')}</strong>
       <span>
-        {#if items.length}
-          {severe && others ? tn('panel.toWatch', others) : !severe ? tn('panel.toWatch', items.length) : fleet}
+        {#if shown.length}
+          {severe && others ? tn('panel.toWatch', others) : !severe ? tn('panel.toWatch', shown.length) : fleet}
         {:else}
           {fleet}
         {/if}
@@ -154,7 +159,7 @@
     </div>
   </div>
 
-  {#if !waiting}
+  {#if !waiting && !scoped}
     <div class="figures">
       <div class="figure" class:bad={c.offline > 0}><b>{num(c.offline)}</b><span>{t('panel.offline')}</span></div>
       <div class="figure" class:warn={c.under_replicated > 0}><b>{num(c.under_replicated)}</b><span>{t('panel.underReplicated')}</span></div>
@@ -163,7 +168,7 @@
     </div>
   {/if}
 
-  {#if (issues.operations ?? []).length}
+  {#if !scoped && (issues.operations ?? []).length}
     <!-- What is under way is not a problem: it has its own lines, under the pad, and counts for nothing in the verdict. -->
     <ul class="ops" data-testid="issue-operations">
       {#each issues.operations ?? [] as o (o.kind + (o.rate ?? ''))}
@@ -178,10 +183,10 @@
     </ul>
   {/if}
 
-  {#if items.length}
+  {#if shown.length}
     <h2>{title}</h2>
     <ul>
-      {#each items as it (it.id)}
+      {#each shown as it (it.id)}
         <li animate:flip={{ duration: motion(320) }} in:fade={{ duration: motion(320) }}>
           <div class="line">
           <button
@@ -318,6 +323,8 @@
         </li>
       {/each}
     </ul>
+  {:else if scoped}
+    <p class="muted" data-testid="issues-own-none">{t('issue.scoped.none')}</p>
   {:else}
     <ul class="checked" data-testid="all-good">
       <li><Icon name="check" size={15} />{tn('empty.brokers', c.brokers)}</li>
@@ -326,6 +333,9 @@
       <li><Icon name="check" size={15} />{t('empty.groups')}</li>
       <li><Icon name="check" size={15} />{t('empty.disks')}</li>
     </ul>
+  {/if}
+  {#if scoped && scoped.others > 0}
+    <p class="muted"><a href={scoped.href} data-testid="issues-others">{tn('issue.scoped.others', scoped.others)} ↗</a></p>
   {/if}
 </section>
 

@@ -23,7 +23,8 @@
     hrefs = {},
     leadersCount,
   }: {
-    band: BrokerBand;
+    /** null = nothing is read yet (or the reading is not done): the five tiles are drawn empty. */
+    band: BrokerBand | null;
     /** Time of the cells of the curves (`from` in seconds, `step` in seconds); without it the curves carry no time in their bubble. */
     grid?: { from: number; step: number };
     /** The deviations of the rates written and read, drawn by the sheet (which owns their data). */
@@ -41,13 +42,13 @@
   const hasCurve = (c: Cells | null): c is Cells => !!c && c.filter((v) => v !== null).length > 1;
   const share = (v: number | null) => (v === null ? '—' : pct(v * 100));
 
-  const ld = $derived(band.load);
-  const fl = $derived(band.flow);
-  const lg = $derived(band.lag);
-  const sz = $derived(band.size);
-  const bl = $derived(band.balance);
+  const ld = $derived(band!.load);
+  const fl = $derived(band!.flow);
+  const lg = $derived(band!.lag);
+  const sz = $derived(band!.size);
+  const bl = $derived(band!.balance);
   // The tile of the flow is drawn as soon as one of its series exists; the others then share the row.
-  const flowDrawn = $derived(fl.spark !== null || fl.written !== null || fl.read !== null);
+  const flowDrawn = $derived(!band || fl.spark !== null || fl.written !== null || fl.read !== null);
 
   // The signed gap in whole percent, with the typographic minus.
   const gapText = (what: 'leaders' | 'written' | 'read', ratio: number) => {
@@ -118,6 +119,10 @@
   <span class="sub">{t('phys.broker.band.outOfIsr')} {t('phys.broker.band.onReplicas', { n: lg.replicas })}</span>
   <span class="sub" class:none={lg.state === 'no_history'}>{lg.state === 'no_history' || lg.windowMax === null ? t('phys.broker.band.noHistory') : t('phys.broker.band.windowMax', { n: lg.windowMax })}</span>
 {/snippet}
+{#snippet emptyBody()}
+  <b class="fig none">—</b>
+{/snippet}
+
 {#snippet sizeBody()}
   {#if sz.usedNow === null}
     <b class="fig none">—</b>
@@ -147,12 +152,16 @@
 {/snippet}
 
 <div class="tiles" style:--n={flowDrawn ? 5 : 4} data-testid="broker-indicators" aria-label={t('phys.broker.band.label')}>
-  {@render tile('load', ld.tone, ld.spark, loadBody)}
-  <!-- No series of the flow at all (its reading failed): no tile, rather than a tile drawn from nothing. -->
-  {#if flowDrawn}{@render tile('flow', fl.tone, fl.spark, flowBody)}{/if}
-  {@render tile('lag', lg.tone, lg.spark, lagBody)}
-  {@render tile('size', band.size.tone, band.size.spark, sizeBody)}
-  {@render tile('balance', band.balance.tone, band.balance.spark, balanceBody)}
+  {#if band}
+    {@render tile('load', ld.tone, ld.spark, loadBody)}
+    <!-- No series of the flow at all (its reading failed): no tile, rather than a tile drawn from nothing. -->
+    {#if flowDrawn}{@render tile('flow', fl.tone, fl.spark, flowBody)}{/if}
+    {@render tile('lag', lg.tone, lg.spark, lagBody)}
+    {@render tile('size', band.size.tone, band.size.spark, sizeBody)}
+    {@render tile('balance', band.balance.tone, band.balance.spark, balanceBody)}
+  {:else}
+    {#each ['load', 'flow', 'lag', 'size', 'balance'] as const as key (key)}{@render tile(key, '', null, emptyBody)}{/each}
+  {/if}
 </div>
 
 <style>

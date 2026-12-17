@@ -22,7 +22,7 @@
   import ZoomGroups from '../components/ZoomGroups.svelte';
   import PlacementAction from '../components/PlacementAction.svelte';
   import { closed } from '../lib/actions';
-  import { api, type ActionBody, type Flow, type MapBroker, type Scope } from '../lib/api';
+  import { api, type ActionBody, type Exposure, type Flow, type MapBroker, type Scope } from '../lib/api';
   import { BrokerHealth, layoutKey } from '../lib/brokerHealth.svelte';
   import { clusters } from '../lib/clusters.svelte';
   import { snapshotJob, type Format } from '../lib/export';
@@ -32,6 +32,18 @@
   import { t, tnk, type Key } from '../lib/i18n';
   import { BAND_KEYS, bandSource, sumSeries, type BandKey, type BandSerie } from '../lib/physique/bandSeries';
   import { periodColumns } from '../lib/period';
+  import { PlaceData } from '../lib/placeData.svelte';
+  import { placeBrokers, type PlaceRef } from '../lib/placeFil';
+  import { diskRows, lossModel, machineRows } from '../lib/placeDesc';
+  import { placeIssues, placeState } from '../lib/placeState';
+  import Identity from './place/Identity.svelte';
+  import DescLoss from './place/DescLoss.svelte';
+  import DescMachines from './place/DescMachines.svelte';
+  import DescDisks from './place/DescDisks.svelte';
+  import PlaceBand from './place/FilBand.svelte';
+  import PlaceFil from './place/Fil.svelte';
+  import FilDisk from './place/FilDisk.svelte';
+  import FilResources from './place/FilResources.svelte';
   import { homeState } from '../lib/physique/state';
   import { rackFlowColumns, type RackBroker } from '../lib/physique/flow';
   import { layerIdOf, layersOf } from '../lib/physique/layers';
@@ -356,6 +368,13 @@
       const readAt = t('config.readAt', { date: dateTime(refreshed ?? configState.at) });
       e.conseils?.push({ texte: `${readAt} · ${t('config.pace', { every: span(configState.every_ms), advice: span(configState.advice_ms) })}`, texteTestid: 'phys-home-read' });
     }
+    // A rack or a machine that exists says its own state (the worst problem that touches it), not the verdict of the cluster; the first reading,
+    // the empty collection, the silent source and the late reading keep what the home says.
+    if (placeRef && ready && !empty && !first && !late.length && e.niveau !== 'mute' && reading.map) {
+      const mine = placeIssues(items, placeRef, placeBrokers(reading.map)).own;
+      const { niveau, texte, court } = placeState({ scope: placeRef.scope, lost: zoom?.lost ?? false, own: mine }, (key, params, n) => (n === undefined ? t(key as Key, params) : tnk(key, n, params)));
+      Object.assign(e, { niveau, texte, court });
+    }
     return e;
   });
   const mapShown = $derived(reading.poll.status !== 'nodata' && !!reading.map && !!reading.issues);
@@ -498,16 +517,109 @@
     return true;
   });
   const screenId = $derived(view === 'cluster' ? 'brokers' : view);
-  // The panes of a machine (VP-10, line 2): its map, and its health (`AgentMetrics`). `pane=health` in the address; the map is the default.
-  const machinePane = $derived(view === 'machine' && router.query.get('pane') === 'health' ? 'health' : 'map');
+  // The object of the zoom, when it exists in the map: the only case where something is read for its head (never on the home, a broker or an unknown name).
+  const placeRef = $derived<PlaceRef | null>(
+    !reading.map || !exists ? null : view === 'rack' && rack !== undefined ? { scope: 'rack', name: rack } : view === 'machine' && machine !== undefined ? { scope: 'machine', name: machine } : null,
+  );
+  const DISK_THRESHOLD = 0.85;
+  // One reading for the head and the thread, built here (not in a pane): changing pane reads nothing again.
+  const place = new PlaceData(() => ({ cluster, ref: placeRef, map: reading.map, win: router.query.get('win'), at, agents: hasAgents, health: health.summary, diskThreshold: DISK_THRESHOLD }));
+  const zoom = $derived.by(() => {
+    const [map, ref] = [reading.map, placeRef];
+    if (!map || !ref) return null;
+    const brokers: MapBroker[] = [];
+    let [machines, lost, rackName, leaders] = [0, false, '', 0];
+    for (const r of map.racks)
+      for (const m of r.machines) {
+        for (const b of m.brokers) leaders += b.leaders;
+        if (ref.scope === 'rack' ? r.name !== ref.name : m.name !== ref.name) continue;
+        machines++;
+        rackName = r.name;
+        lost = ref.scope === 'rack' ? r.lost : m.lost;
+        brokers.push(...m.brokers);
+      }
+    const own = brokers.reduce((n, b) => n + b.leaders, 0);
+    return { brokers, machines, lost, rack: rackName, share: leaders > 0 ? own / leaders : null, controller: brokers.find((b) => b.quorum_leader)?.id ?? null };
+  });
+  const placeBase = $derived(view === 'rack' ? `${base}/rack/${enc(rack ?? '')}` : `${base}/m/${enc(machine ?? '')}`);
+  // The time of the cells of the curves of the band.
+  const placeGrid = $derived.by(() => {
+    if (at === undefined) void health.summary;
+    const { cols, step } = periodColumns(router.query.get('win'));
+    const end = Math.floor((at ?? Date.now()) / 1000 / step) * step;
+    return { from: end - cols * step, step };
+  });
+  const placeAgent = $derived(placeRef?.scope === 'machine' && place.resources ? { state: place.resources.state } : null);
+  // The panes of a rack (its description, its activity) and of a machine (the same, and its health: `AgentMetrics`). `pane=` in the address; the
+  // description is the default, an unknown value is the description, and a link that carries a mark of the map (`focus`, `sim`, `b`, `layer`) lands on it.
+  const paneIds = $derived<readonly ('map' | 'activity' | 'health')[]>(view === 'machine' ? ['map', 'activity', 'health'] : view === 'rack' ? ['map', 'activity'] : []);
+  const pane = $derived.by<'map' | 'activity' | 'health'>(() => {
+    const asked = router.query.get('pane');
+    const onMap = ['focus', 'sim', 'b', 'layer'].some((k) => router.query.get(k) !== null);
+    return !onMap && (asked === 'activity' || asked === 'health') && paneIds.includes(asked) ? asked : 'map';
+  });
+  const machinePane = $derived(pane);
   const machinePanes = $derived(
-    (['map', 'health'] as const).map((id) => ({
+    paneIds.map((id) => ({
       id,
-      titre: t(id === 'map' ? 'phys.zoom.pane.map' : 'phys.zoom.pane.health'),
-      href: keep(`${base}/m/${enc(machine ?? '')}`, { pane: id === 'map' ? undefined : id }),
-      testid: `machine-pane-${id}`,
+      titre: t(id === 'map' ? 'phys.zoom.pane.map' : id === 'activity' ? 'phys.zoom.pane.activity' : 'phys.zoom.pane.health'),
+      href: keep(placeBase, { pane: id === 'map' ? undefined : id }),
+      testid: `${view}-pane-${id}`,
     })),
   );
+  const placeAt = $derived(at === undefined ? undefined : String(at));
+  const hrefOfBroker = (id: number) => keep(`${base}/b/${id}`, { at: placeAt, win: router.query.get('win') ?? undefined });
+  const hrefOfRack = (name: string) => keep(`${base}/rack/${enc(name)}`);
+  const hrefOfMachine = (name: string) => keep(`${base}/m/${enc(name)}`);
+  // The column of a rack or of a machine: its own problems only, and the way to the others of the cluster (the home keeps the whole list).
+  const placeScoped = $derived.by(() => {
+    if (!placeRef || !reading.map || !reading.issues) return undefined;
+    const { own, others } = placeIssues(reading.issues.items ?? [], placeRef, placeBrokers(reading.map));
+    return { own: new Set(own.map((i) => i.id)), others, href: keep(base), title: tnk(`phys.place.issues.title.${placeRef.scope}`, own.length) };
+  });
+  const hrefOfTopic = (name: string) => keep(`${base}/t/${enc(name)}`);
+
+  // --- Description: what the loss of the object would cost ---------------------------------
+  // Read once when the pane opens, again only when its key changes (cluster, object, date, brokers lost of the map); never in the poll of the
+  // map (each poll gives a new `reading.map`: the effect depends on primitives only). The groups touched come from `ZoomGroups` (bind).
+  let groupsTotal = $state<number | null>(null);
+  let exposed = $state.raw<Exposure | null>(null);
+  let exposedState = $state<'loading' | 'ok' | 'failed'>('loading');
+  let exposedAttempt = $state(0);
+  let exposedKey = '';
+  let exposedCtl: AbortController | null = null;
+  const lostKey = $derived.by(() => {
+    const ids: number[] = [];
+    if (reading.map) eachBroker(reading.map, (b) => void (b.lost && ids.push(b.id)));
+    return ids.sort((a, b) => a - b).join(',');
+  });
+  const refScope = $derived(placeRef?.scope ?? null), refName = $derived(placeRef?.name ?? null);
+  const selfLost = $derived(zoom?.lost ?? false);
+  const selfSim = $derived(!!sim && sim.scope === refScope && sim.name === refName);
+  const descOpen = $derived(refScope !== null && pane === 'map');
+  $effect(() => {
+    const [open, c, scope, name, d, lk, lostSelf, self] = [descOpen, cluster, refScope, refName, at, lostKey, selfLost, selfSim];
+    void exposedAttempt;
+    if (!open || scope === null || name === null || lostSelf || self) return;
+    const key = JSON.stringify([c, scope, name, d, lk]);
+    if (key === exposedKey) return;
+    exposedKey = key;
+    exposedCtl?.abort();
+    const ctl = (exposedCtl = new AbortController());
+    untrack(() => (exposedState = 'loading'));
+    api.exposure(c, scope, name, d, ctl.signal).then(
+      (e) => { if (!ctl.signal.aborted) { exposed = e; exposedState = 'ok'; } },
+      () => { if (!ctl.signal.aborted) { exposed = null; exposedState = 'failed'; } },
+    );
+  });
+  $effect(() => () => exposedCtl?.abort());
+  const retryExposed = () => { exposedKey = ''; exposedAttempt++; };
+  const descExposure = $derived(selfLost ? null : selfSim ? reading.exposure : exposed);
+  const descState = $derived<'loading' | 'ok' | 'failed'>(selfLost ? 'ok' : selfSim ? (reading.exposure ? 'ok' : reading.exposureFailed ? 'failed' : 'loading') : exposedState);
+  const descLoss = $derived(lossModel(descExposure, sim ? null : groupsTotal));
+  const descMachines = $derived.by(() => (reading.map && refScope === 'rack' ? reading.map.racks.find((r) => r.name === refName)?.machines ?? [] : []));
+  const descRows = $derived(machineRows({ machines: descMachines, perMachine: place.perMachine }));
+  const descDisks = $derived(diskRows({ fs: place.fs, fsOthers: place.fsOthers, brokers: refScope === 'machine' ? zoom?.brokers ?? [] : [], threshold: DISK_THRESHOLD }));
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -518,6 +630,14 @@
 
 {#snippet zoomActions()}
   <ActionBar items={zoomItems} />
+{/snippet}
+
+{#snippet disk()}
+  {#if placeRef}<FilDisk ref={placeRef} data={place} {hrefOfBroker} />{/if}
+{/snippet}
+
+{#snippet resources()}
+  {#if placeRef}<FilResources ref={placeRef} data={place} healthHref={keep(placeBase, { pane: 'health' })} />{/if}
 {/snippet}
 
 {#snippet panes()}
@@ -558,7 +678,7 @@
       <SimPanel exposure={reading.exposure} />
     {/if}
     {#if reading.issues}
-      <IssuesPanel issues={reading.issues} past={at !== undefined} selected={focusId} canElect={shut === null} {base} {link} {keep} onselect={select} ongroup={(name) => router.go(keep(`${base}/flow`, { group: name }))} onstopped={openStop} />
+      <IssuesPanel issues={reading.issues} past={at !== undefined} selected={focusId} canElect={shut === null} scoped={placeScoped} {base} {link} {keep} onselect={select} ongroup={(name) => router.go(keep(`${base}/flow`, { group: name }))} onstopped={openStop} />
     {/if}
   </div>
 {/snippet}
@@ -582,13 +702,14 @@
       />
     {/key}
   {/if}
-  {#if (view === 'machine' || view === 'rack') && exists && !sim}
-    <ZoomGroups {cluster} brokers={zoomBrokers} {at} {base} {keep} />
-  {/if}
+  <!-- On a rack or a machine: its problems, the way to the others, then its consumer groups. -->
   {@render problems()}
+  {#if (view === 'machine' || view === 'rack') && exists && !sim}
+    <ZoomGroups {cluster} brokers={zoomBrokers} {at} {base} {keep} bind:total={groupsTotal} />
+  {/if}
 {/snippet}
 
-<Screen id={screenId} {fil} {etat} titre={view === 'cluster' ? undefined : zoomTitle} volets={view === 'machine' ? panes : undefined} actions={view === 'cluster' ? overviewActions : zoomItems.length > 0 ? zoomActions : undefined} droite={mapShown ? side : undefined}>
+<Screen id={screenId} {fil} {etat} titre={view === 'cluster' ? undefined : zoomTitle} volets={view === 'machine' || view === 'rack' ? panes : undefined} actions={view === 'cluster' ? overviewActions : zoomItems.length > 0 ? zoomActions : undefined} droite={mapShown ? side : undefined}>
   {@render banners?.()}
   {#if view === 'cluster' && !mapShown}{@render viewbar()}{/if}
   {#if reading.poll.status === 'nodata'}
@@ -616,6 +737,10 @@
     {#if !exists}
       <div class="banner warn">{view === 'machine' ? t('zoom.unknownMachine', { name: machine ?? '' }) : t('zoom.unknownRack', { name: rack ?? '' })}</div>
     {/if}
+    {#if placeRef && zoom}
+      <Identity ref={placeRef} brokers={zoom.brokers} machines={zoom.machines} leadersShare={zoom.share} controller={zoom.controller} rack={zoom.rack} rackHref={keep(`${base}/rack/${enc(zoom.rack)}`)} agent={placeAgent} />
+      <PlaceBand ref={placeRef} band={place.band} grid={placeGrid} hrefOf={(pane) => keep(placeBase, { pane })} />
+    {/if}
     <div class="right" data-anchor="map">
     {#if view === 'cluster'}{@render viewbar()}{/if}
     {#if view === 'cluster'}<Indicators items={band} testid="summary-band" />{/if}
@@ -639,7 +764,9 @@
         />
       {/key}
     {/if}
-    {#if view === 'machine' && machinePane === 'health'}
+    {#if placeRef && pane === 'activity'}
+      <PlaceFil ref={placeRef} data={place} win={router.query.get('win')} {at} {hrefOfBroker} {hrefOfRack} {hrefOfMachine} {disk} {resources} />
+    {:else if view === 'machine' && machinePane === 'health'}
       {#if machine !== undefined && exists && info?.agents}
         {#key machine}<AgentMetrics {cluster} host={machine} {at} win={router.query.get('win')} />{/key}
       {:else}
@@ -683,6 +810,18 @@
         onopen={openSheet}
         {openId}
       />
+      {#if placeRef && exists && pane === 'map'}
+        <div class="descwrap">
+          <div class="desc" data-testid="place-desc">
+            <DescLoss ref={placeRef} model={descLoss} state={descState} lost={selfLost} onretry={retryExposed} onsim={() => simulate(placeRef.scope, placeRef.name)} {hrefOfTopic} />
+            {#if placeRef.scope === 'rack'}
+              <DescMachines model={descRows} {hrefOfMachine} />
+            {:else}
+              <DescDisks model={descDisks} threshold={DISK_THRESHOLD} healthHref={keep(placeBase, { pane: 'health' })} agents={hasAgents && place.resources?.state !== 'no_agent'} loading={hasAgents && place.state.resources === 'loading'} />
+            {/if}
+          </div>
+        </div>
+      {/if}
     {/if}
     </div>
   {/if}
@@ -694,6 +833,20 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
+  }
+  .descwrap {
+    container-type: inline-size;
+  }
+  .desc {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: var(--s3);
+    align-items: start;
+  }
+  @container (max-width: 1099px) {
+    .desc {
+      grid-template-columns: 1fr;
+    }
   }
   .viewbar {
     display: flex;

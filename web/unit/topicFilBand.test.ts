@@ -77,6 +77,20 @@ test('a past date: no usual, no live figure, no retention', () => {
   assert.equal(b.identity.retentionMs, null);
 });
 
+test('a past date: the bytes come from the last valued cell of topic_est, none without a series', () => {
+  const at = (estBytes?: (number | null)[] | null) => topicBand(input([], { past: true, estBytes, summary: row({ rate: 5, bytes_rate: 99 }) })).load.bytesRate;
+  assert.equal(at([10, 20, null]), 20);
+  assert.equal(at([null, null]), null);
+  assert.equal(at([]), null);
+  assert.equal(at(null), null);
+  assert.equal(at(undefined), null);
+  assert.equal(at([0, null]), 0);
+});
+
+test('live: the bytes stay those of the summary, topic_est is ignored', () => {
+  assert.equal(topicBand(input([], { estBytes: [7], summary: row({ rate: 5, bytes_rate: 99 }) })).load.bytesRate, 99);
+});
+
 test('usual: twice the usual is a warning', () => {
   const b = topicBand(input([], { summary: row({ rate: 300, usual: { rate: { value: 100, days: 7 } } }) }));
   assert.equal(b.load.vsUsual, 3);

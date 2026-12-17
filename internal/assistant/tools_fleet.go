@@ -37,8 +37,10 @@ func fleetTools() []*Tool {
 				"(kind, severity, how many objects, the first of them), most severe first, each with the link that highlights it on the map. It also says the objective of filling " +
 				"of its disks (disk_target_percent, chosen for each cluster; the problem of the nearly full disk follows it) and, live, the trend of each broker's disk " +
 				"(disk_projection: days to the objective, 0 when already over it, and days to full).",
-			Params: object(nil, map[string]any{"cluster": argCluster, "at": argAt}),
-			run:    clusterStatus,
+			Params: object(nil, map[string]any{"cluster": argCluster, "at": argAt,
+				"rack":    prop("string", "Keep the problems of this rack: those that name it or one of its brokers; the others are counted in others. counts and the disk projection stay those of the whole cluster."),
+				"machine": prop("string", "Keep the problems of this machine: those that name it or one of its brokers; the others are counted in others. counts and the disk projection stay those of the whole cluster.")}),
+			run: clusterStatus,
 		},
 	}
 }
@@ -76,6 +78,8 @@ type issue struct {
 	Rule *ruleOf `json:"rule"`
 	// Focus names the topics, groups or brokers concerned.
 	Focus struct {
+		Rack    string   `json:"rack"`
+		Machine string   `json:"machine"`
 		Topics  []string `json:"topics"`
 		Groups  []string `json:"groups"`
 		Brokers []int32  `json:"brokers"`
@@ -628,6 +632,22 @@ func clusterStatus(x *exec, a args) (any, error) {
 	}
 	_ = x.get("/clusters", nil, &list)
 	sortIssues(is.Items)
+	var scope string
+	others := 0
+	if rack, machine := a.str("rack"), a.str("machine"); rack != "" || machine != "" {
+		p, err := placeBrokers(x, id, q, rack, machine)
+		if err != nil {
+			return nil, err
+		}
+		scope = p.label()
+		kept := is.Items[:0:0]
+		for _, it := range is.Items {
+			if p.holds(it) {
+				kept = append(kept, it)
+			}
+		}
+		others, is.Items = len(is.Items)-len(kept), kept
+	}
 	type problem struct {
 		ID       string           `json:"id"`
 		Kind     string           `json:"kind"`
@@ -662,6 +682,9 @@ func clusterStatus(x *exec, a args) (any, error) {
 		"cluster": id, "at": x.date(sum.At), "live": sum.Live, "counts": sum.Counts,
 		"collection_ok": sum.Collection.LastTopologyOK && sum.Collection.LastOffsetsOK && sum.Collection.PartialErrors == 0,
 		"link":          x.link("/c/"+esc(id), q), "problems_total": len(is.Items),
+	}
+	if scope != "" {
+		ans["scope"], ans["others"] = scope, others
 	}
 	for _, c := range list.Items {
 		if c.ID == id {
@@ -793,4 +816,13 @@ func (x *exec) diskProjection(cluster string) []map[string]any {
 		out = append(out, o)
 	}
 	return top(out, 40)
+}
+
+// holds says whether a problem is about the place: it names the rack or the machine, or one of their brokers.
+func (p place) holds(it issue) bool {
+	f := it.Focus
+	if (p.kind == "rack" && strings.EqualFold(f.Rack, p.name)) || (p.kind == "machine" && strings.EqualFold(f.Machine, p.name)) {
+		return true
+	}
+	return slices.ContainsFunc(f.Brokers, func(b int32) bool { return slices.Contains(p.ids, b) })
 }

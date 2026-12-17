@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { login } from './helpers';
 
-// The awkward states of the thread of a broker (0.40, step 2l), behind `?fil=1`: a series in error, no history, the active controller,
+// The awkward states of the thread of a broker (0.40, step 2l), behind `?tab=summary`: a series in error, no history, the active controller,
 // names too long, a rack of one broker, the dark theme at 1280 px. The nominal cases are in broker-fil.spec.ts.
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -22,7 +22,7 @@ const mapOf = async (page: Page, cluster: string): Promise<MapJson | null> => {
 test.describe('a series in error: its lane says so and offers to try again, the others stay drawn', () => {
   test('the Flux (broker_est): error and retry, the disk and the resources stay, the band says no zero', async ({ page }) => {
     await page.route('**/api/v1/clusters/demo/grid*', (route) => (kindOf(route) === 'broker_est' && keysOf(route).some((k) => k.endsWith('|bytes_in')) ? boom(route) : route.continue()));
-    await page.goto('/c/demo/b/1?fil=1');
+    await page.goto('/c/demo/b/1?tab=summary');
     const err = page.getByTestId('broker-fil-flux-error');
     await expect(err).toBeVisible();
     await expect(err.getByRole('button')).toHaveText(/Réessayer|Retry/);
@@ -42,7 +42,7 @@ test.describe('a series in error: its lane says so and offers to try again, the 
 
   test('the disk (broker_disk): error and retry, the Flux and the resources stay, the size is not a zero', async ({ page }) => {
     await page.route('**/api/v1/clusters/agents/grid*', (route) => (kindOf(route) === 'broker_disk' ? boom(route) : route.continue()));
-    await page.goto('/c/agents/b/1?fil=1');
+    await page.goto('/c/agents/b/1?tab=summary');
     await expect(page.getByTestId('broker-fil-disk-error')).toBeVisible();
     await expect(page.getByTestId('broker-fil-disk-retry')).toBeVisible();
     await expect(page.getByTestId('broker-fil-flux')).toBeVisible();
@@ -61,7 +61,7 @@ test.describe('a series in error: its lane says so and offers to try again, the 
 
   test('the resources (agents, broker_metric of the requests): error and retry, the Flux and the disk stay, the load is not a zero', async ({ page }) => {
     await page.route('**/api/v1/clusters/agents/grid*', (route) => (kindOf(route) === 'broker_metric' && keysOf(route).some((k) => k.endsWith('|produce_requests')) ? boom(route) : route.continue()));
-    await page.goto('/c/agents/b/1?fil=1');
+    await page.goto('/c/agents/b/1?tab=summary');
     await expect(page.getByTestId('broker-fil-resources-error')).toBeVisible();
     await expect(page.getByTestId('broker-fil-resources-retry')).toBeVisible();
     await expect(page.getByTestId('broker-fil-flux')).toBeVisible();
@@ -86,7 +86,7 @@ test('no history: a window longer than the replay has holes, never zeros, and th
     return cells.some((v) => v !== null);
   }, { timeout: 30_000, intervals: [1000] }).toBe(true);
   expect(cells.filter((v) => v === null).length).toBeGreaterThan(cols / 2);
-  await page.goto('/c/demo/b/1?fil=1&win=6h');
+  await page.goto('/c/demo/b/1?tab=summary&win=6h');
   await expect(page.getByTestId('broker-fil-flux')).toBeVisible();
   // The columns without data are drawn as hatched gaps, not as a ribbon at zero.
   expect(await page.getByTestId('broker-fil-flux-gap').count()).toBeGreaterThan(0);
@@ -126,9 +126,9 @@ test.describe('the controller on the identity line', () => {
         await route.fulfill({ json });
       });
     }
-    await page.goto(`/c/${cluster}/b/${leader}?fil=1`);
+    await page.goto(`/c/${cluster}/b/${leader}?tab=summary`);
     await expect(page.getByTestId('broker-fil-identity-controller')).toHaveText(/contrôleur actif|active controller/i);
-    await page.goto(`/c/${cluster}/b/${voter}?fil=1`);
+    await page.goto(`/c/${cluster}/b/${voter}?tab=summary`);
     await expect(page.getByTestId('broker-fil-identity-controller')).toHaveText(/votant du quorum|quorum voter|voter/i);
     await expect(page.getByTestId('broker-fil-identity-controller')).not.toHaveText(/actif|active/i);
   });
@@ -161,7 +161,7 @@ async function longNames(page: Page): Promise<{ longRack: string }> {
     for (const name of real) target = target.split(longOf(name)).join(name);
     return target === asked ? route.fallback() : route.continue({ url: encodeURI(target).replace(/\|/g, '%7C') });
   });
-  await page.goto('/c/agents/b/1?fil=1');
+  await page.goto('/c/agents/b/1?tab=summary');
   return { longRack };
 }
 
@@ -198,7 +198,7 @@ test('a rack of one broker: the lane says so and the thread stays whole', async 
   }
   test.skip(found === null, 'no cluster of the e2e sets has a broker alone in its rack (the model has a unit test); nothing forced');
   const { cluster, id } = found!;
-  await page.goto(`/c/${cluster}/b/${id}?fil=1`);
+  await page.goto(`/c/${cluster}/b/${id}?tab=summary`);
   await expect(page.getByTestId('broker-fil-rack-alone')).toBeVisible();
   await expect(page.getByTestId('broker-fil-rack-alone')).toHaveText(/Seul broker de son rack|only broker of its rack|alone/i);
   await expect(page.getByTestId('broker-fil-flux')).toBeVisible();
@@ -212,7 +212,7 @@ test.describe('the dark theme at 1280 px', () => {
     test(`${cluster}: the thread is drawn, nothing overflows, the titles of the lanes read on the background`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.setViewportSize({ width: 1280, height: 900 });
-      await page.goto(`/c/${cluster}/b/1?fil=1`);
+      await page.goto(`/c/${cluster}/b/1?tab=summary`);
       for (const lane of ['broker-fil-flux', 'broker-fil-rack', 'broker-fil-resources', 'broker-fil-disk']) await expect(page.getByTestId(lane)).toBeAttached();
       await expect(page.getByTestId('broker-fil-flux')).toBeVisible();
       expect(await overflows(page)).toBe(false);

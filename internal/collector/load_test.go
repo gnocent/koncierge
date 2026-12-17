@@ -69,7 +69,7 @@ func logSeriesVolume(t *testing.T, hist *store.History, ret config.Retention, ho
 }
 
 // v28SeriesKinds are the kinds the lot 6 of the v28 adds; they read 0 on a binary that does not know them.
-var v28SeriesKinds = []string{"part_bytes", "part_readers", "group_parts", "broker_est"}
+var v28SeriesKinds = []string{"part_bytes", "part_readers", "group_parts", "broker_est", "topic_est"}
 
 // cpuSeconds is the CPU time (user and system) this process has used since it started.
 func cpuSeconds() float64 {

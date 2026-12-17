@@ -15,20 +15,22 @@
   import type { FilReading } from '../../components/fil/context';
   import { resample, type Cells, type Win } from '../../lib/fil';
   import { bytes, bytesFit, duration, pct, rate, shortDate, shortTime } from '../../lib/format';
+  import { shortCount } from '../../lib/shortCount';
   import { prefs } from '../../lib/prefs.svelte';
   import { delayScale, zeroScale } from '../../lib/heat';
   import { t, tn } from '../../lib/i18n';
   import { partitionsOf, topicFil, foldReaders, type Reader, type TopicFil } from '../../lib/topicFil';
+  import { api } from '../../lib/api';
   import { href, router } from '../../lib/router.svelte';
 
   let {
-    flow, name, reader, at, usualPts, timeline = null,
+    cluster, flow, name, reader, at, usualPts, timeline = null,
     tools, topic, oneCopyBytes, base, keep, producedOver, mute = false, trend, total = [],
     sizePts = [], sizeBusy = false, sizeError, onSizeRetry,
   }: {
     /** The tools of the page (critical mark, shortcuts), put on the row of the line of identity. */
     tools?: Snippet;
-    flow: Flow | null; name: string; reader: string | null; at: number | undefined; usualPts: CurvePoint[]; timeline?: TopicTimeline | null;
+    cluster: string; flow: Flow | null; name: string; reader: string | null; at: number | undefined; usualPts: CurvePoint[]; timeline?: TopicTimeline | null;
     /** For the band above the thread: the topic, the bytes of one copy, the links, the window of the produced rate, the silent source, the direction and the produced rate added up by column. */
     topic: TopicDetail; oneCopyBytes: number | undefined; base: string; keep: (path: string, extra?: Record<string, string | undefined>) => string;
     producedOver: RateWindow; mute?: boolean; trend?: 'up' | 'down' | 'flat'; total?: (number | null)[];
@@ -36,6 +38,19 @@
     sizePts?: CurvePoint[]; sizeBusy?: boolean; sizeError?: string; onSizeRetry?: () => void;
   } = $props();
 
+  // At a past date the bytes produced are read from `topic_est` around it (the 12 columns of the hour before); without a series, none.
+  let estBytes = $state.raw<(number | null)[] | null>(null);
+  $effect(() => {
+    const [c, n, d] = [cluster, name, at];
+    estBytes = null;
+    if (d === undefined) return;
+    const ctrl = new AbortController();
+    api.grid(c, 'topic_est', { keys: [n] }, d - 3600_000, d, 12, d, ctrl.signal).then(
+      (g) => { if (!ctrl.signal.aborted) estBytes = g.rows.find((r) => r.key === n)?.cells ?? null; },
+      () => {},
+    );
+    return () => ctrl.abort();
+  });
   const tfFlow = $derived(flow ? topicFil(flow, name, reader) : null);
   // Reading: the flow came without series (just after the switch to this view) and does not say they are unavailable. No flow at
   // all is a read that failed: the page shows this pane only once the topic and its flow have been asked together.
@@ -126,7 +141,7 @@
     return null;
   });
   // Short forms for the note of the maximum: «3,46 M msg», and the hour alone (with the day only when the window is longer than 24 h).
-  const fmtLagShort = (n: number) => `${new Intl.NumberFormat(prefs.lang === 'fr' ? 'fr-FR' : 'en-GB', { notation: 'compact', maximumFractionDigits: n >= 1e6 ? 2 : 1 }).format(n)} msg`;
+  const fmtLagShort = (n: number) => `${shortCount(n, prefs.lang)} msg`;
   const fmtWhenShort = (c: number) => {
     const ms = (win.from + c * win.step) * 1000;
     return win.cols * win.step > 86400 ? `${shortDate(ms)} ${shortTime(ms)}` : shortTime(ms);
@@ -172,7 +187,7 @@
   // The band reads the present: it stands even while the series are read or unavailable (no flow at all: no reader, nothing followed).
   const band = $derived(
     topicBand({
-      summary: topic.summary, retention: topic.retention, oneCopyBytes, past: at !== undefined, parts: parts ?? partitionsOf(null),
+      summary: topic.summary, retention: topic.retention, oneCopyBytes, past: at !== undefined, estBytes, parts: parts ?? partitionsOf(null),
       fil: tf ?? { from: 0, step: 1, cols: 0, produced: [], readers: [], selected: null, seriesUnavailable: true },
     }),
   );

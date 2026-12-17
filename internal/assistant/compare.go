@@ -28,7 +28,7 @@ func compareTools() []*Tool {
 			Description: "2 to 4 series of one unit on one curve, to compare periods (this hour and the same hour the day before: shift 24h), " +
 				"objects (two groups, two topics, two brokers) or clusters (one topic in prod and in its mirror): \"is the rate higher than yesterday?\", " +
 				"\"compare the lag of these two groups\". Each series is a measure of history (group_lag, group_topic_lag, group_delay, group_read, topic_size, " +
-				"topic_rate, broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated) of an object of a cluster, read over the same window, with a shift (1h, 24h or 7d) to read the same window " +
+				"topic_rate, topic_bytes_in, broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated) of an object of a cluster, read over the same window, with a shift (1h, 24h or 7d) to read the same window " +
 				"that long before. All the series must share a unit (messages/s with messages/s, not with messages): there is one axis, so the call is refused " +
 				"otherwise. Each series answers with its first, last, min, max and average, and for a series shifted on the object of the first one gap_pct: " +
 				"how far above (positive) or below the first series is, in percent, against that one at the last reading; quote it, never work it out. " +
@@ -41,7 +41,7 @@ func compareTools() []*Tool {
 					"description": "2 to 4 series, in the order of the legend: the first is the reference of the gaps.",
 					"items": object([]string{"measure", "object"}, map[string]any{
 						"cluster": argCluster,
-						"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "broker_disk", "broker_leaders", "broker_out_of_isr", "broker_in", "broker_out", "broker_replicated"),
+						"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "topic_bytes_in", "broker_disk", "broker_leaders", "broker_out_of_isr", "broker_in", "broker_out", "broker_replicated"),
 						"object":  prop("string", "The consumer group, the topic or the id of the broker."),
 						"topic":   prop("string", "With group_topic_lag and group_read: the topic of the consumer group; its only one when left out."),
 						"shift":   enum("Read the window that long before and bring it onto the window of the others; left out for the window itself.", "1h", "24h", "7d"),

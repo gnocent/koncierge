@@ -63,7 +63,7 @@ test.describe('the current element of line 2', () => {
 // The screens of a cluster that have panes: their entries sit behind « Écran ▾ ». The list is read from the table (`volets` of each line), by `hasMenuPanes`.
 // The screens of an object (A1): their panes sit on the line of the object, and line 2 keeps its entries in view, the current one highlighted.
 // The screens with panes of Exploitation and Organisation (alerts, operations, security) are laid out the same way (human pass of the frame): entries on line 2, panes on line 3.
-const OBJECTS = ['topic', 'broker', 'groupe', 'croisement', 'stream', 'connecteur', 'machine', 'alertes', 'operations', 'securite'];
+const OBJECTS = ['topic', 'broker', 'groupe', 'croisement', 'stream', 'connecteur', 'rack', 'machine', 'alertes', 'operations', 'securite'];
 const WITH_PANES = [...new Set(screenPaths().filter(hasMenuPanes).map((p) => p.id))];
 
 test.describe('« Écran ▾ » of the screens that have panes', () => {
@@ -145,6 +145,7 @@ const PANES: Record<string, { prefix: string; rowTabs?: boolean; except?: string
   operations: { prefix: 'operations-block-' },
   alertes: { prefix: 'alerts-tab-' },
   courriers: { prefix: 'compose-tab-' },
+  rack: { prefix: 'rack-pane-' },
   machine: { prefix: 'machine-pane-' },
   reglages: { prefix: 'settings-view-' },
   // `security-tab-principal` is the button of the search of a principal, in the content: it is not a pane.

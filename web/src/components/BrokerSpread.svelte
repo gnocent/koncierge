@@ -42,7 +42,7 @@
   };
   const unit = $derived(t(`spread.unit.${measure}` as Key) + t(by === 'rack' ? 'spread.line.rack' : 'spread.line.broker'));
   const label = (r: SpreadRow) => (r.id !== undefined ? t('spread.broker', { id: r.id }) : r.key === '' ? t('spread.noRack') : t('spread.rack', { name: r.key }));
-  const href = (r: SpreadRow) => (r.id !== undefined ? link(`${base}/b/${r.id}`) : r.key === '' ? null : link(`${base}/rack/${encodeURIComponent(r.key)}`));
+  const href = (r: SpreadRow) => (r.id !== undefined ? toActivity(link(`${base}/b/${r.id}`)) : r.key === '' ? null : link(`${base}/rack/${encodeURIComponent(r.key)}`));
   const evoHref = () => makeHref(base, { at: router.query.get('at'), win: router.query.get('win'), map: 'evolution', ...evolutionQuery(measure) });
 
   // The two views of the block: the bars first (no `as` in the address), then the table of all the measures.
@@ -53,7 +53,7 @@
   ]);
   const pickView = (id: string) => router.set({ as: id === 'bars' ? null : id });
   const tableRows = $derived(health ? exportRows(health, map) : []);
-  const tableHref = (id: number) => link(`${base}/b/${id}`);
+  const tableHref = (id: number) => toActivity(link(`${base}/b/${id}`));
 
   const set = (k: string, v: string | null) => router.set({ [k]: v });
   const measures = $derived<Choice<SpreadMeasure>[]>(SPREAD_MEASURES.map((m) => ({ value: m, text: t(`evo.m.${m}` as Key) })));
@@ -71,6 +71,8 @@
     const e: Envelope = { cluster, view: 'spread', at: at ?? Date.now(), filters: {}, items: exportRows(health, map) };
     save({ name: exportName(cluster, 'spread', e.at, format), blob: new Blob([format === 'csv' ? toCSV(e) : toJSON(e)], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json' }) });
   };
+  // A link that starts from a rate or a curve leads to the Activity pane of the broker.
+  const toActivity = (u: string) => u + (u.includes('?') ? '&' : '?') + 'tab=summary';
 </script>
 
 <section class="panel zone" data-testid="spread" data-measure={measure} data-by={by}>

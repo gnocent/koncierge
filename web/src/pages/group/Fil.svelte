@@ -14,6 +14,7 @@
   import { lagSeconds } from '../../lib/lagtime';
   import { enc } from '../../lib/router.svelte';
   import { duration, rate, shortDate, shortTime } from '../../lib/format';
+  import { shortCount } from '../../lib/shortCount';
   import { delayScale, zeroScale } from '../../lib/heat';
   import { DELAY_STEPS } from '../../lib/period';
   import { t, tn } from '../../lib/i18n';
@@ -227,7 +228,7 @@
     return vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : null;
   });
   const scale = $derived(refRate ? delayScale(refRate) : zeroScale());
-  const fmtLagShort = (n: number) => `${new Intl.NumberFormat(prefs.lang === 'fr' ? 'fr-FR' : 'en-GB', { notation: 'compact', maximumFractionDigits: n >= 1e6 ? 2 : 1 }).format(n)} msg`;
+  const fmtLagShort = (n: number) => `${shortCount(n, prefs.lang)} msg`;
   const fmtLag = (n: number) => (n === 0 ? t('group.fil.upToDate') : tn('flow.lag', n));
   // What is left to read now: the pair of the topic isolated, else the group.
   const leftNow = $derived(gf?.selected ? (info.get(gf.selected)?.lag ?? 0) : (group.summary.lag ?? [...info.values()].reduce((n, i) => n + i.lag, 0)));

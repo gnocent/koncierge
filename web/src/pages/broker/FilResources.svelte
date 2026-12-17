@@ -6,52 +6,20 @@
   import { onDestroy } from 'svelte';
   import { useFil } from '../../components/fil/context';
   import Lane from '../../components/fil/Lane.svelte';
-  import { api, type Grid } from '../../lib/api';
-  import { brokerResources, type BrokerResources, type ResourceRow } from '../../lib/brokerFil';
+  import { type BrokerResources, type ResourceRow } from '../../lib/brokerFil';
   import { LOAD_THRESHOLDS } from '../../lib/brokerHealth.svelte';
   import { bytesFit, pct, rate } from '../../lib/format';
   import { cruiseScale, percentScale } from '../../lib/heat';
-  import { hostKey } from '../../lib/metrics';
-  import type { Win } from '../../lib/fil';
   import { t } from '../../lib/i18n';
 
-  let { cluster, id, machine, agents, ready, frame, at, onmodel }: {
-    cluster: string; id: number; machine: string; agents: boolean;
-    /** The health of the cluster is known (the agents are then told). */
-    ready: boolean; frame: Win; at: number | undefined;
-    /** Told the model of the lane each time it changes (null while it is not known). */
-    onmodel?: (m: BrokerResources | null) => void;
+  let { model, failed, onretry }: {
+    /** The model of the lane, read by the sheet (null while it is not known). */
+    model: BrokerResources | null; failed: boolean; onretry: () => void;
   } = $props();
 
   const fil = useFil();
   const uid = `res${Math.random().toString(36).slice(2, 8)}`;
   const ROW = 14;
-  let grids = $state.raw<{ host: Grid | null; broker: Grid | null } | null>(null);
-  let failed = $state(false);
-  let attempt = $state(0);
-  // Another period or another date: the grids of the old window are dropped (not when the window moves of a column, live).
-  $effect.pre(() => { void at; void frame.cols; void frame.step; grids = null; });
-  $effect(() => {
-    const [c, d, w, ag, m, b] = [cluster, at, frame, agents, machine, id];
-    void attempt;
-    failed = false;
-    if (!ag || !m || !ready) { grids = null; return; }
-    const [from, to] = [w.from * 1000, (w.from + w.cols * w.step) * 1000];
-    const ctl = new AbortController();
-    const broker = api.grid(c, 'broker_metric', { keys: ['produce_requests', 'fetch_requests', 'request_queue_size'].map((k) => `${b}|${k}`) }, from, to, w.cols, d, ctl.signal);
-    const host = api.hostMetrics(c, m, d, ctl.signal).then((a) => {
-      const nics = [...new Set(a.items.filter((i) => (i.metric === 'net_receive_bytes' || i.metric === 'net_transmit_bytes') && i.item).map((i) => i.item as string))].slice(0, 16);
-      const keys = [hostKey(m, 'cpu_busy'), hostKey(m, 'memory_used_ratio'), ...nics.flatMap((n) => [hostKey(m, 'net_receive_bytes', n), hostKey(m, 'net_transmit_bytes', n)])];
-      return api.grid(c, 'host_metric', { keys }, from, to, w.cols, d, ctl.signal);
-    });
-    Promise.all([host, broker]).then(([h, br]) => { if (!ctl.signal.aborted) grids = { host: h, broker: br }; })
-      .catch(() => { if (!ctl.signal.aborted) { grids = null; failed = true; } });
-    return () => ctl.abort();
-  });
-  const model = $derived(ready ? (agents ? (grids ? brokerResources({ host: grids.host, broker: grids.broker, machine, id, agent: true, limits: LOAD_THRESHOLDS }) : null) : brokerResources({ host: null, broker: null, machine, id, agent: false, limits: LOAD_THRESHOLDS })) : null);
-
-  $effect(() => { onmodel?.(model); });
-
   const names: Record<ResourceRow['id'], () => string> = {
     cpu: () => t('phys.broker.fil.res.cpu'), ram: () => t('phys.broker.fil.res.ram'), net_in: () => t('phys.broker.fil.res.netIn'),
     net_out: () => t('phys.broker.fil.res.netOut'), requests: () => t('phys.broker.fil.res.requests'), queue: () => t('phys.broker.fil.res.queue'),
@@ -130,7 +98,7 @@
 {#if model?.state === 'no_agent'}
   <p class="muted note" data-testid="broker-fil-resources-noagent">{t('phys.broker.fil.res.noAgent')}</p>
 {:else if failed}
-  <p class="muted note" data-testid="broker-fil-resources-error">{t('phys.broker.fil.res.error')} <button type="button" data-testid="broker-fil-resources-retry" onclick={() => attempt++}>{t('phys.broker.fil.flux.retry')}</button></p>
+  <p class="muted note" data-testid="broker-fil-resources-error">{t('phys.broker.fil.res.error')} <button type="button" data-testid="broker-fil-resources-retry" onclick={onretry}>{t('phys.broker.fil.flux.retry')}</button></p>
 {:else if model?.state === 'empty'}
   <p class="muted note" data-testid="broker-fil-resources-empty">{t('phys.broker.fil.res.empty')}</p>
 {/if}

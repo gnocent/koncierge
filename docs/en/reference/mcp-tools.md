@@ -18,8 +18,8 @@ at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-
 | For | Tools |
 |---|---|
 | State | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `broker_impact`, `what_if_lost`, `restart_ready`, `versions`, `koncierge_health` |
-| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `consumer_topology`, `families`, `group_families`, `search` |
-| Flow and history | `flow`, `activity`, `history`, `compare` (2 to 4 series of one unit on one curve), `events`, `chronicle`, `moves`, `leadership_away` |
+| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `lag_grid`, `consumer_topology`, `families`, `group_families`, `search` |
+| Flow and history | `flow`, `activity`, `history` (a broker, a rack or a machine; the bytes produced into a topic), `compare` (2 to 4 series of one unit on one curve), `events`, `chronicle`, `moves`, `leadership_away` |
 | Diagnosis | `diagnose_group`, `diagnose_topic`, `remedies` |
 | Alerts | `alerts`, `alert_channels`, `rules`, `rule_trial` (what an unsaved rule would have done), `approvals`, `audit` |
 | Rights and organization | `access`, `acls`, `quotas`, `accounts`, `teams`, `notes`, `annotations`, `operations`, `koncierge_rights` |

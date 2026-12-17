@@ -14,6 +14,13 @@ var (
 	physicalLayers   = []string{"flow", "disk", "leaders", "replication", "requests"}
 )
 
+// The panes of a rack and of a machine (web/src/lib/tree/physique.json, `pane` in the address): Description is the default, without a value.
+var (
+	rackPanes    = []string{"map", "activity"}
+	machinePanes = []string{"map", "activity", "health"}
+	paneAccepted = []string{"map", "activity", "health"}
+)
+
 // The values of view of the screen moves (web/src/pages/Moves.svelte, `view`): the flow of the partitions is the office.
 var movesViews = []string{"list"}
 
@@ -33,6 +40,7 @@ var paramsPhysique = map[string]any{
 	"broker":  prop("integer", "The broker, for the screen broker."),
 	"rack":    prop("string", "The rack, for the screen rack."),
 	"machine": prop("string", "The machine, for the screen machine."),
+	"pane":    enum("The pane of the screen rack (map, activity) or of the screen machine (map, activity, health): map is Description, the default without a value; activity is Activity, the thread; health (machine only) is Santé, the detail of the measures of the agent.", paneAccepted...),
 	"map":     enum("The view of the overview: evolution (the brokers over the period), spread (the v33 name, still accepted: it opens the screen spread), flow, table. The map itself is the default, without a value.", physicalMapViews...),
 	"layer":   enum("The layer of the map of the overview: flow (the default), disk, leaders, replication, requests.", physicalLayers...),
 	"measure": enum("The measure of the screen spread: replicas, leaders, disk, produced (the default), read, cpu, ram.", spreadMeasures...),

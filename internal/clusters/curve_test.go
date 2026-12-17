@@ -89,3 +89,22 @@ func TestBrokerEstIsACounterWhateverItsKey(t *testing.T) {
 		t.Errorf("broker_est: counter %v, known %v", counter, known)
 	}
 }
+
+// topic_est, the bytes produced into a topic, is served by /curve as a counter drawn as its speed; a kind that is
+// not a curve is still refused.
+func TestTopicEstIsACounter(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	var out struct {
+		Speed  bool         `json:"speed"`
+		Points []CurvePoint `json:"points"`
+	}
+	path := "/api/v1/clusters/demo/curve?kind=%s&key=clickstream&from=%d&to=%d"
+	from, to := t0.UnixMilli(), r.clk.Now().UnixMilli()
+	if status := r.get(fmt.Sprintf(path, collector.KindTopicEst, from, to), &out); status != 200 || !out.Speed {
+		t.Errorf("topic_est: %d %+v", status, out)
+	}
+	if status := r.get(fmt.Sprintf(path, "topic_invented", from, to), nil); status != 400 {
+		t.Errorf("an invented kind: %d", status)
+	}
+}

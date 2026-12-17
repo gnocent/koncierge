@@ -18,8 +18,8 @@ au plus lecteur, nommant la personne à chaque requête dans l'en-tête `X-Konci
 | Pour | Outils |
 |---|---|
 | État | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `broker_impact`, `what_if_lost`, `restart_ready`, `versions`, `koncierge_health` |
-| Topics et groupes | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `consumer_topology`, `families`, `group_families`, `search` |
-| Flux et historique | `flow`, `activity`, `history`, `compare` (2 à 4 séries d'une même unité sur une courbe), `events`, `chronicle`, `moves`, `leadership_away` |
+| Topics et groupes | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `lag_grid`, `consumer_topology`, `families`, `group_families`, `search` |
+| Flux et historique | `flow`, `activity`, `history` (un broker, un rack ou une machine ; les octets produits dans un topic), `compare` (2 à 4 séries d'une même unité sur une courbe), `events`, `chronicle`, `moves`, `leadership_away` |
 | Diagnostic | `diagnose_group`, `diagnose_topic`, `remedies` |
 | Alertes | `alerts`, `alert_channels`, `rules`, `rule_trial` (ce qu'une règle non enregistrée aurait fait), `approvals`, `audit` |
 | Droits et organisation | `access`, `acls`, `quotas`, `accounts`, `teams`, `notes`, `annotations`, `operations`, `koncierge_rights` |

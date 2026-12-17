@@ -34,7 +34,7 @@ const overflows = (page: Page) => page.evaluate(() => document.documentElement.s
 test('a stopped broker: the thread stays drawn, the lag tile says its replicas, no lane says zero for an absent figure', async ({ page }) => {
   // `fenced`: the broker 9 is lost at the date read (the live one).
   const lost = await waitBroker(page, 'fenced', (b) => !!b.lost);
-  await page.goto(`/c/fenced/b/${lost.id}?fil=1`);
+  await page.goto(`/c/fenced/b/${lost.id}?tab=summary`);
   await expect(page.getByTestId('broker-fil')).toBeVisible();
   await expect(page.getByTestId('broker-fil-identity')).toBeVisible();
   for (const k of ['load', 'flow', 'lag', 'size', 'balance']) await expect(page.getByTestId(`broker-band-${k}`)).toBeVisible();
@@ -57,7 +57,7 @@ test('a stopped broker: the thread stays drawn, the lag tile says its replicas, 
 // A lost broker says so on its identity line and hatches its Flux from the stop to the right edge; a running broker has neither.
 test('a stopped broker: the identity line says it is stopped and the Flux is hatched', async ({ page }) => {
   const lost = await waitBroker(page, 'fenced', (b) => !!b.lost);
-  await page.goto(`/c/fenced/b/${lost.id}?fil=1`);
+  await page.goto(`/c/fenced/b/${lost.id}?tab=summary`);
   await expect(page.getByTestId('broker-fil')).toBeVisible();
   await expect(page.getByTestId('broker-fil-identity-stopped')).toBeVisible();
   await expect(page.getByTestId('broker-fil-identity-stopped')).toContainText(/arrêté|stopped/i);
@@ -70,7 +70,7 @@ test('a stopped broker: the identity line says it is stopped and the Flux is hat
 
 test('a running broker has no stopped mark on its identity line nor on its Flux', async ({ page }) => {
   const b = await waitBroker(page, 'demo', (x) => !x.lost && x.leaders > 0);
-  await page.goto(`/c/demo/b/${b.id}?fil=1`);
+  await page.goto(`/c/demo/b/${b.id}?tab=summary`);
   await expect(page.getByTestId('broker-fil-identity')).toBeVisible();
   await expect(page.getByTestId('broker-fil-identity-stopped')).toHaveCount(0);
   await expect(page.getByTestId('broker-fil-flux-stopped')).toHaveCount(0);
@@ -78,7 +78,7 @@ test('a running broker has no stopped mark on its identity line nor on its Flux'
 
 test('a machine without agent (demo): the Resources lane is hatched with its sentence, the load tile says leaders, replicas and no agent', async ({ page }) => {
   const b = await waitBroker(page, 'demo', (x) => !x.lost && x.leaders > 0);
-  await page.goto(`/c/demo/b/${b.id}?fil=1`);
+  await page.goto(`/c/demo/b/${b.id}?tab=summary`);
   await expect(page.getByTestId('broker-fil-resources-noagent')).toContainText(/pas d'agent|No agent/i);
   await expect(page.getByTestId('broker-fil-resources').locator('pattern')).toHaveCount(1);
   await expect(page.getByTestId('broker-fil-resources-row-cpu')).toHaveCount(0);
@@ -91,7 +91,7 @@ test('a machine without agent (demo): the Resources lane is hatched with its sen
 
 test('a silent agent (agents, machine kafka-c): the Resources lane says its state, the other lanes stay', async ({ page }) => {
   const b = await waitBroker(page, 'agents', (x) => x.machine === 'kafka-c' && !x.lost);
-  await page.goto(`/c/agents/b/${b.id}?fil=1`);
+  await page.goto(`/c/agents/b/${b.id}?tab=summary`);
   await expect(page.getByTestId('broker-fil')).toBeVisible();
   // `brokerResources` gives `empty` or `no_agent` (one sentence) or, when the requests of the broker are read, a drawn lane whose host lines (CPU, RAM) say "—".
   const sentence = page.getByTestId('broker-fil-resources-empty').or(page.getByTestId('broker-fil-resources-noagent'));
@@ -125,7 +125,7 @@ test('a disk over its threshold and its projection: the Réservoir shows both, t
     json.items = [...items.filter((i) => i !== own), { ...own, ...forced }];
     await route.fulfill({ response: res, json });
   });
-  await page.goto(`/c/saturation/b/${full.id}?fil=1`);
+  await page.goto(`/c/saturation/b/${full.id}?tab=summary`);
   const disk = page.getByTestId('broker-fil-disk');
   await expect(disk).toBeVisible();
   await expect(page.getByTestId('broker-fil-disk-threshold')).toBeVisible();
@@ -139,7 +139,7 @@ test('a disk over its threshold and its projection: the Réservoir shows both, t
 test('two log directories (jbod): one Réservoir, level and capacity as the API sums them, no error', async ({ page }) => {
   const b = await waitBroker(page, 'jbod', (x) => x.disk_total > 0 && !x.lost);
   const used = 1 - b.disk_usable / b.disk_total;
-  await page.goto(`/c/jbod/b/${b.id}?fil=1`);
+  await page.goto(`/c/jbod/b/${b.id}?tab=summary`);
   await expect(page.getByTestId('broker-fil')).toBeVisible();
   await expect(page.getByTestId('broker-fil-disk')).toHaveCount(1);
   await expect(page.getByTestId('broker-fil-disk')).toBeVisible();
@@ -162,7 +162,7 @@ for (const width of [1440, 1280]) {
     const b = await waitBroker(page, 'dense', (x) => !x.lost);
     const n = (await brokersOf(page, 'dense')).length;
     expect(n).toBe(96);
-    await page.goto(`/c/dense/b/${b.id}?fil=1`);
+    await page.goto(`/c/dense/b/${b.id}?tab=summary`);
     await expect(page.getByTestId('broker-fil')).toBeVisible();
     for (const lane of ['broker-fil-flux', 'broker-fil-rack', 'broker-fil-resources', 'broker-fil-disk']) await expect(page.getByTestId(lane)).toBeAttached();
     await expect(page.getByTestId('broker-fil-rack-more')).toContainText(/\d+ (autres brokers|more brokers)/);
@@ -170,3 +170,22 @@ for (const width of [1440, 1280]) {
     expect(await overflows(page)).toBe(false);
   });
 }
+
+// While the flow of the broker is not read (held here), the band keeps its five tiles, empty: a dash, no curve, no number.
+test('a broker whose flow is not read yet: the band keeps its five tiles, empty', async ({ page }) => {
+  const any = (await brokersOf(page, 'demo'))[0] ?? (await waitBroker(page, 'demo', () => true));
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route(/\/grid\?.*kind=broker_(metric|est)/, async (route) => { await gate; await route.continue().catch(() => {}); });
+  await page.goto(`/c/demo/b/${any.id}?tab=summary`);
+  const band = page.getByTestId('broker-indicators');
+  await expect(band).toBeVisible();
+  for (const k of ['load', 'flow', 'lag', 'size', 'balance']) {
+    const tile = page.getByTestId(`broker-band-${k}`);
+    await expect(tile).toBeVisible();
+    await expect(tile.locator('.fig')).toHaveText('—');
+    await expect(tile.locator('svg:not([aria-hidden])')).toHaveCount(0);
+  }
+  await expect(band.locator('[data-testid^="broker-band-"]')).toHaveCount(5);
+  release();
+});

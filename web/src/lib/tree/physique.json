@@ -53,7 +53,10 @@
     "mcp": [
       "rack"
     ],
-    "volets": [],
+    "volets": [
+      "map",
+      "activity"
+    ],
     "redirige": []
   },
   {
@@ -74,6 +77,7 @@
     ],
     "volets": [
       "map",
+      "activity",
       "health"
     ],
     "redirige": []
@@ -95,8 +99,8 @@
       "broker"
     ],
     "volets": [
-      "summary",
       "description",
+      "summary",
       "replicas",
       "health",
       "restarts",

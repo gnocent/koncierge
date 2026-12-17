@@ -2,49 +2,21 @@
   // The Réservoir lane of the thread of a broker: the disk it uses on the shared axis of time, face to its capacity, with the alert
   // threshold of the disks and, at "Now" only, the projection of the saturation (when the disk is full). Its own reads, independent of the Flux.
   import LaneReservoir from '../../components/fil/LaneReservoir.svelte';
-  import { api, type Grid, type LogDir, type SaturationItem } from '../../lib/api';
-  import { brokerDisk, daysLeftText, diskOver, type BrokerDisk } from '../../lib/brokerFil';
+  import { type LogDir } from '../../lib/api';
+  import { daysLeftText, diskOver, type BrokerDisk } from '../../lib/brokerFil';
   import { bytes, bytesFit, num, pct, shortDate } from '../../lib/format';
   import { middle } from '../../lib/moves';
-  import type { Win } from '../../lib/fil';
   import { t } from '../../lib/i18n';
 
-  let { cluster, id, total, dirs = null, threshold, frame, at, onmodel }: {
-    cluster: string; id: number;
-    /** disk_total of the broker, bytes; -1 or absent when unknown. */
-    total?: number | null;
+  let { model, failed, onretry, dirs = null, threshold }: {
+    /** The model of the lane, read by the sheet (null while it is not known). */
+    model: BrokerDisk | null; failed: boolean; onretry: () => void;
     /** The log directories of the broker; with two or more the lane says the fill of each. */
     dirs?: LogDir[] | null;
     /** The alert threshold of the disks, as a share of the capacity (0 to 1). */
-    threshold: number; frame: Win; at: number | undefined;
-    /** Told the model of the lane each time it changes (null while it is not known). */
-    onmodel?: (m: BrokerDisk | null) => void;
+    threshold: number;
   } = $props();
 
-  let disk = $state.raw<Grid | null>(null);
-  let item = $state.raw<SaturationItem | null>(null);
-  let loaded = $state(false);
-  let failed = $state(false);
-  let attempt = $state(0);
-  $effect(() => {
-    const [c, d, w, b] = [cluster, at, frame, id];
-    void attempt;
-    failed = false;
-    loaded = false;
-    const [from, to] = [w.from * 1000, (w.from + w.cols * w.step) * 1000];
-    const ctl = new AbortController();
-    // The projection is for the live view only; "no projection" (a threshold of 0 days) and a failed read leave the line without it.
-    const sat = d === undefined
-      ? api.saturation(c, ctl.signal).then((s) => s.items.find((i) => i.scope === 'broker' && i.name === String(b)) ?? null).catch(() => null)
-      : Promise.resolve(null);
-    Promise.all([api.grid(c, 'broker_disk', { keys: [String(b)] }, from, to, w.cols, d, ctl.signal), sat])
-      .then(([g, s]) => { if (!ctl.signal.aborted) { disk = g; item = s; loaded = true; } })
-      .catch(() => { if (!ctl.signal.aborted) { disk = null; item = null; failed = true; } });
-    return () => ctl.abort();
-  });
-
-  const model = $derived(loaded ? brokerDisk({ disk, id, total, dirs, threshold, item, live: at === undefined, now: at ?? Date.now() }) : null);
-  $effect(() => { onmodel?.(model); });
   const empty = $derived(!!model && !model.cells.some((v) => v !== null));
   const leaf = (p: string) => p.replace(/\/+$/, '').split('/').pop() || p;
   // One line per log directory (the fullest first), four at most and "n others"; the whole path in the bubble.
@@ -81,7 +53,7 @@
     title={t('phys.broker.fil.disk.title')}
     noData={t('phys.broker.fil.disk.empty')}
     error={failed ? t('phys.broker.fil.disk.error') : undefined}
-    onretry={() => attempt++}
+    {onretry}
     retryLabel={t('phys.broker.fil.flux.retry')}
     limitLabel={model?.total ? t('phys.broker.fil.disk.limit', { limit: bytes(model.total) }) : ''}
     fillLabel={model?.ratioNow != null && model.total ? t('phys.broker.fil.disk.fill', { n: pct(model.ratioNow * 100), limit: bytes(model.total) }) : ''}
