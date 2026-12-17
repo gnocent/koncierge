@@ -20,15 +20,15 @@
     fit?: (values: number[]) => (v: number) => string;
     /** The right column: what is left to read now, the margin before loss now (absent at a past date), a small muted note. */
     nowLabel?: string;
-    marginLabel?: string;
-    marginTone?: '' | 'ok' | 'warn' | 'bad';
     note?: string;
+    /** The margin before loss as a gauge (the part of the retention left, 0 to 1) with its label under it; a null ratio says the label alone. */
+    margin?: { ratio: number | null; label: string; tone?: 'ok' | 'warn' | 'bad'; note?: string };
     /** The word of the reading at the cursor. */
     readLabel?: string;
     order?: number;
     testid?: string;
   }
-  let { cells, title, subtitle, noData, empty, fmt, fit, nowLabel, marginLabel, marginTone = '', note, readLabel = 'Backlog', order = 4, testid = 'fil-backlog' }: Props = $props();
+  let { cells, title, subtitle, noData, empty, fmt, fit, nowLabel, note, margin, readLabel = 'Backlog', order = 4, testid = 'fil-backlog' }: Props = $props();
 
   const fil = useFil();
   const uid = `bkl${Math.random().toString(36).slice(2, 8)}`;
@@ -93,10 +93,22 @@
     {/if}
   </svg>
   {#snippet present()}
-    {#if !none || nowLabel || marginLabel}
+    {#if !none || nowLabel || margin}
       <div class="box">
         {#if nowLabel}<b data-testid={`${testid}-now`}>{nowLabel}</b>{/if}
-        {#if marginLabel}<span class="margin {marginTone}" data-testid={`${testid}-margin`}>{marginLabel}</span>{/if}
+        {#if margin}
+          {#if margin.ratio !== null}
+            <svg class="gauge" viewBox="0 0 100 8" preserveAspectRatio="none" height="8" aria-hidden="true" data-testid={`${testid}-margin-gauge`}>
+              <defs>
+                <linearGradient id="{uid}-g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" class="gm {margin.tone ?? ''}" stop-opacity="0.35" /><stop offset="1" class="gm {margin.tone ?? ''}" stop-opacity="0.95" /></linearGradient>
+                <pattern id="{uid}-h" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" class="hatch" /></pattern>
+              </defs>
+              <rect x="0" y="0" width="100" height="8" rx="4" fill="url(#{uid}-h)" class="track" />
+              <rect x="0" y="0" width={Math.max(3, 100 * Math.min(1, Math.max(0, margin.ratio)))} height="8" rx="4" fill="url(#{uid}-g)" />
+            </svg>
+          {/if}
+          <span class="margin {margin.tone ?? ''}" title={margin.note} data-testid={`${testid}-margin`}>{margin.label}</span>
+        {/if}
         {#if note}<span class="cap">{note}</span>{/if}
       </div>
     {/if}
@@ -117,4 +129,11 @@
   .margin.ok { color: var(--ok-ink); }
   .margin.warn { color: var(--warn-ink); }
   .margin.bad { color: var(--bad-ink); }
+  .gauge { display: block; width: 100%; min-width: 64px; }
+  .gm { stop-color: var(--series-1); }
+  .gm.ok { stop-color: var(--ok-ink); }
+  .gm.warn { stop-color: var(--warn-ink); }
+  .gm.bad { stop-color: var(--bad-ink); }
+  .hatch { stroke: var(--border-strong); stroke-width: 1; }
+  .track { stroke: var(--border-strong); stroke-width: 0.5; vector-effect: non-scaling-stroke; }
 </style>

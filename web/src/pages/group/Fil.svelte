@@ -8,6 +8,7 @@
   import LaneBacklog from '../../components/fil/LaneBacklog.svelte';
   import LaneRows, { type Row } from '../../components/fil/LaneRows.svelte';
   import LaneTapis, { type TapisRow } from '../../components/fil/LaneTapis.svelte';
+  import type { Pin } from '../../lib/filPins';
   import { api, type Flow, type Grid, type GroupDetail, type LagGrid } from '../../lib/api';
   import { resample, type Cells, type Win } from '../../lib/fil';
   import { lagSeconds } from '../../lib/lagtime';
@@ -20,24 +21,35 @@
   import { groupFil, laneTopic, memberRows, partitionRows, REST, memberLabels, memberSpread, partitionSide } from '../../lib/groupFil';
   import { prefs } from '../../lib/prefs.svelte';
 
-  let { flow, group, name, at, selected = null, cluster, base, keep, margin, onSpread }: {
+  let { flow, group, name, at, selected = null, cluster, base, keep, margin, onSpread, pins }: {
     flow: Flow | null; group: GroupDetail; name: string; at: number | undefined;
     /** For the grid read (lag and commits of each pair) and the links of the rows. */
     cluster: string; base: string; keep: (path: string, extra?: Record<string, string | undefined>) => string;
     /** The topic isolated (its produced series stands in for the total of the topics read), or null for all of them. */
     selected?: string | null;
     /** The margin before loss of the moment (absent at a past date or when the group has none). */
-    margin?: { label: string; tone: '' | 'ok' | 'warn' | 'bad' };
+    margin?: { label: string; tone: '' | 'ok' | 'warn' | 'bad'; ratio: number | null };
     /** The spread between members over time (for the balance tile of the band); null when the members are not told. */
+    /** Named events to draw on the thread (the rebalances of the window). */
+    pins?: Pin[];
     onSpread?: (s: { cells: (number | null)[]; from: number; step: number } | null) => void;
   } = $props();
 
+  // Bottom of the box of the produced rate (top 20 + height 30 in the style below) and a margin: FluxSplit places its machine names under it.
+  const PRODUCED_NOW_BOTTOM = 54;
   // Height of the Flux lane: given to LaneFlux and to FluxSplit, which places its trunk from it.
   const FLUX_HEIGHT = 140;
   const gf = $derived(flow ? groupFil(flow, group, name, { selected }) : null);
   // Reading: the flow came without series and does not say they are unavailable.
   const reading = $derived(!!flow && flow.series_unavailable !== true && (flow.series_from === undefined || flow.series_step === undefined));
   const unavailable = $derived(!reading && (!gf || gf.seriesUnavailable || gf.cols <= 0 || gf.step <= 0));
+  // The produced rate of the moment: the last value of the series drawn (the topic isolated, else the topics read together).
+  const producedNow = $derived.by(() => {
+    const p = gf?.produced ?? [];
+    for (let i = p.length - 1; i >= 0; i--) if (p[i] != null) return p[i] as number;
+    return null;
+  });
+  const producedSub = $derived(gf?.selected ? t('group.fil.producedNowTopic', { topic: gf.selected }) : t('group.fil.producedNowAll'));
   const win = $derived<Win>({ from: gf?.from ?? 0, step: gf?.step || 1, cols: gf?.cols ?? 0 });
   // The pairs (consumer group, topic) read on the grid: the lag and the commits, on the window of the thread. A read that fails leaves the rows without history.
   const allTopics = $derived(gf ? [...gf.topics, ...gf.folded].slice(0, 200) : []);
@@ -237,7 +249,7 @@
   {:else if unavailable || !gf}
     <p class="muted unavailable" data-testid="group-fil-unavailable">{t('group.fil.unavailable')}</p>
   {:else}
-    <Fil {win} live={at === undefined} nowLabel={t('topic.fil.now')} label={t('group.fil.label')}>
+    <Fil {win} live={at === undefined} nowLabel={t('topic.fil.now')} label={t('group.fil.label')} {pins}>
       <LaneFlux
         testid="group-fil-flux"
         produced={gf.produced}
@@ -257,7 +269,15 @@
         {labels}
       >
         {#snippet present()}
-          <FluxSplit balance={group.balance} members={group.group.members} manual={group.summary.coordination === 'manual'} height={FLUX_HEIGHT} />
+          <div class="flux-right" style:min-height="{FLUX_HEIGHT}px">
+          {#if producedNow != null}
+            <div class="produced-now" data-testid="group-fil-flux-produced-now" title={producedSub}>
+              <span class="pn-v">{t('group.fil.producedNow', { n: rate(producedNow) })}</span>
+              <span class="pn-s">{producedSub}</span>
+            </div>
+          {/if}
+          <FluxSplit balance={group.balance} members={group.group.members} manual={group.summary.coordination === 'manual'} height={FLUX_HEIGHT} top={PRODUCED_NOW_BOTTOM} />
+          </div>
         {/snippet}
       </LaneFlux>
       <LaneRows
@@ -332,8 +352,7 @@
         fmt={fmtLag}
         fit={() => fmtLagShort}
         nowLabel={t('group.fil.backlogLeft', { n: fmtLagShort(leftNow) })}
-        marginLabel={at === undefined ? margin?.label : undefined}
-        marginTone={margin?.tone ?? ''}
+        margin={at === undefined && margin ? { ratio: margin.ratio, label: margin.label, tone: margin.tone || undefined } : undefined}
         note={at !== undefined ? t('group.fil.marginPast') : undefined}
         readLabel={t('group.fil.backlogRead')}
         order={4}
@@ -344,6 +363,11 @@
 </section>
 
 <style>
+  .flux-right { position: relative; }
+  /* The produced rate of the moment, in the upper half (above the axis of the Flux lane), against the ribbon produced. */
+  .produced-now { position: absolute; top: 20px; left: 0; right: 0; height: 30px; box-sizing: border-box; padding: 0 var(--s2); display: flex; flex-direction: column; justify-content: center; border: 1px solid var(--series-1); border-radius: var(--r1); background: var(--surface); font-size: var(--t1); line-height: 14px; min-width: 0; }
+  .pn-v { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pn-s { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .retry {
     margin-left: var(--s2);
   }

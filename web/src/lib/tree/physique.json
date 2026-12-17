@@ -96,6 +96,7 @@
     ],
     "volets": [
       "summary",
+      "description",
       "replicas",
       "health",
       "restarts",

@@ -3,6 +3,7 @@
 //   node scripts/resume-blocs.mjs           table block -> pane -> found or missing
 //   node scripts/resume-blocs.mjs --check   same, exit 1 when a block is missing (red until the switch, green after)
 //   node scripts/resume-blocs.mjs group [--check]   same for the former Summary of a group page (v0.39, lot 3)
+//   node scripts/resume-blocs.mjs broker [--check]  same for the former Summary of a broker sheet (v0.40, lot 3)
 // The list is fixed here, not deduced from the code. A block is found when every one of its strings
 // is in at least one of its files; a file that does not exist holds nothing (not an error).
 // An identifier rendered by a child component is searched as the name of that component, said in the label.
@@ -88,9 +89,40 @@ export const groupBlocks = [
   ['Rebalances (count, history)', 'Historique (e2e)', null, ['group-rebalances', 'group-rebalances-count', 'group-rebalances-history']],
 ];
 
+const bdir = 'web/src/pages/broker/';
+const bf = (...n) => n.map((f) => `${bdir}${f}.svelte`);
+const BACT = bf('FilBand', 'Identity', 'Fil');
+const BDESC = bf('Description', 'DescWhere', 'DescLoad', 'DescSettings', 'DescFlow', 'DescGoto');
+const BHEALTH = bf('HealthFigures');
+
+/** Same format as `blocks`, for the sheet of a broker. Summary.svelte is in no list: everything is there before the switch, the proof would be empty. */
+export const brokerBlocks = [
+  ['Band', 'Activité', BACT, ['broker-indicators']],
+  ['Tile leaders', 'Activité', BACT, ['broker-leaders']],
+  ['Tile out of ISR', 'Activité', BACT, ['broker-out-of-isr']],
+  ['Tile disk', 'Activité', BACT, ['broker-disk']],
+  ['Tile produced', 'Activité', BACT, ['broker-produced']],
+  ['Tile read', 'Activité', BACT, ['broker-read']],
+  ['Identity (component BrokerIdentity and its parts)', 'Description', BDESC, ['BrokerIdentity']],
+
+  ['Led lag tile', 'Santé', BHEALTH, ['broker-led-lag']],
+  ['Figures CPU, RAM', 'Santé', BHEALTH, ['broker-cpu', 'broker-ram']],
+  ['Figure deleted', 'Santé', BHEALTH, ['broker-deleted']],
+
+  ['Flow block', 'Description', BDESC, ['broker-flow-block']],
+  ['Flow states', 'Description', BDESC, ['broker-flow-error', 'broker-flow-loading', 'broker-flow-empty']],
+  ['Flow (component BrokerFlow)', 'Description', BDESC, ['BrokerFlow']],
+  ['Flow panel (component FlowPanel)', 'Description', BDESC, ['FlowPanel']],
+  ['Where it is', 'Description', BDESC, ['broker-where', 'broker-where-rack', 'broker-where-machine', 'broker-where-more', 'broker-where-more-blades', 'broker-where-roles']],
+  ['Where it is, machines and blades (prefixes)', 'Description', BDESC, ['broker-where-machine-', 'broker-where-blade-']],
+  ['Go and see', 'Description', BDESC, ['broker-goto', 'broker-go-replicas', 'broker-go-health', 'broker-go-restarts', 'broker-go-activity', 'broker-go-version']],
+  ['Go and see, to the topology', 'Description', BDESC, ['broker-to-topology']],
+];
+
 const args = process.argv.slice(2);
-const list = args.includes('group') ? groupBlocks : blocks;
-const panes = args.includes('group') ? ['Description', 'Retard', 'Activité', 'Activité (au-dessus du fil)', 'Historique (e2e)'] : ['Description', 'Historique', 'Activité'];
+const mode = args.includes('group') ? 'group' : args.includes('broker') ? 'broker' : 'topic';
+const list = { group: groupBlocks, broker: brokerBlocks, topic: blocks }[mode];
+const panes = { group: ['Description', 'Retard', 'Activité', 'Activité (au-dessus du fil)', 'Historique (e2e)'], broker: ['Activité', 'Description', 'Santé'], topic: ['Description', 'Historique', 'Activité'] }[mode];
 
 const cache = new Map();
 const text = (f) => {

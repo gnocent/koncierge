@@ -13,6 +13,8 @@ import type { Flow, FlowLink, FlowNode } from '../src/lib/api/flow';
 
 // The fiche of a broker in v34 (lot P2): the six panes and the addresses of v33, proved outside the browser (decision 1 of the plan of lot P).
 const PANES = ['summary', 'replicas', 'health', 'restarts', 'config', 'activity'];
+// The panes drawn by the fiche since 0.40: the Description is second.
+const DRAWN_PANES = ['summary', 'description', ...PANES.slice(1)];
 const at = '/c/demo/b/4';
 /** The address a v33 address arrives on: the path and its query as an object (the order of the parameters is not the point). */
 const arrives = (search: string) => {
@@ -23,8 +25,8 @@ const arrives = (search: string) => {
 };
 
 test.describe('the table of the broker', () => {
-  test('the line of the broker names the six panes in the order of the mock-up', () => {
-    expect(ecrans.find((e) => e.id === 'broker')?.volets).toEqual(PANES);
+  test('the line of the broker names the seven panes in the order of the mock-up', () => {
+    expect(ecrans.find((e) => e.id === 'broker')?.volets).toEqual(DRAWN_PANES);
   });
 
   test('an address of the broker is the line of the broker, whatever its query', () => {
@@ -334,7 +336,7 @@ test.describe('the flow of the summary of a broker', () => {
       }
     }
     expect(id, 'a broker with a flow').toBeGreaterThan(0);
-    await page.goto(`/c/demo/b/${id}?at=${when}&win=6h`);
+    await page.goto(`/c/demo/b/${id}?at=${when}&win=6h&tab=description&flow=1`);
     await expect(page.getByTestId('broker-flow-block')).toBeVisible();
     const flow = page.getByTestId('broker-flow');
     await expect(flow).toBeVisible();
@@ -379,7 +381,7 @@ test.describe('the summary of a broker: where to go, and the first screen', () =
   });
 
   test('six shortcuts, each with its sentence of state; the exposed groups keep their identifier and their link', async ({ page }) => {
-    await page.goto('/c/demote/b/1');
+    await page.goto('/c/demote/b/1?tab=description');
     const block = page.getByTestId('broker-goto');
     await expect(block).toBeVisible();
     for (const id of ['replicas', 'health', 'restarts', 'activity', 'version']) {
@@ -400,7 +402,7 @@ test.describe('the summary of a broker: where to go, and the first screen', () =
 
   // The commands of the work zone, the nodes of the flow and the rows aside (criterion of the frame: « 35 commandes au plus hors charpente »).
   test('35 commands at most in the first screen, the nodes of the flow aside', async ({ page }) => {
-    await page.goto('/c/demote/b/1');
+    await page.goto('/c/demote/b/1?tab=description');
     await expect(page.getByTestId('broker-goto')).toBeVisible();
     await expect(page.getByTestId('action-bar')).toBeVisible();
     const n = await page
@@ -626,11 +628,11 @@ test.describe('the fiche of a broker: the criteria', () => {
     await login(page);
   });
 
-  test('the six panes are drawn in the order of the mock-up', async ({ page }) => {
+  test('the seven panes are drawn in the order of the mock-up', async ({ page }) => {
     await page.goto('/c/demote/b/1');
     await expect(page.getByTestId('broker-tab-summary')).toBeVisible();
     const ids = await page.locator('[data-testid^="broker-tab-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-    expect(ids).toEqual(PANES.map((p) => `broker-tab-${p}`));
+    expect(ids).toEqual(DRAWN_PANES.map((p) => `broker-tab-${p}`));
   });
 
   for (const pane of PANES) {
@@ -650,12 +652,13 @@ test.describe('the fiche of a broker: the criteria', () => {
     });
   }
 
-  test('the summary has no bare figure in its strip: each indicator carries an icon, a detail, a trend or a curve', async ({ page }) => {
+  test('the summary has no bare figure in its band: each tile carries a caption, a detail line, a mark or a curve', async ({ page }) => {
     await page.goto('/c/demote/b/1');
     const strip = page.getByTestId('broker-indicators');
     await expect(strip).toBeVisible();
-    const bare = await strip.locator('a.ind').evaluateAll((els) => els.filter((e) => !e.querySelector('[data-testid$="-icon"], [data-testid$="-detail"], [data-testid$="-serie"], .tendance')).map((e) => e.getAttribute('data-testid')));
+    const bare = await strip.locator('[data-testid^="broker-band-"].tile').evaluateAll((els) => els.filter((e) => !(e.querySelector('.cap .name')?.textContent ?? '').trim() || !e.querySelector('.line, .sub, .mark, .draw')).map((e) => e.getAttribute('data-testid')));
     expect(bare).toEqual([]);
+    expect(await strip.locator('[data-testid^="broker-band-"].tile').count()).toBe(5);
   });
 
   test('the ranking has no bare figure: each row carries its bar of size and its arrow of growth', async ({ page }) => {
@@ -1552,7 +1555,7 @@ test.describe('the awkward states of Réglages and Activité', () => {
 test('the block « where it is » keeps the host name, the pictograms and the number of the broker apart at 1280 px', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await login(page);
-  await page.goto('/c/agents/b/1');
+  await page.goto('/c/agents/b/1?tab=description');
   const where = page.getByTestId('broker-where');
   await expect(where.getByTestId('broker-where-blade-1')).toBeVisible();
   const boxes = await where.evaluate((w) => {

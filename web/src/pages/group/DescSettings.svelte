@@ -4,6 +4,7 @@
   import type { GroupDetail } from '../../lib/api';
   import { duration } from '../../lib/format';
   import { t } from '../../lib/i18n';
+  import { tip } from '../../lib/tip';
 
   let { group, settingsHref }: { group: GroupDetail; settingsHref: string } = $props();
 
@@ -35,14 +36,14 @@
     {/each}
     <div class="card" data-testid="group-desc-access">
       <span class="k">{t('group.desc.set.access')} <small>{t('group.desc.set.accessSub')}</small></span>
-      <span class="v plain">{t('group.desc.set.accessNone')} <a href={settingsHref}>{t('group.view.access')} ↗</a></span>
+      <a class="v plain" href={settingsHref} use:tip={t('group.desc.set.accessNone')}>{t('group.desc.set.accessShort')} ↗</a>
     </div>
     <div class="card" data-testid="group-desc-team">
       <span class="k">{t('group.desc.set.team')} <small>{t('group.desc.set.teamSub')}</small></span>
       {#if s.team}
         <b class="v">{s.team}</b>
       {:else}
-        <span class="v plain">{t('group.desc.set.teamNone')} <a href={settingsHref}>{t('group.view.access')} ↗</a></span>
+        <a class="v plain" href={settingsHref} use:tip={t('group.desc.set.teamNone')}>{t('group.desc.set.teamShort')} ↗</a>
       {/if}
     </div>
   </div>
@@ -53,10 +54,10 @@
   header { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
   h2 { margin: 0 auto 0 0; font-size: var(--t3); }
   .go { font-size: var(--t1); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--s2); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--s2); }
   .card { display: grid; gap: var(--s1); padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r1); background: var(--surface); min-width: 0; }
   .k { font-size: var(--t1); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { font-weight: 400; }
-  .v.plain { font-weight: 400; white-space: normal; }
+  .v.plain { font-weight: 400; }
   .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

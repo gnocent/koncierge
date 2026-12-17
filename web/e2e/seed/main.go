@@ -28,7 +28,9 @@ const (
 	back   = 72 * time.Hour
 	level  = 0.92 // where the simulated disks are
 	perDay = 0.02
-	step   = int64(collector.StepAgg)
+	// capacity is the disk of a broker of the simulated cluster (2 TiB, sim.defaultDisk): broker_disk holds level x capacity in bytes.
+	capacity = float64(2 << 40)
+	step     = int64(collector.StepAgg)
 )
 
 func main() {
@@ -113,7 +115,11 @@ func run(data, cluster, long, meta, lost, conn, split, t32, cl, chrono, upg stri
 	from := now.Add(-back).Unix() / step * step
 	to := now.Unix() / step * step
 	fs := collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostFSUsed, Item: "/data/broker-5"})
-	for kind, key := range map[string]string{collector.KindBrokerDiskRatio: "5", collector.KindHostMetric: fs} {
+	for _, w := range []struct {
+		kind, key string
+		scale     float64
+	}{{collector.KindBrokerDiskRatio, "5", collector.MetricScale}, {collector.KindHostMetric, fs, collector.MetricScale}, {collector.KindBrokerDisk, "5", capacity}} {
+		kind, key := w.kind, w.key
 		var blocks []store.SeriesBlock
 		for day := series.DayStart(from); day <= to; day += 86400 {
 			vals := make([]int64, 86400/step)
@@ -122,7 +128,7 @@ func run(data, cluster, long, meta, lost, conn, split, t32, cl, chrono, upg stri
 				vals[i] = series.Missing
 				if t >= from && t <= to {
 					v := level - perDay*float64(to-t)/86400
-					vals[i] = int64(math.Round(v * collector.MetricScale))
+					vals[i] = int64(math.Round(v * w.scale))
 				}
 			}
 			blocks = append(blocks, store.SeriesBlock{Key: key, Start: day, Step: int32(step), Data: series.Encode(day, int32(step), vals)})

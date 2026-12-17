@@ -37,9 +37,10 @@
 <nav class="crumbs" aria-label={t('crumbs.label')}>
   {#if parent}
     {@const up = t('crumbs.up', { name: parent.type ? `${parent.type} ${parent.label}` : parent.label })}
-    <a class="up" href={parent.href} aria-label={bare ? up : undefined}>
+    {@const name = parent.type ? `${parent.type} ${parent.label}` : parent.label}
+    <a class="up" href={parent.href} aria-label={up}>
       <Icon name="zoomout" size={18} />
-      <span>{bare ? t('crumbs.upShort') : up}</span>
+      {#if bare}<span class="lead">{t('crumbs.upShort')}</span>{:else}<span class="lead">{up.endsWith(name) ? up.slice(0, up.length - name.length) : ''}</span><span class="dest">{name}</span>{/if}
     </a>
   {/if}
   {#if compact}

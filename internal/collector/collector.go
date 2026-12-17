@@ -39,12 +39,13 @@ const (
 	KindGroupLag    = "group_lag"    // per group|topic, sum of lags, 5 min
 	KindGroupCommit = "group_commit" // per group|topic, sum of commits, 5 min
 
-	KindTopicBytes     = "topic_bytes"     // per topic, sum of its replicas, 5 min
-	KindGroupTotal     = "group_total"     // per group, sum of lags, 5 min
-	KindGroupBehind    = "group_behind"    // per group, most it can be behind, in seconds, 5 min
-	KindBrokerReplicas = "broker_replicas" // per broker, replicas held, 5 min
-	KindBrokerLeaders  = "broker_leaders"  // per broker, partitions led, 5 min
-	KindBrokerDisk     = "broker_disk"     // per broker, bytes used on its disks, 5 min
+	KindTopicBytes     = "topic_bytes"       // per topic, sum of its replicas, 5 min
+	KindGroupTotal     = "group_total"       // per group, sum of lags, 5 min
+	KindGroupBehind    = "group_behind"      // per group, most it can be behind, in seconds, 5 min
+	KindBrokerReplicas = "broker_replicas"   // per broker, replicas held, 5 min
+	KindBrokerLeaders  = "broker_leaders"    // per broker, partitions led, 5 min
+	KindBrokerOutOfISR = "broker_out_of_isr" // per broker, replicas held outside the ISR (all of them when it is down), 5 min
+	KindBrokerDisk     = "broker_disk"       // per broker, bytes used on its disks, 5 min
 
 	KindBrokerDiskRatio = "broker_disk_ratio" // per broker, share used of its fullest log dir, in thousandths (MetricScale), 5 min
 
@@ -289,6 +290,7 @@ type Cluster struct {
 	aggGroupBehind         *series.Buffer
 	aggBrokerReplicas      *series.Buffer
 	aggBrokerLeaders       *series.Buffer
+	aggBrokerOutOfISR      *series.Buffer
 	aggBrokerDisk          *series.Buffer
 	aggBrokerDiskRatio     *series.Buffer
 	// The series of the lot 6 of the v28 (newseries.go). manual, advanced and advancedSlot are guarded by bufMu.
@@ -417,7 +419,7 @@ func New(cfg config.Cluster, src source.Source, hist *store.History, o Options) 
 		aggGroupCommit: series.NewBuffer(StepAgg, spanDay),
 		aggCaptureAt:   series.NewBuffer(StepAgg, spanDay),
 		aggTopicBytes:  series.NewBuffer(StepAgg, spanDay), aggGroupTotal: series.NewBuffer(StepAgg, spanDay), aggGroupBehind: series.NewBuffer(StepAgg, spanDay),
-		aggBrokerReplicas: series.NewBuffer(StepAgg, spanDay), aggBrokerLeaders: series.NewBuffer(StepAgg, spanDay), aggBrokerDisk: series.NewBuffer(StepAgg, spanDay), aggBrokerDiskRatio: series.NewBuffer(StepAgg, spanDay),
+		aggBrokerReplicas: series.NewBuffer(StepAgg, spanDay), aggBrokerLeaders: series.NewBuffer(StepAgg, spanDay), aggBrokerOutOfISR: series.NewBuffer(StepAgg, spanDay), aggBrokerDisk: series.NewBuffer(StepAgg, spanDay), aggBrokerDiskRatio: series.NewBuffer(StepAgg, spanDay),
 		aggPartBytes: series.NewBuffer(StepHour, spanDay), aggPartReaders: series.NewBuffer(StepAgg, spanDay), aggGroupParts: series.NewBuffer(StepAgg, spanDay), aggBrokerEst: series.NewBuffer(StepAgg, spanDay),
 		lastCoarseSlot: -1,
 		lags:           map[string]*lagTrack{}, topics: map[string]*topicTrack{}, ends: map[string]*topicMarks{}, topicIDs: map[string]string{},
@@ -471,7 +473,7 @@ func (c *Cluster) aggKinds() []struct {
 	}{
 		{KindTopicEnd, c.aggTopicEnd}, {KindCaptureAt, c.aggCaptureAt}, {KindGroupLag, c.aggGroupLag}, {KindGroupCommit, c.aggGroupCommit},
 		{KindTopicBytes, c.aggTopicBytes}, {KindGroupTotal, c.aggGroupTotal}, {KindGroupBehind, c.aggGroupBehind},
-		{KindBrokerReplicas, c.aggBrokerReplicas}, {KindBrokerLeaders, c.aggBrokerLeaders}, {KindBrokerDisk, c.aggBrokerDisk}, {KindBrokerDiskRatio, c.aggBrokerDiskRatio},
+		{KindBrokerReplicas, c.aggBrokerReplicas}, {KindBrokerLeaders, c.aggBrokerLeaders}, {KindBrokerOutOfISR, c.aggBrokerOutOfISR}, {KindBrokerDisk, c.aggBrokerDisk}, {KindBrokerDiskRatio, c.aggBrokerDiskRatio},
 		{KindBrokerMetric, c.bm300}, {KindHostMetric, c.hm300}, {KindGroupCommits, c.gc300},
 		{KindPartBytes, c.aggPartBytes}, {KindPartReaders, c.aggPartReaders}, {KindGroupParts, c.aggGroupParts}, {KindBrokerEst, c.aggBrokerEst},
 	}

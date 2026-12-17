@@ -33,6 +33,14 @@ export function niceScale(max: number): { max: number; ticks: number[] } {
   return { max: r(n * step), ticks: Array.from({ length: n }, (_, i) => r((i + 1) * step)) };
 }
 
+/** The same for bytes: the step is round in the binary unit the maximum falls in (B, KiB, MiB…), so 0.5 / 1 / 1.5 / 2 / 2.5 MiB, never 1.91 MiB. */
+export function niceScaleBytes(max: number): { max: number; ticks: number[] } {
+  const m = max > 0 && isFinite(max) ? max : 1;
+  const unit = Math.pow(1024, Math.max(0, Math.min(5, Math.floor(Math.log(m) / Math.log(1024) + 1e-9))));
+  const s = niceScale(m / unit);
+  return { max: s.max * unit, ticks: s.ticks.map((t) => t * unit) };
+}
+
 /** Column and value of the maximum (the first on a tie); null for an empty or all-null series. */
 export function peak(values: Cells): { col: number; value: number } | null {
   let best: { col: number; value: number } | null = null;

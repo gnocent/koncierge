@@ -32,10 +32,16 @@
     fmt: (v: number) => string;
     /** A formatter that keeps the figures of one scale apart (« 12,4 GiB », « 11,9 GiB »): the ticks of the plot. Default: `fmt`. */
     fit?: (values: number[]) => (v: number) => string;
+    /** A warning line apart from the limit (dashed, labelled), e.g. the alert threshold of a disk. */
+    threshold?: { bytes: number; label: string; tone?: 'warn' | 'bad' };
+    /** Right of « now », outside the window of time: the level of the moment goes on along a line of slope `perDayBytes` to the limit or the edge. */
+    projection?: { perDayBytes: number; daysLeft: number | null; label: string; note?: string } | null;
+    /** Lines under the figure of the moment (e.g. the fill of each log directory); `title` is the whole text for the bubble. */
+    lines?: { text: string; title?: string }[];
     order?: number;
     testid?: string;
   }
-  let { cells, limitBytes, noLimit = false, title, subtitle, noData, error, onretry, retryLabel = 'Retry', limitLabel = '', noLimitLabel = '', fillLabel = '', ageLabel = '', sizeLabel = 'Size', fmt, fit, order = 3, testid }: Props = $props();
+  let { cells, limitBytes, noLimit = false, title, subtitle, noData, error, onretry, retryLabel = 'Retry', limitLabel = '', noLimitLabel = '', fillLabel = '', ageLabel = '', sizeLabel = 'Size', fmt, fit, threshold, projection = null, lines = [], order = 3, testid }: Props = $props();
 
   const fil = useFil();
   const uid = `res${Math.random().toString(36).slice(2, 8)}`;
@@ -78,6 +84,18 @@
     for (let i = cells.length - 1; i >= 0; i--) if (cells[i] != null) return cells[i] as number;
     return null;
   });
+  // The projection, drawn in the right column (its own width, measured): the level of the moment goes on along a line of slope
+  // `perDayBytes`, to the limit (a ring) or to the edge, on the same vertical scale as the plot.
+  let pw = $state(0);
+  const proj = $derived.by(() => {
+    if (!projection || now === null || limit === null || pw <= 0) return null;
+    const hit = projection.daysLeft !== null && projection.perDayBytes > 0;
+    const days = projection.daysLeft !== null && projection.daysLeft > 0 ? projection.daysLeft : 60;
+    const y0 = yOf(now);
+    const yEnd = yOf(Math.min(hi, Math.max(0, now + projection.perDayBytes * days)));
+    const xe = pw - 4;
+    return { y0, yEnd, xe, hit, path: `M0 ${y0} L${xe} ${yEnd}`, area: `M0 ${y0} L${xe} ${yEnd} L${xe} ${H} L0 ${H} Z` };
+  });
   const fill = $derived(limit !== null && now !== null ? now / limit : null);
 
   // svelte-ignore state_referenced_locally
@@ -89,7 +107,7 @@
   onDestroy(off);
 </script>
 
-<Lane {title} {subtitle} {testid} height={H}>
+<Lane {title} {subtitle} {testid} height={projection ? H + 72 : H}>
   {#snippet legend()}
     {#if limit !== null}
       <span class="note" data-testid={testid ? `${testid}-limit` : undefined}>{limitLabel}</span>
@@ -126,16 +144,46 @@
         {#if limit !== null}
           <line class="limit" x1="0" x2={fil.width} y1={yOf(limit)} y2={yOf(limit)} />
         {/if}
+        {#if threshold && hi > lo}
+          {@const ty = yOf(threshold.bytes)}
+          <g class="thr {threshold.tone ?? 'warn'}" data-testid={testid ? `${testid}-threshold` : undefined}>
+            <line x1="0" x2={fil.width} y1={ty} y2={ty} />
+            <text x="4" y={ty + 12}>{threshold.label}</text>
+          </g>
+        {/if}
       {/if}
     </svg>
   {/if}
   {#snippet present()}
+    {#if !error && projection && !empty}
+      <div class="pj" bind:clientWidth={pw} data-testid={testid ? `${testid}-projection` : undefined}>
+        <svg width={pw} height={H} role="img" aria-label={projection.label}>
+          <defs>
+            <pattern id="{uid}-h" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" class="hatch" /></pattern>
+          </defs>
+          <line class="axis" x1="0" x2={pw} y1={H - 0.5} y2={H - 0.5} />
+          {#if proj}
+            <path d={proj.area} fill="url(#{uid}-h)" />
+            {#if limit !== null}<line class="limit" x1="0" x2={pw} y1={yOf(limit)} y2={yOf(limit)} />{/if}
+            {#if threshold && hi > lo}<line class="thr-l {threshold.tone ?? 'warn'}" x1="0" x2={pw} y1={yOf(threshold.bytes)} y2={yOf(threshold.bytes)} />{/if}
+            <path class="pline" d={proj.path} />
+            {#if proj.hit}<circle class="pend" cx={proj.xe} cy={proj.yEnd} r="3" />{/if}
+          {/if}
+          <line class="nowline" x1="0.5" x2="0.5" y1="0" y2={H} />
+        </svg>
+        <span class="plabel">{projection.label}</span>
+        {#if projection.note}<span class="cap">{projection.note}</span>{/if}
+      </div>
+    {/if}
     {#if !error && now !== null}
-      <div class="box">
+      <div class="box" class:below={!!projection}>
         <b>{fmt(now)}</b>
         {#if fill !== null}<span class="cap">{fillLabel}</span>{/if}
         {#if ageLabel}<span class="cap">{ageLabel}</span>{/if}
       </div>
+    {/if}
+    {#if !error && lines.length}
+      <div class="box" class:below={now !== null || !!projection}>{#each lines as l, i (i)}<span class="ln" title={l.title} data-testid={testid ? `${testid}-line` : undefined}>{l.text}</span>{/each}</div>
     {/if}
   {/snippet}
 </Lane>
@@ -147,10 +195,24 @@
   .area { stroke: none; }
   .crest { fill: none; stroke: var(--series-1); stroke-width: 1.25; }
   .limit { stroke: var(--text); stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.7; }
+  .thr line { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 6 3; }
+  .thr text { fill: var(--warn-ink); font-size: var(--t1); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+  .thr.bad line { stroke: var(--bad); }
+  .thr.bad text { fill: var(--bad-ink); }
+  .thr-l { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 6 3; }
+  .thr-l.bad { stroke: var(--bad); }
+  .nowline { stroke: var(--border-strong); stroke-width: 1; }
+  .hatch { stroke: var(--bad); stroke-width: 1; opacity: 0.35; }
+  .pline { fill: none; stroke: var(--bad); stroke-width: 1.7; stroke-dasharray: 2.5 3; }
+  .pend { fill: var(--surface); stroke: var(--bad); stroke-width: 1.6; }
+  .pj { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; font-size: var(--t1); }
+  .plabel { color: var(--bad-ink); font-weight: 700; }
+  .below { margin-top: var(--s2); }
   .nodata { fill: var(--muted); font-size: var(--t1); }
   .tick { position: absolute; right: var(--s2); line-height: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .note { color: var(--text); font-weight: 600; }
   .cap { color: var(--muted); }
+  .ln { color: var(--text); font-size: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .box { display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t1); min-width: 0; }
   .err { display: flex; align-items: center; gap: var(--s3); color: var(--muted); font-size: var(--t1); }
 </style>

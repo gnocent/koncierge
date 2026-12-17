@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"errors"
+	"koncierge/internal/diag"
 	"maps"
 	"slices"
 	"sort"
@@ -309,16 +310,26 @@ func (c *Cluster) feedTopology(t *source.Topology) {
 			c.aggTopicBytes.Add(topic, at, sizes[topic])
 		}
 	}
+	outOfISR := diag.OutOfISRBy(t)
+	listed := make(map[int32]bool, len(t.Brokers))
 	for i := range t.Brokers {
 		id := t.Brokers[i].ID
+		listed[id] = true
 		key := strconv.Itoa(int(id))
 		c.aggBrokerReplicas.Add(key, at, replicas[id])
 		c.aggBrokerLeaders.Add(key, at, leaders[id])
+		c.aggBrokerOutOfISR.Add(key, at, outOfISR[id])
 		if v, ok := disks[id]; ok {
 			c.aggBrokerDisk.Add(key, at, v)
 		}
 		if f, ok := fullest[id]; ok {
 			c.aggBrokerDiskRatio.Add(key, at, scaled(f))
+		}
+	}
+	// A broker that is down is no longer listed and holds its replicas outside the ISR, as the map counts them.
+	for id, n := range outOfISR {
+		if !listed[id] {
+			c.aggBrokerOutOfISR.Add(strconv.Itoa(int(id)), at, n)
 		}
 	}
 }

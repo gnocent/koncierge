@@ -12,7 +12,7 @@ test.describe('identité', () => {
   test('the broker that announces an IP address on its replication listener differs from its peers, on its page and on its tile', async ({ page }) => {
     const detail = await (await page.request.get('/api/v1/clusters/agents/brokers/3')).json();
     expect(detail.identity.odd).toContain('address');
-    await page.goto('/c/agents/b/3');
+    await page.goto('/c/agents/b/3?tab=description');
     const card = page.getByTestId('broker-identity');
     await expect(card).toBeVisible();
     await expect(page.getByTestId('broker-identity-verdict')).toHaveText('diffère de ses pairs');
@@ -29,7 +29,7 @@ test.describe('identité', () => {
   });
 
   test('a broker like its peers says so, and its listeners are named', async ({ page }) => {
-    await page.goto('/c/agents/b/1');
+    await page.goto('/c/agents/b/1?tab=description');
     await expect(page.getByTestId('broker-identity-verdict')).toHaveText('comme ses pairs');
     await expect(page.getByTestId('broker-identity-odd')).toHaveCount(0);
     await page.getByTestId('broker-identity-toggle').click();
@@ -188,16 +188,15 @@ test.describe('dans le temps', () => {
 test.describe('bande', () => {
   test('the lag of the partitions led and the deleted rate are in the strip, live; a past date has neither', async ({ page }) => {
     const b = await (await page.request.get('/api/v1/clusters/agents/brokers/1')).json();
-    await page.goto('/c/agents/b/1');
-    await expect(page.locator('.strip')).toBeVisible();
+    await page.goto('/c/agents/b/1?tab=health');
     // The groups of `agents` read partitions that broker 1 leads: the lag is told, live.
     expect(b.led_lag, 'the route of the broker tells the lag of what it leads').toBeDefined();
     const fig = page.getByTestId('broker-led-lag');
     await expect(fig).toBeVisible();
     await fig.hover();
     await expect(page.locator('#tip-bubble')).toContainText('Somme des retards des consumer groups');
-    await page.goto(`/c/agents/b/1?at=${Date.now() - 60_000}`);
-    await expect(page.locator('.strip')).toBeVisible();
+    await page.goto(`/c/agents/b/1?tab=health&at=${Date.now() - 60_000}`);
+    await expect(page.getByTestId('broker-curves')).toBeVisible();
     await expect(page.getByTestId('broker-led-lag')).toHaveCount(0);
     await expect(page.getByTestId('broker-deleted')).toHaveCount(0);
   });
@@ -376,9 +375,9 @@ test.describe('états', () => {
     await brokerTab(page, 'health');
     await expect(page.getByTestId('broker-curves')).toBeVisible();
     await expect(page.getByTestId('broker-replication')).toHaveCount(0);
+    await expect(page.getByTestId('broker-led-lag')).toHaveCount(0);
     await brokerTab(page, 'summary');
     await expect(page.locator('.strip')).toBeVisible();
-    await expect(page.getByTestId('broker-led-lag')).toHaveCount(0);
   });
 
   test('a reader sees the inside, the identity and the impact, and none of the gestures', async ({ browser }, info) => {
@@ -387,7 +386,7 @@ test.describe('états', () => {
     await login(page, 'alice');
     await page.goto('/c/demo/b/1?tab=replicas');
     await expect(page.getByTestId('broker-inside')).toBeVisible();
-    await brokerTab(page, 'summary');
+    await brokerTab(page, 'description');
     await expect(page.getByTestId('broker-identity')).toBeVisible();
     await brokerTab(page, 'restarts');
     await expect(page.getByTestId('broker-impact')).toBeVisible();

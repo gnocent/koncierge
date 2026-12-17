@@ -440,15 +440,14 @@ test.describe('critères de l’écran', () => {
     for (const v of ['topics', 'access', 'activity']) await expect(page.getByTestId(`group-view-${v}`)).toBeVisible();
   });
 
-  // 0.39: the old summary held in one screen. The Description that takes its flow also stacks the assignment and the essential settings under it
-  // (validated mock-up): the page scrolls for them (71 px on this group). What is kept of the criterion: the flow is whole in the first screen.
+  // 0.40: the Description holds in one screen again (flow on the left, roles and settings on its right, assignment under both): its last block ends above the foot.
   test('1440 x 900: the Description shows its sankey whole in the first screen, above the foot', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(groupUrl('demo', 'billing', 'description'));
     await expect(page.getByTestId('group-sankey')).toBeVisible();
     await expect(page.getByTestId('group-sankey-machine').first()).toBeVisible();
-    const [flow, foot] = await Promise.all([page.getByTestId('group-flow-view').boundingBox(), page.getByTestId('time-band').boundingBox()]);
-    expect(flow!.y + flow!.height, 'bottom of the flow, above the foot').toBeLessThanOrEqual(foot!.y);
+    const [desc, foot] = await Promise.all([page.getByTestId('group-description').boundingBox(), page.getByTestId('time-band').boundingBox()]);
+    expect(desc!.y + desc!.height, 'bottom of the Description, above the foot').toBeLessThanOrEqual(foot!.y);
   });
 
   // v34 L2.8b (A10): the balance joins the views of the Members, first and by default; the test still proves « Tableau » last and the order of the rest, the first view being the one pressed.

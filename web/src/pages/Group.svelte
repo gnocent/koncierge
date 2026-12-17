@@ -69,6 +69,7 @@
   import { behindWords, producedWords, rateWords, readWords, windowHelp, type RateWindow } from '../lib/flow';
   import { catchView } from '../lib/catchup';
   import { isRebalancing } from '../lib/groupState';
+  import { retentionFigures } from '../lib/lagtrend';
   import { coincidesView, drainView, retentionView, slopeLine, trendView } from '../lib/lagtrendText';
   import { stateTip, stateWord } from '../lib/groupStateText';
   import { snapshotJob, type Format } from '../lib/export';
@@ -77,6 +78,8 @@
   import { periodColumns } from '../lib/period';
   import { lagSeconds, readRef } from '../lib/lagtime';
   import { eagerPhrase } from '../lib/groupSuite';
+  import type { Pin } from '../lib/filPins';
+  import { rebalanceEvents as exactRebalances } from '../lib/rebalanceRibbon';
   import { clientsBands, rebalanceBands, rebalanceCause, removedBands } from '../lib/rebalances';
   import MemberHolders from '../components/group/MemberHolders.svelte';
   import { clientName, holdersByMember } from '../lib/groupClients';
@@ -283,6 +286,7 @@
   const subChoices = $derived<{ value: Sub; text: string }[]>(subList.map((x) => ({ value: x, text: t(`group.sub.${x}` as Key) })));
 
   $effect(() => {
+    const fo = filOn;
     const [c, n, d, w, filter, v, full, cols] = [cluster, name, at, windowMs(win), serverQ, shown, allParts, (view === 'flow' || view === 'description') && !share ? periodColumns(win) : null];
     untrack(() => {
       if (topic === undefined) register(poll);
@@ -296,7 +300,7 @@
           api.events(c, to - w, to, { subject: n, types: 'group_members_changed,group_state_changed,group_rebalanced' }, CHANGES, signal).catch(() => []),
           (v === 'history' || v === 'activity') && d === undefined ? api.groupCommits(c, n, signal).catch(() => null) : Promise.resolve(null),
           v === 'retention' ? api.groupRetention(c, n, { at: d, all: full }, signal).catch(() => null) : Promise.resolve(undefined),
-          v === 'history' || v === 'curves' || v === 'activity' ? api.events(c, to - w, to, { subject: n, types: 'group_rebalanced,group_members_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
+          v === 'history' || v === 'curves' || v === 'activity' || fo ? api.events(c, to - w, to, { subject: n, types: 'group_rebalanced,group_members_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
           v === 'history' || v === 'curves' ? api.events(c, to - w, to, { subject: n, types: 'offsets_removed,group_clients_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
         ]);
         if (signal.aborted) return;
@@ -409,8 +413,15 @@
   const coincides = $derived(coincidesView(group?.summary.lag_context, group?.summary.catchup?.topic));
   // The deadline of the retention, a lower bound: live only, absent for a group with nothing waiting.
   const retention = $derived(group?.summary.retention_left ? retentionView(group.summary.retention_left) : undefined);
-  const filBand = $derived.by(() => (filOn && group && figures ? groupBand({ group, figures, catchup, retention }) : null));
-  const filMargin = $derived(retention && at === undefined ? { label: t('group.fil.margin', { x: retention.main }), tone: retention.tone } : undefined);
+  const filBand = $derived.by(() => (group && figures ? groupBand({ group, figures, catchup, retention }) : null));
+  // The rebalances of the window, named on the thread (those read for the ribbon; a baseline is not one).
+  const pins = $derived<Pin[]>(exactRebalances(rebalanceEvents).map((e) => ({ at: e.ts_hi, label: t('group.fil.rebalance'), title: `${t('group.fil.rebalance')} · ${rebalanceCause(e)}` })));
+  // The gauge of the margin: the part of the retention left (the time left over the retention of the topic); none when the deadline is open or the retention unknown.
+  const marginRatio = $derived.by(() => {
+    const f = retentionFigures(group?.summary.retention_left);
+    return f.kind === 'ms' && f.ms !== undefined && f.retentionMs ? Math.min(1, Math.max(0, f.ms / f.retentionMs)) : null;
+  });
+  const filMargin = $derived(retention && at === undefined ? { label: t('group.fil.margin', { x: retention.main }), tone: retention.tone, ratio: marginRatio } : undefined);
   const verdictSrc = $derived(group ? verdictSource(group.summary) : undefined);
   // The verdict is the state of the screen on every pane (its level and its word); « Que faire ? » carries its proofs, the way to the retention and each blocked crossing.
   // The blocks themselves (`group-verdict`, `group-blocked`, `group-reprocess`) stay in the content of the summary.
@@ -419,6 +430,12 @@
     const tone = verdictTone(verdict.name);
     const conseils: NonNullable<Etat['conseils']> = (verdict.proofs ?? []).map((p) => ({ texte: proofText(p, group!.at), texteTestid: 'group-advice-proof' }));
     if (verdict.name === 'retention' && shown !== 'retention') conseils.push({ texte: t('group.advice.retention'), texteTestid: 'group-advice-retention', href: keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'retention' }), lien: t('retention.link'), testid: 'group-advice-retention-link' });
+    // The tile Équilibre says « déséquilibré »: a piece of advice, not an alert (the level of the verdict stays), in the words and the figures of the tile.
+    const bal = filBand?.balance;
+    if (bal?.code === 'unbalanced') {
+      const range = bal.min !== null && bal.max !== null ? ` (${t('group.band.balanceRange', { min: num(Math.round(bal.min)), max: num(Math.round(bal.max)) })})` : '';
+      conseils.push({ texte: t('group.advice.balance', { word: t('group.sum.balance.unbalanced'), range }), texteTestid: 'group-advice-balance', href: keep(`${base}/g/${enc(name)}`, { view: 'members' }), lien: t('group.advice.balanceLink'), testid: 'group-advice-balance-link' });
+    }
     if (at === undefined) {
       for (const b of group.summary.blocked ?? []) {
         const cross = `${base}/g/${enc(name)}/t/${enc(b.topic)}`;
@@ -480,7 +497,9 @@
   const beyondSaid = (topic: string, r: GroupTopic | undefined): boolean => beyondTopics.has(topic) && gravity(r, stopped) === t('gravity.ok');
   // The point of a topic: amber for one told "past the end", the colour of its health otherwise.
   const dotOf = (topic: string, r: GroupTopic | undefined, h: string): string => (beyondSaid(topic, r) ? 'warn' : h);
-  const needle = $derived(q.trim().toLowerCase());
+  // The filter is that of the topics and the members only: elsewhere it is ignored (what is typed stays, and takes effect again on return).
+  const filterOn = $derived(view === 'topics' || view === 'members');
+  const needle = $derived(filterOn ? q.trim().toLowerCase() : '');
   const kept = (topic: string) => !needle || topic.toLowerCase().includes(needle);
   // How many are told (the server lists the oldest 1000 and counts them all); with a filter, those of the topics kept.
   const staleCount = $derived(needle ? stalled.filter((s) => kept(s.topic)).length : (group?.summary.stalled_total ?? stalled.length));
@@ -992,7 +1011,7 @@
     <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} />
   {:else if !share && topic === undefined && band && view !== 'description' && view !== 'topics'}<Indicators items={band} testid="group-summary-band" />{/if}
 
-  {#if filOn && group}<GroupFil onSpread={(s) => (balanceSerie = s)} {flow} {group} {name} {at} {cluster} {base} {keep} margin={filMargin} selected={router.query.get('lu') || null} />{/if}
+  {#if filOn && group}<GroupFil {pins} onSpread={(s) => (balanceSerie = s)} {flow} {group} {name} {at} {cluster} {base} {keep} margin={filMargin} selected={router.query.get('lu') || null} />{/if}
 
   {#if view === head}
   {#if !filOn}{@render coordLost()}{/if}
@@ -1081,7 +1100,7 @@
 
   <div class="row bar">
     <span class="spacer"></span>
-    {#if shown !== 'history' && shown !== 'curves' && shown !== 'retention' && view !== 'access' && view !== 'activity' && topics.length > FILTER}
+    {#if shown !== 'history' && shown !== 'curves' && shown !== 'retention' && filterOn && topics.length > FILTER}
       <span class="muted small count" data-testid="group-shown">{tn('group.shown', shownTopics.length, { total: num(topics.length) })}</span>
       <input type="search" placeholder={t('group.filter')} aria-label={t('group.filter')} bind:value={q} data-testid="group-filter" />
     {/if}
@@ -1355,36 +1374,8 @@
   .figure.warn b {
     color: var(--warn-ink);
   }
-  /* The catch-up says its base beside the figure, and a hypothesis in a dashed frame of its own. */
-  .figure.eta {
-    flex: 1 1 17rem;
-    max-width: 30rem;
-  }
   .figure.slope {
     flex: 0 1 17rem;
-  }
-  .figure .dr {
-    font-weight: 400;
-    font-size: var(--t1);
-    color: var(--muted);
-  }
-  .hyp {
-    display: grid;
-    gap: 0;
-    margin-top: var(--s1);
-    padding: var(--s1) var(--s2);
-    border: 1px dashed var(--border-strong);
-    border-radius: var(--r1);
-    background: var(--layer);
-    font-size: var(--t1);
-  }
-  .hyp .t {
-    font-size: var(--t1);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-  .hyp .b {
-    font-size: var(--t1);
   }
   .zone {
     padding: var(--s2) var(--s3) var(--s2);

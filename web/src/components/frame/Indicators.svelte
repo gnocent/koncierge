@@ -33,14 +33,15 @@
     indisponible?: boolean;
   };
 
-  let { items, testid = 'indicators' }: { items: Indicateur[]; testid?: string } = $props();
+  /** `bare`: the figure alone on one discreet line (value, label, detail), without frame, background, icon or curve; for a figure a tile of the screen carries (default: the tile). */
+  let { items, testid = 'indicators', bare = false }: { items: Indicateur[]; testid?: string; bare?: boolean } = $props();
   const ARROW = { up: '↑', down: '↓', flat: '→' };
 </script>
 
-<nav class="indicateurs" aria-label={t('frame.indicators.label')} data-testid={testid}>
+<nav class="indicateurs" class:bare aria-label={t('frame.indicators.label')} data-testid={testid}>
   {#each items as it (it.id)}
     <a class="ind {it.indisponible ? '' : (it.niveau ?? '')}" class:off={it.indisponible} href={it.href} data-testid={it.testid} data-niveau={it.indisponible ? undefined : it.niveau} data-indisponible={it.indisponible ? 'true' : undefined} use:tip={it.indisponible ? (it.bulle ?? t('frame.indicator.unavailable')) : it.bulle}>
-      {#if it.picto}<CurveIcon name={it.picto} size={18} testid="{it.testid}-icon" />{/if}
+      {#if it.picto && !bare}<CurveIcon name={it.picto} size={18} testid="{it.testid}-icon" />{/if}
       <span class="corps">
         <span class="ligne">
           {#if it.niveau && !it.indisponible}
@@ -60,7 +61,7 @@
           {#if it.tendance && !it.indisponible}
             <span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>
           {/if}
-          {#if it.serie && !it.indisponible && it.serie.cells.length > 1}
+          {#if it.serie && !bare && !it.indisponible && it.serie.cells.length > 1}
             <span class="serie"><Spark cells={it.serie.cells} from={it.serie.from} step={it.serie.step} w={40} h={14} testid="{it.testid}-serie" /></span>
           {/if}
           {#if it.niveau && !it.indisponible}<span class="mot">{t(`frame.state.${it.niveau}`)}</span>{/if}
@@ -113,6 +114,62 @@
       flex-wrap: wrap;
       row-gap: 0;
     }
+  }
+  /* Bare: the figure on one discreet line, no frame, no size container (a container of inline size collapses in a shrinking box). */
+  .bare {
+    overflow: visible;
+    gap: 0;
+    min-width: 0;
+  }
+  .bare .ind {
+    flex: 0 1 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    container-type: normal;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .bare .corps {
+    flex: 0 1 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--s1);
+    min-width: 0;
+  }
+  .bare .ligne {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 0 var(--s1);
+  }
+  .bare .valeur,
+  .bare .libelle,
+  .bare .detail,
+  .bare .tendance {
+    font-size: var(--t1);
+    line-height: 1.3;
+  }
+  .bare .valeur {
+    color: var(--text);
+  }
+  .bare .libelle {
+    overflow-wrap: normal;
+    hyphens: none;
+  }
+  /* The detail wraps inside the tile that carries the figure, it is never cut nor does it leave it. */
+  .bare .detail {
+    overflow: visible;
+    white-space: normal;
+  }
+  /* The word of the level leaves the eye (the shape before the value says it, and the tile has its own mark); it stays for the reader of the page. */
+  .bare .mot {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .off {
     border-style: dashed;

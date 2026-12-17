@@ -100,6 +100,23 @@ func roleOn(p *source.Partition, id int32) string {
 	return RoleOutOfISR
 }
 
+// OutOfISRBy counts, by broker, the replicas outside the ISR (neither leader, in the ISR nor being added): what
+// MapBroker.OutOfISR says of the moment. A broker that is down is in no ISR, so all its replicas count.
+func OutOfISRBy(t *source.Topology) map[int32]int64 {
+	out := map[int32]int64{}
+	for i := range t.Topics {
+		for j := range t.Topics[i].Partitions {
+			p := &t.Topics[i].Partitions[j]
+			for _, r := range p.Replicas {
+				if roleOn(p, r) == RoleOutOfISR {
+					out[r]++
+				}
+			}
+		}
+	}
+	return out
+}
+
 // BrokerInside says what a broker holds, topic by topic, and, when then is not nil, what it held at that other date. sizeNow and sizeThen
 // give the sizes at each end (sizeThen may be nil: no size before). The result is the same whatever the order of the topology.
 func BrokerInside(now, then *source.Topology, sizeNow, sizeThen SizeFunc, id int32) Inside {

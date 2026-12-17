@@ -380,3 +380,166 @@ test('a share group and an open crossing have no Description pane; a group has i
   await expect(page.getByTestId('group-view-description')).toHaveCount(0);
   await expect(page.getByTestId('group-view-flow')).toBeVisible();
 });
+
+// The rebalances named on the thread (0.40, step 0a): on the preset storm, stock-reservations rebalances every two minutes.
+test('a group that rebalances: the thread names its rebalance with a line at its hour', async ({ page }) => {
+  test.setTimeout(150_000);
+  // The preset rebalances every two minutes: wait for the server to have seen one before loading the page.
+  await expect
+    .poll(async () => (await (await page.request.get('/api/v1/clusters/storm/groups/stock-reservations')).json()).summary?.rebalances?.count ?? 0, { timeout: 90_000, intervals: [1000] })
+    .toBeGreaterThan(0);
+  await page.goto('/c/storm/g/stock-reservations');
+  await expect(page.getByTestId('group-fil')).toBeVisible();
+  await expect(page.getByTestId('fil-pin').first()).toBeAttached({ timeout: 30_000 });
+  await expect(page.getByTestId('fil-pin-label').first()).toBeVisible();
+  await expect(page.getByTestId('fil-pin-label').first()).toHaveText(/rééquilibrage|rebalance/i);
+});
+
+// The margin before loss of the reservoir is drawn as a gauge (0.40, step 0b): the part of the retention left, the label under it.
+test('the reservoir draws the margin before loss as a gauge of the part of the retention left', async ({ page }) => {
+  await page.route(/\/api\/v1\/clusters\/demo\/groups\/billing(\?.*)?$/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    return route.fulfill({ response: res, json: { ...body, summary: { ...body.summary, retention_left: { ms: 10 * 3_600_000, retention_ms: 40 * 3_600_000, topic: 'orders' } } } });
+  });
+  await page.goto(fil(ONE));
+  await expect(page.getByTestId('group-fil-backlog-margin')).toBeVisible({ timeout: 20_000 });
+  const gauge = page.getByTestId('group-fil-backlog-margin-gauge');
+  await expect(gauge).toBeAttached();
+  await expect(gauge.locator('rect').nth(1)).toHaveAttribute('width', '25');
+});
+
+// « Que faire ? » follows the tile Équilibre (0.40, step 0d): a group the server says is unbalanced gets a piece of advice toward the members, and none otherwise.
+test('the tile Équilibre says unbalanced: « Que faire ? » advises the members, without raising the verdict', async ({ page }) => {
+  await page.route(/\/api\/v1\/clusters\/demo\/groups\/billing(\?.*)?$/, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    return route.fulfill({ response: res, json: { ...body, balance: { ...(body.balance ?? {}), state: 'unbalanced' } } });
+  });
+  await page.goto(fil(ONE));
+  await expect(page.getByTestId('group-summary-balance')).toHaveText(/déséquilibré|unbalanced/i, { timeout: 20_000 });
+  await expect(page.getByTestId('group-advice-balance')).toBeVisible();
+  await page.getByTestId('group-advice-balance-link').click();
+  await expect(page).toHaveURL(/view=members/);
+});
+
+test('a balanced group has no balance advice', async ({ page }) => {
+  await page.goto(fil(ONE));
+  await expect(page.getByTestId('group-summary-balance')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('group-advice-balance')).toHaveCount(0);
+});
+
+test('the Flux lane says the rate produced now beside the ribbon, and the machines say their members', async ({ page }) => {
+  await page.goto(fil(MANY));
+  await drawn(page);
+  const box = page.getByTestId('group-fil-flux-produced-now');
+  await expect(box).toBeVisible();
+  await expect(box).toContainText(/msg\/s/);
+  await expect(box).toContainText(/\d/);
+  const d = await detailOf(page, MANY);
+  if (machinesOf(d).length > 0) {
+    const counts = page.getByTestId('group-fil-split-members');
+    await expect(counts.first()).toBeVisible();
+    const n = await page.getByTestId('group-fil-split-branch').count();
+    await expect(counts).toHaveCount(n);
+    const shown = await counts.evaluateAll((els) => els.map((e) => ({ host: e.getAttribute('data-host') ?? '', count: Number(e.getAttribute('data-count')) })));
+    const ofHost = (h: string) => (d.group?.members ?? []).filter((m) => (m.client_host ?? '').replace(/^\//, '') === h).length;
+    const withHost = shown.filter((x) => x.host !== '');
+    expect(withHost.length).toBeGreaterThan(0);
+    for (const x of withHost) expect(x.count).toBe(ofHost(x.host));
+  }
+});
+
+// The box and the names of the machines share the height of the split: the box keeps above the band the split reserves (`data-top`),
+// the names keep below it. Two groups, because no e2e group has both a produced series and two machines that read.
+const RESERVED_MARGIN = 4;
+
+test('the box produced now keeps above the band the split reserves', async ({ page }) => {
+  await page.goto(fil(MANY));
+  await drawn(page);
+  const split = page.getByTestId('group-fil-split');
+  const reserved = Number(await split.getAttribute('data-top'));
+  expect(reserved).toBeGreaterThan(0);
+  const s = await split.boundingBox();
+  const box = await page.getByTestId('group-fil-flux-produced-now').boundingBox();
+  expect(s).not.toBeNull();
+  expect(box).not.toBeNull();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(s!.y + reserved - RESERVED_MARGIN + 0.5);
+});
+
+test('the names of the machines keep below the band the split reserves', async ({ page }) => {
+  test.setTimeout(120_000);
+  // A group whose members read from two machines or more, found by the API (only the machines that read are drawn).
+  let found: { cluster: string; group: string } | undefined;
+  for (const cluster of ['clients', 'gestes']) {
+    const r = await page.request.get(`/api/v1/clusters/${cluster}/groups`);
+    if (!r.ok()) continue;
+    const names = ((await r.json()).items ?? []).map((g: { name?: string; group?: string }) => g.name ?? g.group).filter(Boolean) as string[];
+    for (const group of names.slice(0, 40)) {
+      const dr = await page.request.get(`/api/v1/clusters/${cluster}/groups/${encodeURIComponent(group)}`);
+      if (dr.ok() && machinesOf(await dr.json()).length >= 2) { found = { cluster, group }; break; }
+    }
+    if (found) break;
+  }
+  expect(found, 'no e2e cluster has a group that reads from two machines or more').toBeDefined();
+  await page.goto(fil(found!));
+  const split = page.getByTestId('group-fil-split');
+  await expect(split).toBeVisible({ timeout: 45_000 });
+  const labels = split.locator('.lab');
+  await expect(labels.nth(1)).toBeVisible({ timeout: 45_000 });
+  const reserved = Number(await split.getAttribute('data-top'));
+  expect(reserved).toBeGreaterThan(0);
+  const s = await split.boundingBox();
+  const n = await labels.count();
+  expect(n).toBeGreaterThanOrEqual(2);
+  for (let i = 0; i < n; i++) {
+    const l = await labels.nth(i).boundingBox();
+    expect(l, `label ${i}`).not.toBeNull();
+    expect(l!.y, `label ${i} under the reserved band`).toBeGreaterThanOrEqual(s!.y + reserved - RESERVED_MARGIN - 0.5);
+  }
+});
+
+test('the box produced now follows the topic isolated', async ({ page }) => {
+  const topics = await topicsOf(page, MANY);
+  await page.goto(fil(MANY, `&lu=${encodeURIComponent(topics[0])}`));
+  await drawn(page);
+  const box = page.getByTestId('group-fil-flux-produced-now');
+  await expect(box).toBeVisible();
+  await expect(box).toContainText(topics[0]);
+  await expect(box).toContainText(/msg\/s/);
+});
+
+// The head of a pin takes the pointer (its bubble gives the cause), the line itself lets it through (0.40, correction of the cold review).
+test('the head of a rebalance pin carries its cause and receives the hover', async ({ page }) => {
+  test.setTimeout(150_000);
+  await expect
+    .poll(async () => (await (await page.request.get('/api/v1/clusters/storm/groups/stock-reservations')).json()).summary?.rebalances?.count ?? 0, { timeout: 90_000, intervals: [1000] })
+    .toBeGreaterThanOrEqual(1);
+  await page.goto('/c/storm/g/stock-reservations?fil=1');
+  const head = page.locator('[data-testid="fil-pin-label"], [data-testid="fil-pin-notch"]').first();
+  await expect(head).toBeAttached({ timeout: 30_000 });
+  expect(((await head.getAttribute('title')) ?? '').trim()).not.toBe('');
+  await head.hover();
+});
+
+// The filter of the topics is ignored outside the panes that show it, and takes effect again on return.
+test('a filter typed on the topics that keeps none leaves the arrival whole', async ({ page }) => {
+  test.setTimeout(120_000);
+  const wide = '/c/wide/g/ingest';
+  await expect.poll(async () => (await page.request.get(`/api/v1/clusters/wide/groups/ingest`)).status(), { timeout: 60_000 }).toBe(200);
+  const band = page.getByTestId('group-summary-band');
+  await page.goto(`${wide}?fil=1`);
+  await expect(band).toBeVisible({ timeout: 60_000 });
+  const whole = await band.innerText();
+  // The same group, the filter typed on the topics (a client-side move, the typed text stays), then back to the arrival.
+  await page.goto(`${wide}?view=topics`);
+  await page.getByTestId('group-filter').fill('nothing-like-it-zzz');
+  await expect(page.getByTestId('group-shown')).toHaveText(/^0 /);
+  await page.getByTestId('group-view-flow').click();
+  await expect(band).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('fil')).toBeVisible();
+  await expect.poll(async () => band.innerText(), { timeout: 30_000 }).toBe(whole);
+  // Back on the topics, the filter is still there and acts again.
+  await page.getByTestId('group-view-topics').click();
+  await expect(page.getByTestId('group-shown')).toHaveText(/^0 /);
+});

@@ -352,10 +352,11 @@ test.describe('habituel', () => {
     await page.goto('/c/agents/b/4?win=1h');
     const produced = page.getByTestId('broker-produced');
     await expect(produced).toBeVisible({ timeout: 60_000 });
-    const pill = produced.getByTestId('usual-dev');
+    // The gap is a line of the Flux tile, beside the figures (no longer inside the testid of the figure).
+    const pill = page.getByTestId('broker-band-flow').getByTestId('usual-dev');
     // The bytes in doubled against the usual: a pill of +100 %; the bytes out (+2 %) are inside the threshold and have none.
     await expect(pill).toHaveAttribute('data-pct', '100');
-    await expect(page.getByTestId('broker-read').getByTestId('usual-dev')).toHaveCount(0);
+    await expect(pill).toHaveCount(1);
   });
 });
 

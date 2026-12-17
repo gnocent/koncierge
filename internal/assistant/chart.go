@@ -111,6 +111,7 @@ type ChartItem struct {
 var chartUnits = map[string]string{
 	"group_lag": "messages", "group_topic_lag": "messages", "group_delay": "seconds", "group_read": "messages/s",
 	"topic_size": "bytes", "topic_rate": "messages/s", "broker_disk": "bytes", "broker_leaders": "partitions",
+	"broker_out_of_isr": "replicas", "broker_in": "bytes/s", "broker_out": "bytes/s", "broker_replicated": "bytes/s",
 	"lag_by_topic": "messages", "leaders_by_topic": "leaders",
 }
 

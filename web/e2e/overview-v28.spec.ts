@@ -417,13 +417,11 @@ async function hoverATile(page: Page) {
 test('the page of a broker with agents: the throughput, the CPU and the RAM in its strip, each with a bubble', async ({ page }) => {
   await volumeRead(page, 'agents');
   await page.goto('/c/agents/b/1');
-  const strip = page.locator('.strip .ind');
-  await expect(strip.first()).toContainText('Leaders');
+  // The leaders are a line of the Balance tile of the band (the first tile is now the Load).
+  await expect(page.getByTestId('broker-leaders')).toContainText('leaders');
   await expect(page.getByTestId('broker-produced')).toContainText('/s');
   await expect(page.getByTestId('broker-produced')).not.toContainText('≈');
   await expect(page.getByTestId('broker-read')).toContainText('/s');
-  await expect(page.getByTestId('broker-cpu')).toContainText('%', { timeout: 30_000 });
-  await expect(page.getByTestId('broker-ram')).toContainText('%');
   await page.getByTestId('broker-produced').hover();
   await expect(page.locator('#tip-bubble')).toContainText('Valeur exacte, mesurée par un agent');
   await expect(page.locator('#tip-bubble')).toContainText('Moyenne du cluster');
@@ -434,19 +432,25 @@ test('the page of a broker with agents: the throughput, the CPU and the RAM in i
   await expect(page.getByTestId('broker-read')).toContainText('≈');
   await page.getByTestId('broker-read').hover();
   await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée : la hausse des positions');
+  // The CPU and the RAM of the process head the Santé pane.
+  await page.goto('/c/agents/b/1?tab=health');
+  await expect(page.getByTestId('broker-cpu')).toContainText('%', { timeout: 30_000 });
+  await expect(page.getByTestId('broker-ram')).toContainText('%');
 });
 
 test('the page of a broker without agents: the produced is an estimate, no CPU, and a tile says the rate of its partition', async ({ page }) => {
   await volumeRead(page, 'streams');
   await page.goto('/c/streams/b/1');
   await expect(page.getByTestId('broker-produced')).toContainText('≈', { timeout: 30_000 });
-  await expect(page.getByTestId('broker-cpu')).toHaveCount(0);
-  await expect(page.getByTestId('broker-ram')).toHaveCount(0);
   await page.getByTestId('broker-produced').hover();
   await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée');
   await expect(page.getByTestId('broker-read')).toContainText('≈');
   await page.getByTestId('broker-read').hover();
   await expect(page.locator('#tip-bubble')).toContainText('Valeur estimée : la hausse des positions');
+  await brokerTab(page, 'health');
+  await expect(page.getByTestId('broker-curves')).toBeVisible();
+  await expect(page.getByTestId('broker-cpu')).toHaveCount(0);
+  await expect(page.getByTestId('broker-ram')).toHaveCount(0);
   await brokerTab(page, 'replicas');
   // A tile: the topic, the partition, the role, the rate in msg/s, and the way to the topic with the picture of the topics.
   await expect(page.getByTestId('replica-canvas')).toBeVisible();

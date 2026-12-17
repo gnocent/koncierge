@@ -20,6 +20,7 @@
   import BrokerHeat from '../../components/BrokerHeat.svelte';
   import BrokerReplication from '../../components/BrokerReplication.svelte';
   import Curve from '../../components/Curve.svelte';
+  import HealthFigures from './HealthFigures.svelte';
   import CurveIcon from '../../components/CurveIcon.svelte';
   import { keep } from '../../lib/links';
   import Saturation from '../../components/Saturation.svelte';
@@ -37,6 +38,7 @@
     health = null,
     used = null,
     stale = false,
+    hrefOf,
   }: {
     broker: BrokerDetail;
     id: number;
@@ -53,6 +55,8 @@
     used?: number | null;
     /** The source of the broker is silent: its values are the last heard. */
     stale?: boolean;
+    /** The address of a pane of this broker. */
+    hrefOf: (pane: string) => string;
   } = $props();
 
   // The four gauges head the pane; each opens its block, one at a time, Débit when the address says nothing (`view=disk|sat|repl`).
@@ -110,6 +114,7 @@
   });
 </script>
 
+<HealthFigures {broker} {id} {at} {health} {stale} {hrefOf} />
 <div class="gauges" data-testid="broker-gauges">
   {#each gauges as g (g.id)}
     <button type="button" class="gauge {g.level}" aria-expanded={view === g.id} data-testid="broker-gauge-{g.id}" data-level={g.level} use:tip={g.reason ? t(`phys.gauge.mute.${g.reason}`) : t(`phys.gauge.${g.id}.tip`)} onclick={() => show(g.id)}>

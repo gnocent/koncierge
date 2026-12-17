@@ -1,7 +1,7 @@
 // Unit tests of the geometry of the thread of the object: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { band, hourTicks, lens, niceScale, peak, resample, ribbon, x } from '../src/lib/fil.ts';
+import { band, hourTicks, lens, niceScale, niceScaleBytes, peak, resample, ribbon, x } from '../src/lib/fil.ts';
 
 const win = { from: 3600, step: 60, cols: 4 };
 
@@ -21,6 +21,17 @@ test('niceScale: round bound, 3 to 5 graduations', () => {
     assert.ok(s.max >= m && s.ticks.length >= 3 && s.ticks.length <= 5, String(m));
   }
   assert.equal(niceScale(0).max, 1);
+});
+
+test('niceScaleBytes: the step is round in the binary unit, 3 to 5 graduations', () => {
+  const MiB = 1024 * 1024;
+  assert.deepEqual(niceScaleBytes(2.38 * MiB), { max: 2.5 * MiB, ticks: [0.5, 1, 1.5, 2, 2.5].map((k) => k * MiB) });
+  assert.deepEqual(niceScaleBytes(300 * 1024), { max: 300 * 1024, ticks: [100, 200, 300].map((k) => k * 1024) });
+  for (const m of [0.5, 700, 5000, 3.3 * MiB, 90 * MiB, 7e9]) {
+    const s = niceScaleBytes(m);
+    assert.ok(s.max >= m && s.ticks.length >= 3 && s.ticks.length <= 5, String(m));
+  }
+  assert.equal(niceScaleBytes(0).max, 1);
 });
 
 test('ribbon: a hole in the middle gives two segments and one gap; mirrored below the axis', () => {

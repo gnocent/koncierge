@@ -12,6 +12,7 @@
   import { brokerState, type Say } from '../lib/physique/state';
   import type { Etat } from '../lib/frame.svelte';
   import Summary from '../pages/broker/Summary.svelte';
+  import Description from '../pages/broker/Description.svelte';
   import Replicas from '../pages/broker/Replicas.svelte';
   import HealthPane from '../pages/broker/Health.svelte';
   import RestartsPane from '../pages/broker/Restarts.svelte';
@@ -184,7 +185,7 @@
     acting = acting === kind ? null : kind;
   };
   // The six panes of the broker (lot P2, decision 1 of the plan): `tab` names the pane, without it the summary.
-  const PANES = ['summary', 'replicas', 'health', 'restarts', 'config', 'activity'] as const;
+  const PANES = ['summary', 'description', 'replicas', 'health', 'restarts', 'config', 'activity'] as const;
   // A link that frames a partition (`focus=`, from the leader of a partition of a topic) lands on the Replicas pane, where the frame is drawn.
   const tab = $derived((PANES as readonly string[]).includes(router.query.get('tab') ?? '') ? router.query.get('tab')! : router.query.get('focus') ? 'replicas' : 'summary');
   // The detail on the right belongs to the pane that drew it: another pane starts without one, « Que faire ? » is open again.
@@ -197,7 +198,7 @@
       tab: v === 'summary' ? undefined : v,
       dir: at === undefined ? (router.query.get('dir') ?? undefined) : undefined,
       // The marks of the curves are the ones of Santé and of Activité: they go with those panes only.
-      marks: v === 'health' || v === 'activity' ? (router.query.get('marks') ?? undefined) : undefined,
+      marks: v === 'health' || v === 'activity' || v === 'summary' ? (router.query.get('marks') ?? undefined) : undefined,
     });
   // A gesture asked from here or by a plan opens the pane whose block carries it: the removal of the leaders is the question of the restarts.
   const ask = () => {
@@ -210,7 +211,7 @@
   const items = $derived<ActionItem[]>(
     broker
       ? [
-          ...(at === undefined ? [{ id: 'ready', libelle: t('ready.title'), primaire: true, presse: tab === 'restarts' && asked > 0, onclick: () => ask(), testid: 'broker-ready-action' }] : []),
+          ...(at === undefined ? [{ id: 'ready', libelle: t('ready.title'), primaire: true, presse: tab === 'restarts' && asked > 0, onclick: () => ask(), testid: 'broker-ready-action', icone: 'check' }] : []),
           { id: 'sim', libelle: t('sim.ask.broker', { name: broker.id }), onclick: onsim, testid: 'sim-this-broker', icone: 'bolt' },
           ...([
                 {
@@ -225,7 +226,7 @@
                   icone: 'crown',
                 },
                 { id: 'move', libelle: t('action.moveBroker'), presse: acting === 'move', onclick: toggleAct('move'), testid: 'broker-move-action', icone: 'move' },
-                { id: 'drain', libelle: t('action.drain'), presse: acting === 'drain', onclick: toggleAct('drain'), testid: 'broker-drain-action', icone: 'move' },
+                { id: 'drain', libelle: t('action.drain'), presse: acting === 'drain', onclick: toggleAct('drain'), testid: 'broker-drain-action', icone: 'out' },
               ] satisfies ActionItem[]).map((i) => ({ ...i, danger: true, ferme: why })),
         ]
       : [],
@@ -263,7 +264,7 @@
 {:else}
   <div class="head">
     <span class="mono muted">{broker.host}:{broker.port}</span>
-    {#if tab !== 'summary'}<a data-go class="act" href={href(`/c/${enc(cluster)}/org`, { tab: 'groups', as: 'topology', side: 'brokers', pick: String(broker.id), at: router.query.get('at') })} data-testid="broker-to-topology" use:tip={t('broker.toTopologyTip')}><CurveIcon name="people" size={14} testid="broker-to-topology-icon" /> {t('broker.toTopology')}</a>{/if}
+    {#if tab !== 'description'}<a data-go class="act" href={href(`/c/${enc(cluster)}/org`, { tab: 'groups', as: 'topology', side: 'brokers', pick: String(broker.id), at: router.query.get('at') })} data-testid="broker-to-topology" use:tip={t('broker.toTopologyTip')}><CurveIcon name="people" size={14} testid="broker-to-topology-icon" /> {t('broker.toTopology')}</a>{/if}
   </div>
   <div bind:this={noteHost} data-testid="note-host"></div>
 
@@ -286,12 +287,14 @@
   {/if}
 
   {#if tab === 'summary'}
-  <Summary {broker} {id} {cluster} {at} {map} {health} {used} {diskLimits} {simLost} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {onsim} onside={(d) => (side = d)} />
+  <Summary {broker} {id} {cluster} {at} {map} {health} {used} {diskLimits} {simLost} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {onsim} />
 
+  {:else if tab === 'description'}
+    <Description {broker} {id} {cluster} {at} {map} {health} {used} {diskLimits} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {onsim} onside={(d) => (side = d)} />
   {:else if tab === 'replicas'}
     <Replicas {broker} {id} {cluster} {at} {replicas} {moving} {stale} onside={(d) => (side = d)} />
   {:else if tab === 'health'}
-    <HealthPane {broker} {id} {cluster} {at} {win} {marks} {diskLimits} {health} {used} {stale} />
+    <HealthPane {broker} {id} {cluster} {at} {win} {marks} {diskLimits} {health} {used} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} />
   {:else if tab === 'restarts'}
     <RestartsPane
       {id}

@@ -6,7 +6,7 @@ import type { SecurityState } from './security';
 import type { CatalogEntry } from './topics';
 
 /** `end` is one partition, keyed `topic/partition`. */
-export type CurveKind ='topic_end' | 'topic_bytes' | 'end' | 'group_commit' | 'group_commits' | 'group_lag' | 'group_total' | 'group_behind' | 'broker_replicas' | 'broker_leaders' | 'broker_disk' | 'broker_disk_ratio' | 'broker_metric' | 'host_metric'
+export type CurveKind ='topic_end' | 'topic_bytes' | 'end' | 'group_commit' | 'group_commits' | 'group_lag' | 'group_total' | 'group_behind' | 'broker_replicas' | 'broker_leaders' | 'broker_out_of_isr' | 'broker_disk' | 'broker_disk_ratio' | 'broker_metric' | 'host_metric'
   // The series of the lot 6 (read by `grid` once the server keeps them).
   | 'part_bytes' | 'part_readers' | 'group_parts' | 'broker_est';
 

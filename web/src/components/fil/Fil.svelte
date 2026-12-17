@@ -6,6 +6,7 @@
   import { hourTicks, x as colX, type Win } from '../../lib/fil';
   import { MARK_COLOURS, marksIn } from '../../lib/marks';
   import { useMarks } from '../../lib/marksRead.svelte';
+  import { placePins, type Pin } from '../../lib/filPins';
   import { prefs } from '../../lib/prefs.svelte';
   import { t } from '../../lib/i18n';
   import { provideFil, type FilLane } from './context';
@@ -16,6 +17,7 @@
     nowLabel,
     label = '',
     offsetMin,
+    pins = [],
     children,
   }: {
     win: Win;
@@ -26,6 +28,8 @@
     label?: string;
     /** UTC offset of the labels of the axis, in minutes; by default the zone of the hours chosen (UTC or the browser's). */
     offsetMin?: number;
+    /** Named events of the object (rebalances, restarts), drawn as a line at their hour with their name at the head. */
+    pins?: Pin[];
     children: Snippet;
   } = $props();
 
@@ -94,6 +98,7 @@
     }
     return [...by.values()];
   });
+  const placed = $derived(placePins(pins, win, width));
   const off = $derived(offsetMin ?? (prefs.zone === 'utc' ? 0 : -new Date().getTimezoneOffset()));
   // A tick too close to the right edge would run into "now".
   const ticks = $derived(width > 0 ? hourTicks(win, off, width).filter((k) => !live || k.x < width - 96) : []);
@@ -118,6 +123,11 @@
     {#each shown as m (m.key)}
       <span class="mark" style:left="{m.x}px" style:--c={MARK_COLOURS[m.kind]} data-testid="fil-mark" data-kind={m.kind} data-n={m.n}>
         <span class="mlabel" class:flip={m.x > width - 96}>{t(`marks.kind.${m.kind}`)}{m.n > 1 ? ` ×${m.n}` : ''}</span>
+      </span>
+    {/each}
+    {#each placed as p (p.key)}
+      <span class="pin" class:notch={p.notch} style:left="{p.x}px" title={p.title} data-testid="fil-pin" data-notch={p.notch}>
+        {#if !p.notch}<span class="plabel" class:flip={p.flip} title={p.title} data-testid="fil-pin-label">{p.label}</span>{:else}<span class="pnotch" title={p.title} data-testid="fil-pin-notch"></span>{/if}
       </span>
     {/each}
     {#if cursor !== null}
@@ -231,6 +241,41 @@
     top: 0;
     bottom: 0;
     border-left: 1px dashed var(--c);
+  }
+  /* A named event: a thin line through the lanes, its name in the room above them; a notch keeps the line and loses the name. */
+  .pin {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--accent);
+  }
+  .plabel {
+    position: absolute;
+    bottom: 100%;
+    left: 4px;
+    white-space: nowrap;
+    font-size: var(--t1);
+    font-weight: 600;
+    color: var(--accent);
+  }
+  /* The head of a pin (its name, or the notch that replaced it) takes the pointer, for its bubble; the line itself lets it through. */
+  .plabel {
+    pointer-events: auto;
+  }
+  .pnotch {
+    position: absolute;
+    top: 0;
+    left: -4px;
+    width: 9px;
+    height: 12px;
+    pointer-events: auto;
+  }
+  .plabel.flip {
+    left: auto;
+    right: 4px;
+  }
+  .pin.notch {
+    border-left-style: dotted;
   }
   .mlabel {
     position: absolute;

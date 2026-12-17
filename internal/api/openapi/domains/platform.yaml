@@ -260,7 +260,7 @@ paths:
                           type: string
                           description: >-
                             What is drawn: a measure of the history tool (group_lag, group_topic_lag, group_delay,
-                            group_read, topic_size, topic_rate, broker_disk, broker_leaders), activity_topics,
+                            group_read, topic_size, topic_rate, broker_disk, broker_leaders, broker_out_of_isr, broker_in, broker_out, broker_replicated), activity_topics,
                             activity_groups, topics_size, topics_partitions, brokers_leaders, brokers_replicas,
                             brokers_disk; lag_by_topic (a flow of the lag of a group by topic) and leaders_by_topic
                             (a flow of the leaders of a broker by topic).

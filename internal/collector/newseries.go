@@ -19,15 +19,19 @@ const (
 	KindGroupParts  = "group_parts"  // per group, partitions where it has a position, 5 min
 	// KindBrokerEst is a counter per "broker|name": what the brokers take in and give out, estimated from the ends of
 	// the partitions they lead and from the positions of the groups, since the start of this run, 5 min. The names are
-	// those of the metrics of the agents: bytes_in, bytes_out, messages_in, messages_out.
+	// those of the metrics of the agents: bytes_in, bytes_out, messages_in, messages_out; and bytes_replicated, messages_replicated,
+	// what a broker takes in as a follower (the same rise, counted at each broker that copies the partition).
 	KindBrokerEst = "broker_est"
 )
 
 // route is what the last capture of the topology says of the partitions of a topic, to attribute what a reading finds
 // to the broker that leads them.
 type route struct {
-	leader []int32   // by partition, -1 for none
-	perMsg []float64 // estimated bytes of a message, 0 when unknown or for a compacted topic (its offsets count what it removed)
+	leader []int32 // by partition, -1 for none
+	// followers is, by partition, the brokers that copy it: its replicas but the leader, those that are not offline. As in
+	// diag.ReplicaLinks, one outside the ISR or being added counts as well (it fetches), and a broker that is down none.
+	followers [][]int32
+	perMsg    []float64 // estimated bytes of a message, 0 when unknown or for a compacted topic (its offsets count what it removed)
 }
 
 // The four counters of a broker, in the order of their keys.
@@ -36,9 +40,11 @@ const (
 	estBytesOut
 	estMsgsIn
 	estMsgsOut
+	estBytesRepl // taken in as a follower, from the leaders of the partitions it copies
+	estMsgsRepl
 )
 
-var estNames = [4]string{"bytes_in", "bytes_out", "messages_in", "messages_out"}
+var estNames = [6]string{"bytes_in", "bytes_out", "messages_in", "messages_out", "bytes_replicated", "messages_replicated"}
 
 // brokerEst holds the counters of one broker.
 type brokerEst struct {
@@ -47,13 +53,17 @@ type brokerEst struct {
 	// configuration that is not there (not read yet, not in this capture) leaves what was known; while none ever was, nothing is
 	// said of what is given out either.
 	known, aware bool
-	n            [4]float64
-	keys         [4]string
+	n            [6]float64
+	keys         [6]string
 }
 
 func newBrokerEst(id int32) *brokerEst {
 	k := strconv.Itoa(int(id)) + "|"
-	return &brokerEst{keys: [4]string{k + estNames[0], k + estNames[1], k + estNames[2], k + estNames[3]}}
+	b := &brokerEst{}
+	for i, name := range estNames {
+		b.keys[i] = k + name
+	}
+	return b
 }
 
 // told says that what the consumers read from the broker is told: its configuration says they read its leaders.
@@ -79,6 +89,12 @@ func (c *Cluster) estimate(r *route, p int32, n int64, read bool) {
 	}
 	b.n[estMsgsIn] += float64(n)
 	b.n[estBytesIn] += bytes
+	for _, f := range r.followers[p] {
+		if fb := c.est[f]; fb != nil {
+			fb.n[estMsgsRepl] += float64(n)
+			fb.n[estBytesRepl] += bytes
+		}
+	}
 }
 
 // writeEstimates adds the counters of the brokers to their series, at t (seconds). The caller holds bufMu.
@@ -274,17 +290,33 @@ func planPartitions(t *source.Topology, complete bool, o *source.OffsetsSample) 
 	for i := range t.Topics {
 		tp := &t.Topics[i]
 		cs := p.cells[tp.Name]
-		r := &route{leader: make([]int32, len(cs)), perMsg: make([]float64, len(cs))}
+		r := &route{leader: make([]int32, len(cs)), followers: make([][]int32, len(cs)), perMsg: make([]float64, len(cs))}
 		for j := range r.leader {
 			r.leader[j] = -1
 		}
 		compacted := strings.Contains(tp.Config["cleanup.policy"], "compact")
+		// One slice for the followers of all the partitions of the topic, cut by partition: at 100 000 partitions an append by
+		// partition is as many small allocations at every capture.
+		replicas := 0
+		for j := range tp.Partitions {
+			replicas += len(tp.Partitions[j].Replicas)
+		}
+		back := make([]int32, 0, replicas)
 		for j := range tp.Partitions {
 			part := &tp.Partitions[j]
 			if part.ID < 0 || int(part.ID) >= len(cs) {
 				continue
 			}
 			r.leader[part.ID] = part.Leader
+			if part.Leader >= 0 {
+				from := len(back)
+				for _, f := range part.Replicas {
+					if f != part.Leader && !slices.Contains(part.Offline, f) {
+						back = append(back, f)
+					}
+				}
+				r.followers[part.ID] = back[from:len(back):len(back)]
+			}
 			if o == nil || compacted {
 				continue
 			}

@@ -157,6 +157,17 @@
   .tile.unmeasured {
     background: repeating-linear-gradient(135deg, var(--tile) 0 6px, color-mix(in srgb, var(--muted) 14%, var(--tile)) 6px 8px);
   }
+  /* The share of leaders (what a broker carries): the colour of the role, lighter when shared, never an alert colour. */
+  .tile.some {
+    background: color-mix(in srgb, var(--role-leader) 7%, var(--tile));
+  }
+  .tile.all {
+    background: color-mix(in srgb, var(--role-leader) 20%, var(--tile));
+  }
+  .tile.some::before,
+  .tile.all::before {
+    background: var(--role-leader);
+  }
   .tile.soft .name,
   .tile.soft .facts,
   .tile.soft .delay {

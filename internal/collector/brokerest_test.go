@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -211,5 +212,95 @@ func TestTheCountersOfTheBrokersAreTakenUpAfterARestart(t *testing.T) {
 			t.Errorf("speeds %v: the one of the slice %d is not the rate of the others", speeds, i)
 			break
 		}
+	}
+}
+
+// The followers of a partition take in what its leader takes in: the replicas that are not the leader and not offline,
+// in the ISR or not (the rule of diag.ReplicaLinks); a replication factor of 1 has none.
+func TestTheFollowersTakeInWhatTheLeaderTakesIn(t *testing.T) {
+	c := &Cluster{est: map[int32]*brokerEst{}}
+	for id := int32(1); id <= 5; id++ {
+		c.est[id] = newBrokerEst(id)
+	}
+	r := &route{
+		leader:    []int32{1, 4},
+		followers: [][]int32{{2, 3, 5}, nil}, // 2 in the ISR, 3 out of it or being added, 5 offline would not be listed
+		perMsg:    []float64{10, 10},
+	}
+	c.estimate(r, 0, 100, false)
+	c.estimate(r, 1, 7, false) // RF 1: nobody copies it
+	for id, want := range map[int32]float64{1: 0, 2: 100, 3: 100, 4: 0, 5: 100} {
+		if got := c.est[id].n[estMsgsRepl]; got != want {
+			t.Errorf("broker %d replicates %v messages, want %v", id, got, want)
+		}
+	}
+	if got := c.est[2].n[estBytesRepl]; got != 1000 {
+		t.Errorf("bytes replicated %v, want 1000", got)
+	}
+	if c.est[1].n[estMsgsIn] != 100 || c.est[4].n[estMsgsIn] != 7 {
+		t.Error("the leaders take in what the ends rose by")
+	}
+	c.estimate(r, 0, 50, true) // a reading by a group is not replication
+	if c.est[2].n[estMsgsRepl] != 100 {
+		t.Error("a read counts as replicated")
+	}
+}
+
+// A plan lists as followers the replicas that are neither the leader nor offline, whether in the ISR or not.
+func TestThePlanListsTheFollowersWhoAreNotOffline(t *testing.T) {
+	r := newRig(t)
+	r.run(1)
+	tp := r.coll.Latest().Topology
+	plan := planPartitions(tp, true, r.coll.Latest().Offsets)
+	for _, topic := range tp.Topics {
+		for _, part := range topic.Partitions {
+			got := plan.routes[topic.Name].followers[part.ID]
+			want := 0
+			for _, f := range part.Replicas {
+				if f != part.Leader && !slices.Contains(part.Offline, f) {
+					want++
+				}
+			}
+			if part.Leader < 0 {
+				want = 0
+			}
+			if len(got) != want {
+				t.Fatalf("%s/%d: followers %v, replicas %v leader %d offline %v", topic.Name, part.ID, got, part.Replicas, part.Leader, part.Offline)
+			}
+		}
+	}
+}
+
+// The replication is counted at the followers, adds up to the rise of the ends times the followers, stops at a broker
+// that is down, and the counters are taken up after a restart.
+func TestTheReplicationIsCountedAtTheFollowers(t *testing.T) {
+	r := newRig(t)
+	r.run(21)
+	in, rep := sum(r.estimated("messages_in")), sum(r.estimated("messages_replicated"))
+	if in == 0 || rep == 0 || rep > 2*in {
+		t.Fatalf("messages in %d, replicated %d (at most two followers a message)", in, rep)
+	}
+	if b := sum(r.estimated("bytes_replicated")); b == 0 {
+		t.Error("no bytes replicated")
+	}
+	if err := r.sim.MachineDown("kafka-b"); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4)
+	before := r.estimated("messages_replicated")
+	r.run(20)
+	after := r.estimated("messages_replicated")
+	for id := int32(5); id <= 8; id++ {
+		if after[id] != before[id] {
+			t.Errorf("broker %d, down, took in %d replicated messages more", id, after[id]-before[id])
+		}
+	}
+	r.coll.flush(r.ctx)
+	kept := sum(after)
+	r.clk.Advance(3 * time.Minute)
+	r.open()
+	r.run(8)
+	if now := sum(r.estimated("messages_replicated")); now < kept {
+		t.Errorf("replicated messages %d after the restart, %d before", now, kept)
 	}
 }

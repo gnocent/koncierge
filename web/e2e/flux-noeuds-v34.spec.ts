@@ -105,7 +105,8 @@ test.describe('les flux des brokers et des consommateurs', () => {
       }
     }
     expect(id, 'a broker with a flow').toBeGreaterThan(0);
-    await page.goto(`/c/demo/b/${id}`);
+    // The flow of a broker is in its Description since 0.40 (the arrival is its thread).
+    await page.goto(`/c/demo/b/${id}?tab=description&flow=1`);
     const flow = page.getByTestId('broker-flow');
     await expect(flow).toBeVisible();
     const seen = await flow.getByTestId('broker-flow-node').evaluateAll((els) =>

@@ -35,10 +35,11 @@ func historyTools() []*Tool {
 			Description: "How a measure moved over time, on up to 24 points: the lag of a consumer group (group_lag; on one of its topics, " +
 				"group_topic_lag), its delay in seconds (group_delay), what it read per second of one topic (group_read), the size of " +
 				"a topic (topic_size), its produced rate (topic_rate), the disk used by a broker (broker_disk), its leaders " +
-				"(broker_leaders). Answers \"since when\" and \"is it growing\": the curve is a chart." + chartHint,
+				"(broker_leaders), its replicas out of the ISR (broker_out_of_isr), what it takes in and what it gives out in bytes per second, " +
+				"estimated (broker_in, broker_out, broker_replicated: what it takes in as a follower; broker_out is not told for a broker whose consumers read the copy of their rack). Answers \"since when\" and \"is it growing\": the curve is a chart." + chartHint,
 			Params: object([]string{"measure", "object"}, map[string]any{
 				"cluster": argCluster,
-				"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "broker_disk", "broker_leaders"),
+				"measure": enum("The measure.", "group_lag", "group_topic_lag", "group_delay", "group_read", "topic_size", "topic_rate", "broker_disk", "broker_leaders", "broker_out_of_isr", "broker_in", "broker_out", "broker_replicated"),
 				"object":  prop("string", "The consumer group, the topic or the id of the broker."),
 				"topic":   prop("string", "With group_topic_lag and group_read: the topic of the consumer group; its only one when left out."),
 				"from":    prop("string", "Start, RFC 3339 with its offset or a duration before now such as -24h; 6 hours before to when left out."),
@@ -147,20 +148,27 @@ func activity(x *exec, a args) (any, error) {
 // measureInfo is how a measure of history is stored.
 type measureInfo struct {
 	kind, unit string
-	rate       bool // the derivative of a total, per second
-	perTopic   bool // kept per consumer group and topic: group|topic
+	rate       bool   // the derivative of a total, per second
+	perTopic   bool   // kept per consumer group and topic: group|topic
+	suffix     string // the name after the object in the key: <broker>|bytes_in
 }
 
 // measures maps a measure of history to its stored series and key.
 var measures = map[string]measureInfo{
-	"group_lag":       {"group_total", "messages", false, false},
-	"group_topic_lag": {"group_lag", "messages", false, true},
-	"group_delay":     {"group_behind", "seconds", false, false},
-	"group_read":      {"group_commit", "messages per second (committed)", true, true},
-	"topic_size":      {"topic_bytes", "bytes (all replicas)", false, false},
-	"topic_rate":      {"topic_end", "messages per second", true, false},
-	"broker_disk":     {"broker_disk", "bytes", false, false},
-	"broker_leaders":  {"broker_leaders", "partitions led", false, false},
+	"group_lag":       {"group_total", "messages", false, false, ""},
+	"group_topic_lag": {"group_lag", "messages", false, true, ""},
+	"group_delay":     {"group_behind", "seconds", false, false, ""},
+	"group_read":      {"group_commit", "messages per second (committed)", true, true, ""},
+	"topic_size":      {"topic_bytes", "bytes (all replicas)", false, false, ""},
+	"topic_rate":      {"topic_end", "messages per second", true, false, ""},
+	"broker_disk":     {"broker_disk", "bytes", false, false, ""},
+	"broker_leaders":  {"broker_leaders", "partitions led", false, false, ""},
+	// What a broker takes in and gives out is a counter of broker_est since the start of the run, estimated from the partitions it leads.
+	"broker_out_of_isr": {"broker_out_of_isr", "replicas out of the ISR", false, false, ""},
+	"broker_in":         {"broker_est", "bytes per second (estimated)", true, false, "bytes_in"},
+	"broker_out":        {"broker_est", "bytes per second (estimated)", true, false, "bytes_out"},
+	// What it takes in as a follower: the same rise, counted at each broker that copies the partition (not offline, in the ISR or not).
+	"broker_replicated": {"broker_est", "bytes per second (estimated)", true, false, "bytes_replicated"},
 }
 
 // measureTarget is the stored series that a call of history or compare names: what to read, and the screen that
@@ -184,6 +192,9 @@ func (x *exec) target(id string, a args) (measureTarget, error) {
 		return measureTarget{}, fmt.Errorf("object is required: the consumer group, topic or broker id")
 	}
 	key, topic := object, a.str("topic")
+	if m.suffix != "" {
+		key = object + "|" + m.suffix
+	}
 	if m.perTopic {
 		if topic == "" {
 			var g struct {
@@ -282,8 +293,17 @@ func history(x *exec, a args) (any, error) {
 	}
 	measure, object, screen, m := t.measure, t.object, t.screen, t.info
 	if len(vals) == 0 {
+		note := "nothing stored over this window: check the name, or the window (15 days are kept)"
+		if measure == "broker_out" {
+			// Not written while the consumers of the broker may read the copy of their rack: say it rather than draw zeros.
+			in := t
+			in.key = object + "|bytes_in"
+			if got, err := x.values(id, in, from, to); err == nil && len(got) > 0 {
+				note = "what this broker gives out is not told: its consumers may read the copy of their rack (replica.selector.class) or its configuration is not read yet, so the leader does not serve them; it is not zero. What it takes in is told by broker_in."
+			}
+		}
 		return map[string]any{"cluster": id, "measure": measure, "object": object, "points": []point{},
-			"note": "nothing stored over this window: check the name, or the window (15 days are kept)", "link": screen}, nil
+			"note": note, "link": screen}, nil
 	}
 	lo, hi := vals[0].Value, vals[0].Value
 	for _, p := range vals {

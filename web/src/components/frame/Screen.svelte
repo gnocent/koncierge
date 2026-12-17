@@ -89,7 +89,8 @@
   const LN3 = 48;
 
   // The line of the object never wraps (above 800 px). What does not fit is given up in this order, measured on the line itself:
-  // 1 the name is capped (its whole text in `title`), 2 the panes get compact, 3 the actions keep their icon only (the label goes in `title`).
+  // 1 the name is capped (its whole text in `title`), 2 the panes get compact, 3 the actions with an icon (the main one excepted) keep the icon only and the way up
+  // loses its words, 4 the way up is its icon alone, 5 the main action keeps its icon too, 6 the last resort (everything shrinks and is cut). The labels go in `title`.
   $effect(() => {
     const line = entete;
     if (!line || !avecOnglets) return;
@@ -105,11 +106,11 @@
       });
       let n = 0;
       if (!narrow.matches) {
-        for (; n <= 3; n++) {
+        for (; n <= 6; n++) {
           line.dataset.n = String(n);
           if (line.scrollWidth <= line.clientWidth + 1) break;
         }
-        n = Math.min(n, 3);
+        n = Math.min(n, 6);
       }
       line.dataset.n = String(n);
       const h1 = line.querySelector<HTMLElement>('h1');
@@ -117,9 +118,10 @@
         h1.title = (h1.textContent ?? '').trim();
         h1.setAttribute(MARK, '');
       }
-      if (n === 3) {
-        for (const a of line.querySelectorAll<HTMLElement>('.actions .act, .actions button, .actions a.act')) {
-          if (a.title || a.hasAttribute('data-tip')) continue;
+      if (n >= 3) {
+        for (const a of line.querySelectorAll<HTMLElement>('.actions .act, .actions button, .actions a.act, .fil .up, .actions [data-testid="actions-past"]')) {
+          // Nothing on what already has its bubble (`tip` sets `aria-description`), nor on the main action while it keeps its words.
+          if (a.title || a.hasAttribute('aria-description') || (n < 5 && a.classList.contains('primary'))) continue;
           const word = (a.getAttribute('aria-label') ?? a.textContent ?? '').trim();
           if (!word) continue;
           a.title = word;
@@ -289,22 +291,20 @@
   :global(.entete.objet[data-n='1']) {
     --nom-max: 22ch;
   }
-  :global(.entete.objet[data-n='2']),
-  :global(.entete.objet[data-n='3']) {
+  :global(.entete.objet:is([data-n='2'], [data-n='3'], [data-n='4'], [data-n='5'], [data-n='6'])) {
     --nom-max: 22ch;
     gap: var(--s2);
   }
-  :global(.entete.objet[data-n='2']) .onglets :global(a),
-  :global(.entete.objet[data-n='3']) .onglets :global(a) {
+  :global(.entete.objet:is([data-n='2'], [data-n='3'], [data-n='4'], [data-n='5'], [data-n='6'])) .onglets :global(a) {
     padding: var(--s1) var(--s2);
     font-size: var(--t1);
   }
-  :global(.entete.objet[data-n='2']) .onglets :global(.n),
-  :global(.entete.objet[data-n='3']) .onglets :global(.n) {
+  :global(.entete.objet:is([data-n='2'], [data-n='3'], [data-n='4'], [data-n='5'], [data-n='6'])) .onglets :global(.n) {
     display: none;
   }
-  /* Icon only: the text of a button that has an icon is taken out of the line; one without icon keeps its words. */
-  :global(.entete.objet[data-n='3']) .actions :global(.act:has(svg)) {
+  /* Step 3: the actions with an icon, the main one excepted, keep the icon only (the text of the button is taken out of the line; one without icon keeps its words). */
+  :global(.entete.objet:is([data-n='3'], [data-n='4'])) .actions :global(.act:has(svg):not(.primary)),
+  :global(.entete.objet:is([data-n='5'], [data-n='6'])) .actions :global(.act:has(svg)) {
     box-sizing: border-box;
     width: calc(var(--s2) * 2 + 14px);
     justify-content: flex-start;
@@ -312,27 +312,64 @@
     gap: var(--s3);
     padding: 0 var(--s2);
   }
-  /* The last resort: the way up and the name give way, cut by an ellipsis, and what still does not fit is cut at the edge of the line. */
-  :global(.entete.objet[data-n='3']) {
+  /* Steps 3 to 5: the way up loses its words « Zoom out: » then its name; the name of the object and its panes never shrink, only the way up does. */
+  :global(.entete.objet:is([data-n='3'], [data-n='4'], [data-n='5'])) > :global(.fil) {
+    flex: 0 1 auto;
+    min-width: 7.5rem;
+  }
+  :global(.entete.objet:is([data-n='3'], [data-n='4'], [data-n='5'], [data-n='6'])) .fil :global(.lead) {
+    display: none;
+  }
+  :global(.entete.objet:is([data-n='4'], [data-n='5'])) > :global(.fil) {
+    flex: none;
+    min-width: 0;
+  }
+  :global(.entete.objet:is([data-n='4'], [data-n='5'], [data-n='6'])) .fil :global(.dest) {
+    display: none;
+  }
+  /* The past date: the sentence of the actions is cut down to a clock, its whole text in `title`. */
+  :global(.entete.objet:is([data-n='3'], [data-n='4'], [data-n='5'], [data-n='6'])) .actions :global([data-testid='actions-past']) {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-indent: 40px;
+    background: var(--muted);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3.5 2'/%3E%3C/svg%3E") center / 16px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3.5 2'/%3E%3C/svg%3E") center / 16px no-repeat;
+  }
+  /* On paper and with forced colours a mask is not drawn: the sentence comes back. */
+  @media print, (forced-colors: active) {
+    :global(.entete.objet) .actions :global([data-testid='actions-past']) {
+      width: auto;
+      height: auto;
+      text-indent: 0;
+      background: none;
+      -webkit-mask: none;
+      mask: none;
+    }
+  }
+  /* Step 6, the last resort: the way up and the name give way, cut by an ellipsis, and what still does not fit is cut at the edge of the line. */
+  :global(.entete.objet[data-n='6']) {
     overflow: hidden;
   }
-  :global(.entete.objet[data-n='3']) > :global(.fil),
-  :global(.entete.objet[data-n='3']) > :global(h1) {
+  :global(.entete.objet[data-n='6']) > :global(.fil),
+  :global(.entete.objet[data-n='6']) > :global(h1) {
     flex: 0 1 auto;
     min-width: 2.6rem;
   }
   /* Last resort again: the panes shrink too and are cut at their own edge; the bar keeps its icons and is not cut. */
-  :global(.entete.objet[data-n='3']) .onglets {
+  :global(.entete.objet[data-n='6']) .onglets {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-  }
-  :global(.entete.objet[data-n='3']) .onglets {
     flex-wrap: nowrap;
     white-space: nowrap;
   }
   /* A button with words and no icon is cut as well, its whole text in `title`. */
-  :global(.entete.objet[data-n='3']) .actions :global(.act:not(:has(svg))) {
+  :global(.entete.objet[data-n='6']) .actions :global(.act:not(:has(svg))) {
     max-width: 14ch;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -373,6 +410,10 @@
   .fil :global(.up > span) {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* The words « Zoom out: » are not cut: the name of the destination alone gives way. */
+  .fil :global(.up > .lead:not(:last-child)) {
+    flex: none;
   }
   .fil :global(.trail) {
     display: block;

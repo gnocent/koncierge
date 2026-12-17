@@ -9,7 +9,7 @@ import (
 // The parameters of open_screen proper to the domain of data (web/src/lib/tree/donnees.json): those that a
 // single domain reads. The ones shared by several domains stay in guidance.go.
 var paramsDonnees = map[string]any{
-	"tab":            enum("The pane of a topic or of a broker. Topic: summary (the default: the Activity pane, the thread of the topic over time), description (who writes and reads, where it sits, its main settings), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity (the History pane). The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default), replicas, health, restarts, config, activity. Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).", tabAccepted...),
+	"tab":            enum("The pane of a topic or of a broker. Topic: summary (the default: the Activity pane, the thread of the topic over time), description (who writes and reads, where it sits, its main settings), messages, partitions (the placement of the replicas on the brokers), consumers, config, activity (the History pane). The names of v33 are still accepted and open the pane that took them over: placement (partitions), history and curves (activity), schemas, access and masking (config). Broker (screen broker): summary (the default: the Activity pane, the thread of the broker over time), description (where it is, what it carries, its disks, its essential settings, its flow, its identity), replicas, health, restarts, config, activity (the History pane: events and notes). Screen settings: yaml (the expert text of the section; the form is the default). Screen courriers: sent (the mails sent; the draft is the default).", tabAccepted...),
 	"partition":      prop("integer", "The partition, for the tabs messages, history and curves of a topic."),
 	"mode":           enum("The screen messages, with a topic: read (the default) or produce (the form to write messages, which the person still previews and approves). The content of a message never goes through here.", messagesModes...),
 	"tag":            prop("string", "List topics: only those with this tag."),
@@ -46,7 +46,7 @@ var (
 		"masking":   {"config", "masking"},
 	}
 	// The panes of a broker (web/src/lib/tree/physique.json) and the views of those that have some (Réplicas, Santé, Réglages).
-	brokerPanes     = []string{"summary", "replicas", "health", "restarts", "config", "activity"}
+	brokerPanes     = []string{"summary", "description", "replicas", "health", "restarts", "config", "activity"}
 	brokerPaneViews = map[string][]string{
 		"replicas": {"now", "compare", "time", "rank"},
 		"health":   {"disk", "rate", "sat", "repl"},

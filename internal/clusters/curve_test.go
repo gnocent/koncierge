@@ -60,7 +60,7 @@ func TestCurveRoute(t *testing.T) {
 		}
 	}
 	for kind, key := range map[string]string{
-		collector.KindBrokerReplicas: "1", collector.KindBrokerLeaders: "1", collector.KindBrokerDisk: "1",
+		collector.KindBrokerReplicas: "1", collector.KindBrokerLeaders: "1", collector.KindBrokerOutOfISR: "1", collector.KindBrokerDisk: "1",
 		collector.KindTopicBytes: "orders", collector.KindGroupTotal: "analytics", collector.KindGroupBehind: "analytics",
 	} {
 		out.Points = nil
@@ -80,5 +80,12 @@ func TestCurveRoute(t *testing.T) {
 	}
 	if status := r.get(fmt.Sprintf(path, collector.KindStart, "orders/0", from, to), nil); status != 400 {
 		t.Errorf("a kind that is not a curve: %d", status)
+	}
+}
+
+// The series of broker_est, whatever the key (bytes_replicated too), is read as a counter, drawn as its speed.
+func TestBrokerEstIsACounterWhateverItsKey(t *testing.T) {
+	if counter, known := curveKinds[collector.KindBrokerEst]; !known || !counter {
+		t.Errorf("broker_est: counter %v, known %v", counter, known)
 	}
 }

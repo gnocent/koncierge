@@ -18,7 +18,7 @@ import (
 var curveKinds = map[string]bool{
 	collector.KindTopicEnd: true, collector.KindGroupCommit: true, collector.KindEnd: true,
 	collector.KindTopicBytes: false, collector.KindGroupLag: false, collector.KindGroupTotal: false, collector.KindGroupBehind: false,
-	collector.KindBrokerReplicas: false, collector.KindBrokerLeaders: false, collector.KindBrokerDisk: false,
+	collector.KindBrokerReplicas: false, collector.KindBrokerLeaders: false, collector.KindBrokerOutOfISR: false, collector.KindBrokerDisk: false,
 	// The share of the fullest disk of a broker, in thousandths like the metrics, at 5 min.
 	collector.KindBrokerDiskRatio: false,
 	// The metrics of the agents are kept as the values they have (a rate is already a
