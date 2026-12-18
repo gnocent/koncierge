@@ -1128,6 +1128,18 @@ const MostData = mostData
 // make: more is left to do, and a second plan, made once this one has run, would find it. A plan that ends exactly at the ceiling,
 // with nothing more asked, is not partial.
 func RebalanceScoped(c Cluster, limit int, by ...Criterion) (moves []Move, refused []Refusal, partial bool) {
+	moves, refused, why := rebalanceTo(c, limit, by...)
+	return moves, refused, why != ""
+}
+
+// Why a plan is partial: it stopped at the ceiling of partitions, or the computation of the plan hit its budget.
+const (
+	PartialCeiling = "ceiling"
+	PartialBudget  = "budget"
+)
+
+// RebalanceWhy is RebalanceScoped that says why the plan is partial: PartialCeiling, PartialBudget, or "" when it is whole.
+func RebalanceWhy(c Cluster, limit int, by ...Criterion) (moves []Move, refused []Refusal, partial string) {
 	return rebalanceTo(c, limit, by...)
 }
 
@@ -1136,12 +1148,12 @@ func rebalance(c Cluster, limit int, by ...Criterion) ([]Move, []Refusal) {
 	return moves, refused
 }
 
-func rebalanceTo(c Cluster, limit int, by ...Criterion) ([]Move, []Refusal, bool) {
+func rebalanceTo(c Cluster, limit int, by ...Criterion) ([]Move, []Refusal, string) {
 	copies, leads := split(by)
 	w := newWorld(c)
 	w.weigh(copies)
 	if len(w.unracked) > 0 {
-		return []Move{}, w.refuseUnracked(func(*part) bool { return true }), false
+		return []Move{}, w.refuseUnracked(func(*part) bool { return true }), ""
 	}
 	refused := []Refusal{}
 	all := func(*node) bool { return true }
@@ -1179,7 +1191,14 @@ func rebalanceTo(c Cluster, limit int, by ...Criterion) ([]Move, []Refusal, bool
 	l.across = true
 	l.even(w.alive)
 	w.evenLeaders(leads)
-	return w.moves(), refused, l.more
+	why := ""
+	switch {
+	case l.broke:
+		why = PartialBudget
+	case l.more:
+		why = PartialCeiling
+	}
+	return w.moves(), refused, why
 }
 
 // even levels the criteria of copies in their order, over a few rounds.
@@ -1222,6 +1241,8 @@ type leveler struct {
 	w      *world
 	left   int
 	more   bool // the ceiling was reached with a move still asked for: the plan is a part of the work
+	broke  bool // the budget of computation ran out: the plan is a part of the work, for another reason than the ceiling
+	budget int  // the partitions that the picks may still look at
 	across bool
 	by     []Criterion
 	held   map[int32][]*part
@@ -1231,7 +1252,7 @@ type leveler struct {
 }
 
 func (w *world) newLeveler(limit int, by []Criterion) *leveler {
-	l := &leveler{w: w, left: limit, by: by, held: make(map[int32][]*part, len(w.alive)), moved: map[*part]bool{}, racks: map[string][]*node{}}
+	l := &leveler{w: w, left: limit, budget: levelBudget, by: by, held: make(map[int32][]*part, len(w.alive)), moved: map[*part]bool{}, racks: map[string][]*node{}}
 	for _, b := range w.alive {
 		l.racks[b.Rack] = append(l.racks[b.Rack], b)
 	}
@@ -1312,6 +1333,11 @@ func (l *leveler) level(brokers []*node, measure func(*node) int64, slack func(m
 				if gap <= allowed {
 					break
 				}
+				// Only a gap that asks for a move spends the budget: a level plan is not partial.
+				if l.budget <= 0 {
+					l.broke = true
+					return nil, nil, nil, nil
+				}
 				if p, back := pick(from, to, gap); p != nil {
 					return from, to, p, back
 				}
@@ -1322,9 +1348,12 @@ func (l *leveler) level(brokers []*node, measure func(*node) int64, slack func(m
 	for {
 		if l.left <= 0 {
 			// At the ceiling: more is left to do only if a move is still asked for, that this plan does not take.
+			// The check may run the budget out; the reason stays the ceiling, which is reached for certain.
 			if !l.more {
+				was := l.broke
 				_, _, p, _ := find()
-				l.more = p != nil
+				l.more = p != nil || l.broke && !was
+				l.broke = was
 			}
 			break
 		}
@@ -1355,11 +1384,13 @@ func (l *leveler) bytes(brokers []*node, i int) int {
 		held := l.held[from.ID]
 		start := sort.Search(len(held), func(k int) bool { return held[k].Size <= gap/2 })
 		for k := start; k < min(start+scanned, len(held)); k++ {
+			l.budget--
 			if p := held[k]; p.Size > 0 && l.movable(p, from, to) && l.spares(brokers, i, p, nil, from, to) {
 				return p, nil
 			}
 		}
 		for k := start - 1; k >= max(start-scanned, 0); k-- {
+			l.budget--
 			if p := held[k]; p.Size < gap && l.movable(p, from, to) && l.spares(brokers, i, p, nil, from, to) {
 				return p, nil
 			}
@@ -1375,6 +1406,7 @@ func (l *leveler) replicas(brokers []*node, i int) int {
 	return l.level(brokers, func(b *node) int64 { return int64(b.replicas) }, func(mean float64) float64 { return gauges[ByReplicas].slack(c, mean) }, func(from, to *node, _ int64) (*part, *part) {
 		held := l.held[from.ID]
 		for k := len(held) - 1; k >= max(len(held)-scanned, 0); k-- {
+			l.budget--
 			if p := held[k]; l.movable(p, from, to) && l.spares(brokers, i, p, nil, from, to) {
 				return p, nil
 			}
@@ -1398,6 +1430,7 @@ func (l *leveler) produced(brokers []*node, i int) int {
 		rated := l.rated[from.ID]
 		start := sort.Search(len(rated), func(k int) bool { return rated[k].Produced <= gap/2 })
 		for k := start; k < min(start+scanned, len(rated)); k++ {
+			l.budget--
 			p := rated[k]
 			if p.Produced < gain {
 				break
@@ -1407,6 +1440,7 @@ func (l *leveler) produced(brokers []*node, i int) int {
 			}
 		}
 		for k := start - 1; k >= max(start-scanned, 0); k-- {
+			l.budget--
 			if p := rated[k]; p.Produced < gap && p.Produced >= gain && l.movable(p, from, to) && l.spares(brokers, i, p, nil, from, to) {
 				return p, nil
 			}
@@ -1415,6 +1449,7 @@ func (l *leveler) produced(brokers []*node, i int) int {
 		// nearest to sending half of the gap.
 		back := l.rated[to.ID]
 		for k := range min(len(rated), scanned) {
+			l.budget--
 			p := rated[k]
 			if p.Produced < gain {
 				break
@@ -1548,6 +1583,9 @@ func (w *world) ceilings(by []Criterion) []ceiling {
 // by the hand-overs: a cluster of 100,000 partitions with nothing left to gain
 // is not walked for every broker.
 const chainBudget = 4_000_000
+
+// levelBudget is the same bound for the leveler, over a whole plan: the partitions its picks look at. A variable so that a test lowers it.
+var levelBudget = chainBudget
 
 // levelLeaders brings forward, in the partitions of the brokers that lead too
 // many, a replica on a broker that leads too few. A first replica on a lost

@@ -296,7 +296,7 @@
   {/if}
   {#if view.avoid?.length}<p class="muted small" data-testid="plan-avoid">{t('placement.avoid', { ids: view.avoid.join(', ') })}</p>{/if}
   {#if view.partial}
-    <p class="partial" data-testid="plan-partial"><strong>{t('placement.partial.title', { n: num(view.partial.limit) })}</strong> {t('placement.partial.text', { n: num(view.partial.limit) })}</p>
+    <p class="partial" data-testid="plan-partial"><strong>{view.partial.budget ? t('placement.partial.budgetTitle') : t('placement.partial.title', { n: num(view.partial.limit) })}</strong> {view.partial.budget ? t('placement.partial.budgetText') : t('placement.partial.text', { n: num(view.partial.limit) })}</p>
   {/if}
   <p class="sum" data-testid="placement-summary">
     {#if spread}

@@ -2,6 +2,7 @@ package moves
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -495,6 +496,169 @@ func TestALotKeepsTheThrottleOfItsTopicShort(t *testing.T) {
 	for topic, v := range throttled(slices.Concat(moving, lot)) {
 		if len(v.Leader) > valueBytes || len(v.Follower) > valueBytes {
 			t.Errorf("%s: %d and %d bytes", topic, len(v.Leader), len(v.Follower))
+		}
+	}
+}
+
+// orderRefused refuses the moves that put an order back, those of the partitions that it names.
+type orderRefused struct {
+	source.Source
+	parts map[int32]bool
+}
+
+func (o orderRefused) ReplicasMove(ctx context.Context, moves []source.Move) (map[source.PartitionRef]error, error) {
+	out := map[source.PartitionRef]error{}
+	var kept []source.Move
+	for _, m := range moves {
+		if o.parts[m.Partition] {
+			out[m.PartitionRef] = errors.New("refused")
+		} else {
+			kept = append(kept, m)
+		}
+	}
+	more, err := o.Source.ReplicasMove(ctx, kept)
+	for ref, e := range more {
+		out[ref] = e
+	}
+	return out, err
+}
+
+// The order that Kafka refuses to put back is named in the journal and not counted, and the
+// cancellation ends all the same.
+func TestARefusedOrderIsNamedAndTheCancellationEnds(t *testing.T) {
+	k := newRig(t, sim.TopicSpec{Name: "t", Partitions: 3, RF: 3, RateMsgsPerSec: 1, MsgBytes: 1})
+	var items []store.MoveItem
+	for _, p := range k.topo.Topic("t").Partitions {
+		to := []int32{p.Replicas[1], p.Replicas[0], p.Replicas[2]}
+		items = append(items, store.MoveItem{Topic: "t", Partition: p.ID, Before: p.Replicas, After: to})
+	}
+	id := k.startKind("placement.leaders", "t", items)
+	if err := k.r.Pause(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.st.SetMoveItems(k.ctx, id, items[:2], store.ItemMoving); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items[:2] {
+		other := []int32{it.Before[2], it.Before[0], it.Before[1]}
+		if err := k.c.Reassign("t", it.Partition, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k.r.src = orderRefused{Source: k.c, parts: map[int32]bool{items[0].Partition: true}}
+	if err := k.r.Cancel(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	if j := k.run(id); j.State != store.MoveCancelled {
+		t.Fatalf("%+v", j)
+	}
+	list, err := k.st.Audits(k.ctx, 1000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range list {
+		if e.Action != "move.reordered" {
+			continue
+		}
+		found = true
+		var d struct {
+			Partitions int      `json:"partitions"`
+			Refused    []string `json:"refused"`
+		}
+		if err := json.Unmarshal(e.Details, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Partitions != 1 || len(d.Refused) != 1 || d.Refused[0] != source.PartitionKey("t", items[0].Partition) {
+			t.Errorf("journal: %s", e.Details)
+		}
+	}
+	if !found {
+		t.Error("no move.reordered in the journal")
+	}
+}
+
+// orderDown fails the order of the partitions as a whole while down is set.
+type orderDown struct {
+	source.Source
+	down *bool
+}
+
+func (o orderDown) ReplicasMove(ctx context.Context, moves []source.Move) (map[source.PartitionRef]error, error) {
+	if *o.down {
+		return nil, errors.New("controller unreachable")
+	}
+	return o.Source.ReplicasMove(ctx, moves)
+}
+
+// A request for the orders that fails as a whole puts nothing back and counts 0 in the journal, and the items stay as they were:
+// the next step puts the order back, and only then are they cancelled.
+func TestAnOrderThatFailsAsAWholeIsDoneAgainByTheNextStep(t *testing.T) {
+	k := newRig(t, sim.TopicSpec{Name: "t", Partitions: 2, RF: 3, RateMsgsPerSec: 1, MsgBytes: 1})
+	var items []store.MoveItem
+	for _, p := range k.topo.Topic("t").Partitions {
+		to := []int32{p.Replicas[1], p.Replicas[0], p.Replicas[2]}
+		items = append(items, store.MoveItem{Topic: "t", Partition: p.ID, Before: p.Replicas, After: to})
+	}
+	id := k.startKind("placement.leaders", "t", items)
+	if err := k.r.Pause(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.st.SetMoveItems(k.ctx, id, items, store.ItemMoving); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		other := []int32{it.Before[2], it.Before[0], it.Before[1]}
+		if err := k.c.Reassign("t", it.Partition, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	down := true
+	k.r.src = orderDown{Source: k.c, down: &down}
+	if err := k.r.Cancel(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := k.r.Step(k.ctx); err == nil {
+			t.Fatal("the step does not say the order failed")
+		}
+		k.clk.Advance(Every)
+		k.read()
+	}
+	if j := k.job(id); !j.Active() || j.Counts[store.ItemCancelled] != 0 {
+		t.Fatalf("an order that did not leave ends the job or cancels its items: %+v", j)
+	}
+	list, err := k.st.Audits(k.ctx, 1000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failures := 0
+	for _, e := range list {
+		if e.Action != "move.reordered" {
+			continue
+		}
+		var d struct {
+			Partitions int    `json:"partitions"`
+			Error      string `json:"error"`
+		}
+		if err := json.Unmarshal(e.Details, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Partitions != 0 || d.Error == "" {
+			t.Errorf("journal: %s", e.Details)
+		}
+		failures++
+	}
+	if failures != 1 {
+		t.Errorf("three steps that fail with the same error journal it %d times, want once", failures)
+	}
+	down = false
+	if j := k.run(id); j.State != store.MoveCancelled || j.Counts[store.ItemCancelled] != len(items) {
+		t.Fatalf("%+v", j)
+	}
+	for _, it := range items {
+		if p := k.read().Topic("t").Partitions[it.Partition]; !slices.Equal(p.Replicas, it.Before) {
+			t.Errorf("partition %d: order %v, want %v", it.Partition, p.Replicas, it.Before)
 		}
 	}
 }

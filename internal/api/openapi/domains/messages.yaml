@@ -664,7 +664,7 @@ paths:
   /api/v1/clusters/{id}/topics/{name}/messages/export:
     get:
       summary: Read a window of one partition in one request, for a file
-      description: "The pages of `messages` chained by the server, from `offset` or `from` until the end of the log, the date `until`, 10,000 messages kept, 50 MiB of answer or 2 minutes, and given as one `MessagePage` (`stopped` is `end`, `until`, `cap` for the 10,000 messages or the 50 MiB, or `time` for the 2 minutes; `next` is where to go on). Same rights, same parameters and filters (but no `limit`), same masking as `messages`. The messages carry no `raw` view. The answer is whole or it is an error: a cluster that goes silent or is lost on the way is a 502, never a partial export given as complete. One entry `messages.export` goes to the audit trail, at the end and whatever ended the export (an error or a client that left too): the window, the filters, `read` (the messages given), `scanned`, `next`, `masked` and `stopped` (`end`, `until`, `cap`, `time`, `error` with the `error`, or `client_left`); the readings it chains write no `messages.read` entry."
+      description: "The pages of `messages` chained by the server, from `offset` or `from` until the end of the log, the date `until`, 10,000 messages kept, 50 MiB of answer or 2 minutes, and given as one `MessagePage` (`stopped` is `end`, `until`, `cap` for the 10,000 messages or the 50 MiB, or `time` for the 2 minutes; `next` is where to go on). Same rights, same parameters and filters (but no `limit`), same masking as `messages`. The messages carry no `raw` view. The answer is whole or it is an error: a cluster that goes silent or is lost on the way is a 502, never a partial export given as complete; the stop of the server during an export is a 503 `server_stopping`. One entry `messages.export` goes to the audit trail, at the end and whatever ended the export (an error or a client that left too): the window, the filters, `read` (the messages given), `scanned`, `next`, `masked` and `stopped` (`end`, `until`, `cap`, `time`, `error` with the `error`, `server_stopping`, or `client_left`); the readings it chains write no `messages.read` entry."
       tags: [messages]
       security:
         - session: []
@@ -701,6 +701,12 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+        "429":
+          description: "`throttled`: two exports are already running; try again when one is done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "502":
           $ref: "#/components/responses/Error"
         "503":

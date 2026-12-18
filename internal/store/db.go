@@ -9,8 +9,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -87,6 +91,7 @@ func OpenDB(path string, writer bool, pragmas ...string) (*sql.DB, error) {
 	}
 	q := url.Values{}
 	for _, p := range []string{
+		"auto_vacuum(INCREMENTAL)", // first: it counts only before the first table (a new file); see EnsureIncremental for the others
 		"journal_mode(WAL)",
 		"synchronous(NORMAL)", // durable at checkpoints; a crash loses at most the last transactions
 		"busy_timeout(10000)",
@@ -95,6 +100,12 @@ func OpenDB(path string, writer bool, pragmas ...string) (*sql.DB, error) {
 		fmt.Sprintf("cache_size(-%d)", cache), // page cache of each connection, in KiB
 		fmt.Sprintf("journal_size_limit(%d)", walLimit),
 	} {
+		if !writer && strings.HasPrefix(p, "auto_vacuum(") {
+			// The writing connection alone sets the mode. The pragma takes the lock of writing: set by a reading
+			// connection that opens, it refused at once ("database is locked") a transaction of the writer that had
+			// read and was about to write, without the wait of busy_timeout.
+			continue
+		}
 		q.Add("_pragma", p)
 	}
 	for _, p := range pragmas {
@@ -117,6 +128,57 @@ func OpenDB(path string, writer bool, pragmas ...string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	return db, nil
+}
+
+// rewriteMu serializes the rewrites of EnsureIncremental.
+var rewriteMu sync.Mutex
+
+// reclaimPages is how many free pages a purge gives back to the file system at once.
+const reclaimPages = 1000
+
+// ReclaimPages gives back to the file system up to reclaimPages free pages of the database db (the writing pool),
+// after a purge. It does nothing for a database that is not in incremental auto-vacuum mode.
+func ReclaimPages(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", reclaimPages))
+	return err
+}
+
+// EnsureIncremental brings a database created before the incremental auto-vacuum mode into it: the mode is set by
+// the pragmas of OpenDB, but a file that already has tables takes it only by a VACUUM, once, outside any
+// transaction (so before Migrate). The rewrite needs a temporary file and the WAL: it is done only when the
+// room left, measured by free on the directory of path, is more than twice the size of the database. Otherwise
+// it is logged and the next start tries again. A new database, or one already converted, costs one pragma.
+func EnsureIncremental(ctx context.Context, db *sql.DB, path string, free func(dir string) (uint64, bool)) error {
+	var mode int
+	if err := db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil {
+		return err
+	}
+	if mode == 2 {
+		return nil
+	}
+	rewriteMu.Lock() // the databases of the clusters go one after the other: one temporary file at a time
+	defer rewriteMu.Unlock()
+	var pages, size int64
+	if err := db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages); err != nil {
+		return err
+	}
+	if err := db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&size); err != nil {
+		return err
+	}
+	dbSize := pages * size
+	room, ok := free(filepath.Dir(path))
+	if !ok || int64(room) <= 2*dbSize {
+		slog.Warn("not enough room to rewrite the database for incremental auto-vacuum, left to the next start",
+			"path", path, "size", dbSize, "free", room, "measured", ok)
+		return nil
+	}
+	slog.Info("rewriting the database for incremental auto-vacuum", "path", path, "size", dbSize)
+	start := time.Now()
+	if err := vacuum(ctx, db); err != nil {
+		return fmt.Errorf("auto-vacuum of %s: %w", path, err)
+	}
+	slog.Info("database rewritten for incremental auto-vacuum", "path", path, "took", time.Since(start).String())
+	return nil
 }
 
 // Migrate applies the numbered schema steps not yet applied (PRAGMA

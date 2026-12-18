@@ -1,6 +1,8 @@
 package moves
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"testing"
@@ -124,5 +126,54 @@ func TestUnwellWeighsTheBrokersOfTheMovesLeft(t *testing.T) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A broker lost at the last reading and back since has its throttle taken off
+// when the job ends.
+func TestAJobTakesTheThrottleOffABrokerBackSinceTheLastReading(t *testing.T) {
+	k := newRig(t, busy)
+	items := apart(k.items("t"), 12)
+	id := k.start(items)
+	k.step()
+	if err := k.c.BrokerDown(1); err != nil {
+		t.Fatal(err)
+	}
+	k.read()
+	if err := k.c.BrokerUp(1); err != nil {
+		t.Fatal(err)
+	}
+	j := k.job(id)
+	if err := k.r.finish(k.ctx, &j, store.MoveCancelled); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range k.read().Brokers {
+		for _, key := range source.ThrottleKeys {
+			if v := b.Config[key]; v != "" {
+				t.Errorf("broker %d keeps %s=%s", b.ID, key, v)
+			}
+		}
+	}
+}
+
+// failingTopology cannot read the cluster.
+type failingTopology struct{ source.Source }
+
+func (failingTopology) Topology(context.Context) (*source.Topology, error) {
+	return nil, errors.New("cluster unreachable")
+}
+
+// Without a reading of the cluster at the end, the throttle is not lifted on a
+// guess: the job stays, with its reason, to be tried again.
+func TestAJobEndsAgainWhenTheClusterCannotBeRead(t *testing.T) {
+	k := newRig(t, busy)
+	id := k.start(apart(k.items("t"), 12))
+	j := k.job(id)
+	k.r.src = failingTopology{k.c}
+	if err := k.r.finish(k.ctx, &j, store.MoveCancelled); err == nil {
+		t.Fatal("no error")
+	}
+	if got := k.job(id); !got.Active() {
+		t.Fatalf("the job ended: %+v", got)
 	}
 }

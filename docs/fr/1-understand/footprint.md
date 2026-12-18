@@ -22,7 +22,7 @@ Les lectures facultatives (flux des commits des groupes, journal des contrôleur
 
 - **Mémoire** : environ 0,7 à 0,9 Gio résidents à 100 000 partitions sur le simulateur, jusqu’à 1,1 Gio face à un vrai Kafka de 12 brokers. Prévoyez 1 à 2 Gio, plus si l'historique est long.
 - **Disque** : l'historique suit une dent de scie hebdomadaire, avec 15 à 22 jours gardés pour une rétention de 15 jours. À pleine taille, le point haut est
-  d'environ 13 à 15 Gio (extrapolé de cinq jours de mesures, pas mesuré au-delà). Laissez de la place pour la réécriture d'une semaine et pour une sauvegarde.
+  d'environ 13 à 15 Gio (extrapolé de cinq jours de mesures, pas mesuré au-delà). Laissez de la place pour la réécriture d'une semaine et pour une sauvegarde. Les bases rendent leurs pages libres au disque (`auto_vacuum` incrémental). Une base déjà existante est convertie une seule fois, au premier démarrage de la 0.45, et seulement si le disque a deux fois sa taille de libre ; le journal dit le début de la conversion et sa durée, ou pourquoi elle attend le démarrage suivant.
 - **CPU** : le flux des commits des groupes a pris 0,13 cœur à 100 000 partitions (2 004 groupes).
 
 ## Ce que reçoit le disque

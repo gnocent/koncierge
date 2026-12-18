@@ -11,6 +11,8 @@ with one more dimension, **Cluster**. Indicators: All, Gestures, Readings, Chang
 Gestures, readings and refusals are kept 365 days; the changes seen are kept as long as the events of each cluster. The screen
 states both. **Older entries** loads further back.
 
+The same 365 days (`AuditKept`) decide what leaves the database of finished work: moves, replays, operations and Kafka Connect logs that ended, approvals decided or expired, silences that ended and old versions of the settings. What still runs always stays, as do the last 5 finished moves of each cluster and kind and, for the settings, the last 50 versions, the last 10 confirmed ones and the parent of the current one.
+
 ## What you can do
 
 - Filter by period, type of action, nature, author, object or text; click a column of the counts to keep that period.

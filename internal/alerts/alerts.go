@@ -50,8 +50,10 @@ const (
 	pollEvery = 5 * time.Second
 	// maxTries gives up on a notification after about a day of a channel down.
 	maxTries = 30
-	// duePage is how many notifications are sent at a time.
+	// duePage is how many notifications of a channel are read at a time.
 	duePage = 100
+	// channelBudget is how long a channel sends in a round; the rest waits for the next one.
+	channelBudget = 60 * time.Second
 	// bypassEvery spaces what is sent without the database.
 	bypassEvery = time.Hour
 	// episodeKeep is how long a closed episode stays in the database, and pruneEvery how often the
@@ -902,36 +904,60 @@ func (e *Engine) Deliver(ctx context.Context) {
 		e.log.Error("alerts: outbox", "err", err)
 		return
 	}
-	held := map[string]bool{} // what failed in this round holds what follows it
-	down := map[string]bool{} // channels that did not answer: each try would wait sendTimeout
+	byChannel := map[string][]store.Outgoing{}
 	for _, o := range due {
+		byChannel[o.Channel] = append(byChannel[o.Channel], o)
+	}
+	// Each channel goes in its own goroutine: one that is down or slow holds only itself. Order matters inside
+	// a channel only.
+	var wg sync.WaitGroup
+	for ch, lines := range byChannel {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			e.deliverChannel(ctx, ch, lines, now, noDigest)
+		}()
+	}
+	wg.Wait()
+}
+
+// deliverChannel sends the lines due of one channel, oldest first, for at most channelBudget: what is left waits
+// for the next round.
+func (e *Engine) deliverChannel(ctx context.Context, channel string, lines []store.Outgoing, now time.Time, noDigest map[[2]string]bool) {
+	started := e.clk.Now()
+	held := map[string]bool{} // what failed in this round holds what follows it
+	down := false             // the channel did not answer: each try would wait sendTimeout
+	for _, o := range lines {
+		if ctx.Err() != nil || e.clk.Now().Sub(started) >= channelBudget {
+			return
+		}
 		var n Notification
 		if err := json.Unmarshal(o.Payload, &n); err != nil {
 			e.log.Error("alerts: payload", "id", o.ID, "err", err)
-			e.st.Sent(ctx, o.ID)
+			e.sent(ctx, o.ID)
 			continue
 		}
 		send := e.sender(o.Channel)
 		if send == nil { // the channel left the configuration
-			e.st.Sent(ctx, o.ID)
+			e.sent(ctx, o.ID)
 			continue
 		}
 		if n.Phase == PhaseDigest && (n.Digest == nil || len(n.Digest.List) == 0 && len(n.Digest.Events) == 0) {
-			e.st.Sent(ctx, o.ID) // it tells nothing (what was kept was reminders): nothing leaves
+			e.sent(ctx, o.ID) // it tells nothing (what was kept was reminders): nothing leaves
 			continue
 		}
 		if noDigest[[2]string{o.Channel, n.Cluster}] {
 			continue // its digest could not be made: the lines kept do not leave alone, nor what follows them
 		}
 		target := n.Cluster + "/" + n.ID
-		if held[o.Channel+"/"+target] || down[o.Channel] {
+		if held[target] || down {
 			continue
 		}
 		if n.Phase == PhaseDigest {
 			fresh, err := e.refreshDigest(ctx, n, o.Channel)
 			if err != nil { // what is true now is unknown: it is tried again soon, the channel did not fail
 				e.log.Error("alerts: digest", "channel", o.Channel, "err", err)
-				e.st.Postpone(ctx, o.ID, o.Tries, now.Add(retryDelay(0)).UnixMilli())
+				e.postpone(ctx, o.ID, o.Tries, now.Add(retryDelay(0)).UnixMilli())
 				continue
 			}
 			n = fresh
@@ -945,7 +971,7 @@ func (e *Engine) Deliver(ctx context.Context) {
 				// What is true now is unknown: nothing leaves on what was true when it was queued. It is tried
 				// again soon, with its tries unchanged (the channel did not fail).
 				e.log.Error("alerts: reminders", "channel", o.Channel, "err", err)
-				e.st.Postpone(ctx, o.ID, o.Tries, now.Add(retryDelay(0)).UnixMilli())
+				e.postpone(ctx, o.ID, o.Tries, now.Add(retryDelay(0)).UnixMilli())
 				continue
 			}
 			n = fresh
@@ -953,12 +979,12 @@ func (e *Engine) Deliver(ctx context.Context) {
 			// for an alert that is no longer to be told.
 			e.clearGivenUp(ctx, o.Channel, queued, n, ok)
 			if !ok {
-				e.st.Sent(ctx, o.ID)
+				e.sent(ctx, o.ID)
 				continue
 			}
 		}
 		if e.capped(ctx, o, n, now) {
-			held[o.Channel+"/"+target] = true // what follows it in this round waits for it
+			held[target] = true // what follows it in this round waits for it
 			continue
 		}
 		details := map[string]any{"channel": o.Channel, "phase": n.Phase, "kind": n.Kind, "severity": n.Severity}
@@ -968,9 +994,12 @@ func (e *Engine) Deliver(ctx context.Context) {
 			e.log.Warn("alerts: the relay took the mail, its goodbye failed", "channel", o.Channel, "alert", n.ID, "err", err)
 			err = nil
 		}
+		if err != nil && ctx.Err() != nil {
+			return // the stop ended the send: not a failure of the channel, nothing is counted, the line is tried again
+		}
 		if err != nil {
-			held[o.Channel+"/"+target] = true
-			down[o.Channel] = unreachable(err)
+			held[target] = true
+			down = unreachable(err)
 			e.log.Warn("alerts: not sent", "channel", o.Channel, "alert", n.ID, "tries", o.Tries+1, "err", err)
 			details["error"] = err.Error() // the audit trail keeps the error as it was; the page says its class
 			details["reason"] = classify(err)
@@ -988,26 +1017,46 @@ func (e *Engine) Deliver(ctx context.Context) {
 			}
 			permanent := permanentFailure(err)
 			if o.Tries == 0 || o.Tries+1 >= maxTries || permanent {
-				e.st.Audit(ctx, system, "alert.failed", target, details)
+				e.audit(ctx, "alert.failed", target, details)
 			}
 			if o.Tries+1 >= maxTries || permanent {
-				e.st.Sent(ctx, o.ID)
+				e.sent(ctx, o.ID)
 				continue
 			}
-			e.st.Postpone(ctx, o.ID, o.Tries+1, now.Add(retryDelay(o.Tries)).UnixMilli())
+			e.postpone(ctx, o.ID, o.Tries+1, now.Add(retryDelay(o.Tries)).UnixMilli())
 			continue
 		}
+		// The mail went: what records it is not cut by the stop, or the line would be sent again on the next start.
+		ctx := context.WithoutCancel(ctx)
 		e.countSent(ctx, o.Channel, now, n)
 		if n.Phase == PhaseReminder {
 			// No line of the trail for a reminder that went (the failures are), and no event: the count of the
 			// alerts it named is its record.
 			e.recordReminders(ctx, n, o.Channel, now.UnixMilli())
 		} else {
-			e.st.Audit(ctx, system, "alert.sent", target, details)
+			e.audit(ctx, "alert.sent", target, details)
 			e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), "")
 		}
-		if err := e.st.Sent(ctx, o.ID); err != nil {
-			e.log.Error("alerts: outbox", "id", o.ID, "err", err)
-		}
+		e.sent(ctx, o.ID)
+	}
+}
+
+// sent, postpone and audit say in the journal what the store did not take: the outbox is read again
+// on the next round, so a line that failed to be marked is only sent twice, and it must be known.
+func (e *Engine) sent(ctx context.Context, id int64) {
+	if err := e.st.Sent(ctx, id); err != nil && ctx.Err() == nil {
+		e.log.Error("alerts: outbox", "id", id, "err", err)
+	}
+}
+
+func (e *Engine) postpone(ctx context.Context, id int64, tries int, at int64) {
+	if err := e.st.Postpone(ctx, id, tries, at); err != nil && ctx.Err() == nil {
+		e.log.Error("alerts: postpone", "id", id, "err", err)
+	}
+}
+
+func (e *Engine) audit(ctx context.Context, action, target string, details map[string]any) {
+	if err := e.st.Audit(ctx, system, action, target, details); err != nil && ctx.Err() == nil {
+		e.log.Error("alerts: audit", "action", action, "err", err)
 	}
 }

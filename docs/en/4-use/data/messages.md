@@ -21,7 +21,7 @@ Messages are decoded by the Schema Registry (Avro, Protobuf, JSON Schema) and go
 
 - Filter as blocks on the key, the value, a header or a decoded field (AND, and one OR group).
 - Stop a running reading and keep what it found; go on from where it stopped.
-- **Export the result** as CSV or JSON (one audit entry).
+- **Export the result** as CSV or JSON (one audit entry). Two exports run at a time at most: the third gets 429. An export cut by the server's stop answers 503.
 - Analyse the keys and **Save this reading**; replay a range onto a topic of the same or another cluster.
 - Produce messages, encoded by a schema if you choose one. Closed by default; the preview shows the encoded bytes and the
   target partition.

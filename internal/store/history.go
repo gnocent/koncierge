@@ -42,6 +42,11 @@ type History struct {
 	mu    sync.Mutex
 	weeks map[string]*weekDB // open week databases by key
 	keys  []Week             // every week file on disk, oldest first
+	// The weeks being opened (under mu), and how many times Close has run: see week.
+	opening  map[string]*opening
+	closes   uint64           // how many times Close has run: an opening begun before one is closed by its opener (see week)
+	waitHook func(key string) // tests: called by a reader that found the week being opened, outside mu, before it waits
+	openHook func(key string) // tests: called by the opener of a week, outside mu, before it opens the file
 
 	issueMu  sync.Mutex             // the writes of the issue intervals (history_issues.go)
 	carried  string                 // key of the week file whose carry of the issues is known done (under issueMu)
@@ -81,8 +86,14 @@ func OpenHistory(ctx context.Context, dataDir, clusterID string, clk clock.Clock
 	if err := privateDir(dir); err != nil {
 		return nil, err
 	}
-	marks, err := OpenDB(filepath.Join(dir, "marks.db"), true)
+	marksPath := filepath.Join(dir, "marks.db")
+	marks, err := OpenDB(marksPath, true)
 	if err != nil {
+		return nil, err
+	}
+	// In series, the clusters being opened one after the other: each rewrite is logged.
+	if err := EnsureIncremental(ctx, marks, marksPath, FreeSpace); err != nil {
+		marks.Close()
 		return nil, err
 	}
 	if err := Migrate(ctx, marks, marksSchema); err != nil {
@@ -116,6 +127,7 @@ func (h *History) Dir() string { return h.dir }
 func (h *History) Close() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.closes++ // a week being opened is closed by its opener when it ends; a later call opens the week again
 	errs := []error{h.marks.Close()}
 	for _, d := range h.weeks {
 		errs = append(errs, d.close())
@@ -203,28 +215,104 @@ func (h *History) weekList() []Week {
 	return append([]Week(nil), h.keys...)
 }
 
+// opening is a week being opened and migrated, outside h.mu. done is closed once d and err are set.
+type opening struct {
+	done chan struct{}
+	d    *weekDB
+	err  error
+	// deleted: deleteWeek ran while the week was being opened; the opener then publishes nothing.
+	deleted bool
+	closes  uint64 // h.closes when the opening began
+}
+
 // week returns the open database of a week. Without create, a week whose
-// file does not exist gives nil, nil.
+// file does not exist gives nil, nil. The opening and the migration of a week run outside h.mu, so that a
+// large conversion does not freeze weekList, Weeks or the reads of the other weeks: the first caller does
+// the work, the others wait for it or for their context (the migration goes on). A failed opening is not
+// kept: the next call tries again.
 func (h *History) week(ctx context.Context, wk Week, create bool) (*weekDB, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if d, ok := h.weeks[wk.Key]; ok {
+		h.mu.Unlock()
 		return d, nil
 	}
-	path := filepath.Join(h.dir, wk.Key+".db")
-	if !create {
-		if _, err := os.Stat(path); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil, nil
-			}
-			return nil, err
+	if o, ok := h.opening[wk.Key]; ok {
+		wait := h.waitHook
+		h.mu.Unlock()
+		if wait != nil {
+			wait(wk.Key)
+		}
+		select {
+		case <-o.done:
+			return weekOrGone(o.d, o.err, create)
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
-	fresh := false
-	if create {
-		_, err := os.Stat(path)
-		fresh = errors.Is(err, fs.ErrNotExist)
+	path := filepath.Join(h.dir, wk.Key+".db")
+	_, statErr := os.Stat(path)
+	if !create && statErr != nil {
+		h.mu.Unlock()
+		if errors.Is(statErr, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, statErr
 	}
+	fresh := create && errors.Is(statErr, fs.ErrNotExist)
+	o := &opening{done: make(chan struct{}), closes: h.closes}
+	if h.opening == nil {
+		h.opening = map[string]*opening{}
+	}
+	h.opening[wk.Key] = o
+	hook := h.openHook
+	h.mu.Unlock()
+
+	if hook != nil {
+		hook(wk.Key)
+	}
+	d, err := openWeek(ctx, path, wk, fresh)
+
+	h.mu.Lock()
+	delete(h.opening, wk.Key)
+	if o.deleted {
+		// The retention removed the week during its opening: close the database, leave no file (the opening may
+		// have recreated it), and answer "no week", also when the opening failed on the file removed under it.
+		if err == nil {
+			d.close()
+		}
+		h.removeFiles(path)
+		d, err = nil, nil
+	} else if err == nil && h.closes != o.closes {
+		// Close came during the opening: nothing is left to hold the database.
+		d.close()
+		d, err = nil, errors.New("history closed")
+	}
+	if err == nil && d != nil {
+		h.weeks[wk.Key] = d
+		i := sort.Search(len(h.keys), func(i int) bool { return h.keys[i].FromMs >= wk.FromMs })
+		if i == len(h.keys) || h.keys[i].Key != wk.Key {
+			h.keys = append(h.keys, Week{})
+			copy(h.keys[i+1:], h.keys[i:])
+			h.keys[i] = wk
+		}
+	}
+	o.d, o.err = d, err
+	h.mu.Unlock()
+	close(o.done)
+	return weekOrGone(d, err, create)
+}
+
+// weekOrGone: a week removed by the retention during its opening reads as "no week" (nil, nil), which a
+// reader expects; a writer (create) expects a database and gets an error instead.
+func weekOrGone(d *weekDB, err error, create bool) (*weekDB, error) {
+	if d == nil && err == nil && create {
+		return nil, errors.New("week removed by the retention during its opening")
+	}
+	return d, err
+}
+
+// openWeek opens the two pools of a week file and migrates it.
+func openWeek(ctx context.Context, path string, wk Week, fresh bool) (*weekDB, error) {
 	w, err := OpenDB(path, true)
 	if err != nil {
 		return nil, err
@@ -238,15 +326,7 @@ func (h *History) week(ctx context.Context, wk Week, create bool) (*weekDB, erro
 		w.Close()
 		return nil, err
 	}
-	d := &weekDB{Week: wk, w: w, r: r}
-	h.weeks[wk.Key] = d
-	i := sort.Search(len(h.keys), func(i int) bool { return h.keys[i].FromMs >= wk.FromMs })
-	if i == len(h.keys) || h.keys[i].Key != wk.Key {
-		h.keys = append(h.keys, Week{})
-		copy(h.keys[i+1:], h.keys[i:])
-		h.keys[i] = wk
-	}
-	return d, nil
+	return &weekDB{Week: wk, w: w, r: r}, nil
 }
 
 // migrateWeek brings the file of a week to the last step of its schema. It runs whole whatever the caller
@@ -292,13 +372,25 @@ func (h *History) weeksBetween(ctx context.Context, from, to int64) ([]*weekDB, 
 	return out, nil
 }
 
-// deleteWeek closes a week and removes its files.
+// removeFiles removes a week file and its journals; the failure of one is not reported (deleteWeek reports its own).
+func (h *History) removeFiles(path string) {
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		_ = os.Remove(f)
+	}
+}
+
+// deleteWeek closes a week and removes its files. A week being opened (see week) is not waited for: it is marked
+// deleted, and its opener closes the database it opened, removes what it recreated and publishes nothing (the
+// reader gets "no week"). With the archive cut (keepsEvents false) nothing serializes a reader and the retention.
 func (h *History) deleteWeek(wk Week) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if d, ok := h.weeks[wk.Key]; ok {
 		d.close()
 		delete(h.weeks, wk.Key)
+	}
+	if o, ok := h.opening[wk.Key]; ok {
+		o.deleted = true
 	}
 	path := filepath.Join(h.dir, wk.Key+".db")
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {

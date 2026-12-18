@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -322,11 +323,14 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 		defer close(collectors)
 		reg.Run(rctx)
 	}()
-	go watch.Run(rctx)
-	go watch.RunRights(rctx)
+	// The loops that read the registry or write the base are waited for before the deferred reg.Close and st.Close (last in, first out).
+	var bg sync.WaitGroup
+	bg.Go(func() { watch.Run(rctx) })
+	bg.Go(func() { watch.RunRights(rctx) })
 	defer func() {
 		stopLoops()
 		<-collectors
+		bg.Wait() // the janitor below is stopped by its own defer, which runs before this one
 	}()
 
 	if beforeListen != nil {
@@ -347,7 +351,7 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 	}
 	jctx, stopJanitor := context.WithCancel(ctx)
 	defer stopJanitor()
-	go svc.Janitor(jctx)
+	bg.Go(func() { svc.Janitor(jctx) })
 	errc := make(chan error, 1)
 	go func() {
 		if tls {

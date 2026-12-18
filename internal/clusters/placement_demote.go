@@ -149,8 +149,7 @@ func planDemote(ctx context.Context, c *Cluster, topo *source.Topology, b action
 	}
 	p.plan.Warnings = append(p.plan.Warnings, note{Code: "demote_topic_created_later"})
 	p.keep = func(fingerprint string) {
-		kept.fingerprint = fingerprint
-		keepPlan(c.Cfg.ID, kept)
+		keepPlan(c.Cfg.ID, fingerprint, kept)
 	}
 	request, _ := json.Marshal(demoteRequest{Away: b.Away})
 	p.run = func(ctx context.Context) (any, error) {

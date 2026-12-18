@@ -872,6 +872,7 @@ export const fr = {
   'action.error.produce_actions_disabled': 'La production de messages est fermée sur ce cluster (actions.produce).',
   'action.error.produce_batch_size': 'Un geste porte 1 à 100 messages.',
   'action.error.produce_batch_bytes': 'Un geste porte 1 MiB au plus, une fois encodé : raccourcissez les messages, ou faites-en deux gestes.',
+  'action.warning.plan_partial_budget': 'Plan partiel : le budget de calcul est atteint ; ce qui reste à égaliser attend un second plan, après celui-ci.',
   'action.warning.plan_partial': 'Plan partiel : il s’arrête au plafond de {detail} partitions ; ce qui reste à égaliser attend un second plan, après celui-ci.',
   // v30, lot B2b: the gestures on a group itself (deleting it, removing a static member) and the group made new.
   'action.done.group.delete.one': 'Consumer group {target} supprimé : {n} position effacée, gardée au journal, d’où le consumer group se refait.',
@@ -1948,6 +1949,7 @@ export const en: Record<keyof typeof fr, string> = {
   'action.error.produce_actions_disabled': 'Producing messages is closed on this cluster (actions.produce).',
   'action.error.produce_batch_size': 'A gesture holds 1 to 100 messages.',
   'action.error.produce_batch_bytes': 'A gesture holds 1 MiB at most, once encoded: shorten the messages, or make two gestures.',
+  'action.warning.plan_partial_budget': 'Partial plan: the computation budget was reached; what is left to even out waits for a second plan, after this one.',
   'action.warning.plan_partial': 'Partial plan: it stops at the ceiling of {detail} partitions; what is left to even out waits for a second plan, after this one.',
   // v30, lot B2b: the gestures on a group itself (deleting it, removing a static member) and the group made new.
   'action.done.group.delete.one': 'Consumer group {target} deleted: {n} position erased, kept in the journal, from where the consumer group is made again.',

@@ -945,11 +945,11 @@ func sentOnce(it store.MoveItem) bool { return it.Reached >= store.ReachSent }
 // never sent is as someone else left it: it is cancelled whatever it holds, its
 // order is not touched, and it is not the job's work, done.
 func (r *Runner) reconcile(ctx context.Context, job *store.MoveJob, all []store.MoveItem, t *source.Topology) error {
-	var done, cancelled, wrong []store.MoveItem
+	var done, cancelled, ordered, wrong []store.MoveItem // ordered: cancelled, once their order is put back
 	var back []source.Move
 	for _, it := range all {
 		// What is done stays as it is, whatever order another tool laid on it since.
-		if it.State == store.ItemFailed || it.State == store.ItemDone {
+		if it.State == store.ItemFailed || it.State == store.ItemDone || it.State == store.ItemCancelled {
 			continue
 		}
 		p := partitionOf(t, it)
@@ -963,8 +963,10 @@ func (r *Runner) reconcile(ctx context.Context, job *store.MoveJob, all []store.
 		case slices.Equal(p.Replicas, it.After):
 			done = append(done, it)
 		case sameBrokers(p.Replicas, it.Before):
-			cancelled = append(cancelled, it)
-			if !slices.Equal(p.Replicas, it.Before) {
+			if slices.Equal(p.Replicas, it.Before) {
+				cancelled = append(cancelled, it)
+			} else {
+				ordered = append(ordered, it)
 				back = append(back, source.Move{PartitionRef: refOf(it), Replicas: it.Before})
 			}
 		default:
@@ -975,13 +977,34 @@ func (r *Runner) reconcile(ctx context.Context, job *store.MoveJob, all []store.
 	if err := errors.Join(r.st.SetMoveItems(ctx, job.ID, done, store.ItemDone), r.st.SetMoveItems(ctx, job.ID, cancelled, store.ItemCancelled), r.st.SetMoveItems(ctx, job.ID, wrong, store.ItemFailed)); err != nil {
 		return err
 	}
-	if len(back) > 0 {
-		if _, err := r.src.ReplicasMove(ctx, back); err != nil {
-			r.log.Warn("moves: order not restored", "cluster", r.cluster, "job", job.ID, "err", err)
-		}
-		r.audit(ctx, Actor, "move.reordered", job.ID, map[string]any{"partitions": len(back)})
+	if len(back) == 0 {
+		return nil
 	}
-	return nil
+	refused, err := r.src.ReplicasMove(ctx, back)
+	// A refusal is read, not fatal: it costs that order only, and it is not retried (Kafka would refuse it again, and the job
+	// would never end).
+	var refusedParts []string
+	for _, m := range back {
+		if e, ok := refused[m.PartitionRef]; ok {
+			r.log.Warn("moves: order refused", "cluster", r.cluster, "job", job.ID, "topic", m.Topic, "partition", m.Partition, "err", e)
+			refusedParts = append(refusedParts, source.PartitionKey(m.Topic, m.Partition))
+		}
+	}
+	if err != nil {
+		// The order did not leave: nothing is counted, and the items keep the state that lets the next step do it again.
+		r.log.Warn("moves: order not restored", "cluster", r.cluster, "job", job.ID, "err", err)
+		if job.Reason != Coded(err) {
+			// Journaled once per error, not at every step that tries again (every 5 s while the cluster refuses).
+			r.audit(ctx, Actor, "move.reordered", job.ID, map[string]any{"partitions": 0, "error": err.Error()})
+		}
+		return r.noted(ctx, job, err)
+	}
+	details := map[string]any{"partitions": len(back) - len(refusedParts)}
+	if len(refusedParts) > 0 {
+		details["refused"] = refusedParts
+	}
+	r.audit(ctx, Actor, "move.reordered", job.ID, details)
+	return r.st.SetMoveItems(ctx, job.ID, ordered, store.ItemCancelled)
 }
 
 func partitionOf(t *source.Topology, it store.MoveItem) *source.Partition {
@@ -1013,7 +1036,14 @@ func (r *Runner) finish(ctx context.Context, job *store.MoveJob, end string) err
 	if err != nil {
 		return err
 	}
-	if err := r.src.ThrottleBrokers(ctx, reachable(all, r.latest()), 0); err != nil {
+	// The throttle comes off the brokers there are now, not those of the last
+	// reading: one back since then would keep it. A broker not there takes no
+	// request, so it is not asked.
+	live, err := r.src.Topology(ctx)
+	if err != nil {
+		return r.noted(ctx, job, err)
+	}
+	if err := r.src.ThrottleBrokers(ctx, reachable(all, live), 0); err != nil {
 		return r.noted(ctx, job, err)
 	}
 	topics := map[string]source.TopicThrottle{}
@@ -1183,6 +1213,9 @@ func (r *Runner) Cancel(ctx context.Context, actor string, id int64) error {
 // SetRate changes the throttle of the brokers of a job at once.
 func (r *Runner) SetRate(ctx context.Context, actor string, id, rate int64) error {
 	return r.command(ctx, actor, id, "move.rate", func(j *store.MoveJob) (any, error) {
+		if j.State != store.MoveRunning && j.State != store.MovePaused {
+			return nil, ErrState
+		}
 		all, err := r.st.MoveItems(ctx, j.ID, "", 1<<30, 0)
 		if err != nil {
 			return nil, err

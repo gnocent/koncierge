@@ -21,7 +21,7 @@ Les messages sont décodés par le Schema Registry (Avro, Protobuf, JSON Schema)
 
 - Filtrer en blocs sur la clé, la valeur, un en-tête ou un champ décodé (ET, et un groupe OU).
 - Arrêter une lecture en cours et garder ce qu'elle a trouvé ; reprendre là où elle s'est arrêtée.
-- **Exporter le résultat** en CSV ou en JSON (une entrée d'audit).
+- **Exporter le résultat** en CSV ou en JSON (une entrée d'audit). Deux exports à la fois au plus : le troisième reçoit 429. Un export coupé par l'arrêt du serveur répond 503.
 - Analyser les clés et **Enregistrer cette lecture** ; rejouer une plage vers un topic du même cluster ou d'un autre.
 - Produire des messages, encodés par un schéma si vous en choisissez un. Fermé par défaut ; l'aperçu montre les octets encodés
   et la partition cible.

@@ -116,6 +116,9 @@ func (b *Buffer) Add(key string, t, v int64) bool {
 // Step returns the step of the buffer, in seconds.
 func (b *Buffer) Step() int32 { return b.step }
 
+// Span returns the length of a slice of the buffer, in seconds.
+func (b *Buffer) Span() int64 { return b.span }
+
 // Last returns the most recent measure of key and its timestamp.
 func (b *Buffer) Last(key string) (t, v int64, ok bool) {
 	e := b.entries[key]
@@ -145,6 +148,27 @@ func (b *Buffer) Hold(blocks []Keyed) {
 // Release forgets the blocks kept by Hold.
 func (b *Buffer) Release() {
 	b.writing = nil
+	b.pending = nil
+}
+
+// Unhold forgets, among the blocks kept by Hold, those of blocks (by key and start) and leaves the others: a
+// release that waited for a reader must not drop what a later write holds.
+func (b *Buffer) Unhold(blocks []Keyed) {
+	type id struct {
+		key   string
+		start int64
+	}
+	gone := make(map[id]bool, len(blocks))
+	for _, k := range blocks {
+		gone[id{k.Key, k.Start}] = true
+	}
+	kept := b.writing[:0:0]
+	for _, k := range b.writing {
+		if !gone[id{k.Key, k.Start}] {
+			kept = append(kept, k)
+		}
+	}
+	b.writing = kept
 	b.pending = nil
 }
 
@@ -250,8 +274,24 @@ func (b *Buffer) Restore(blocks []Keyed) int {
 		keep--
 	}
 	dropped := keep
+	clear(b.finished[:keep]) // the dropped blocks are not held by the backing array
 	b.finished = b.finished[keep:]
 	return dropped
+}
+
+// Sweep forgets the keys whose block in progress is not dirty and began before the Unix second before: a key
+// that stays silent past a slice is not kept for ever (a cluster that loses its partitions would keep their
+// entries). A key that comes back starts from a new entry. Blocks already closed (finished, writing) are
+// independent of the entries and stay. It returns how many keys went.
+func (b *Buffer) Sweep(before int64) int {
+	n := 0
+	for k, e := range b.entries {
+		if !e.dirty && e.start < before {
+			delete(b.entries, k)
+			n++
+		}
+	}
+	return n
 }
 
 // Dirty returns the blocks in progress modified since the previous call,

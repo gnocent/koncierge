@@ -43,6 +43,10 @@ func Open(ctx context.Context, dir string, clk clock.Clock) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := EnsureIncremental(ctx, w, path, FreeSpace); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("meta.db: %w", err)
+	}
 	if err := Migrate(ctx, w, metaSchema); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("meta.db: %w", err)
@@ -75,6 +79,9 @@ func (s *Store) DiskFull(err error) bool {
 	}
 	return false
 }
+
+// ReclaimPages gives back to the file system the pages freed by the purges of meta.db (see ReclaimPages).
+func (s *Store) ReclaimPages(ctx context.Context) error { return ReclaimPages(ctx, s.Meta) }
 
 // Close closes the database.
 func (s *Store) Close() error {

@@ -115,3 +115,75 @@ func TestRuleBrokenPartsSaysWhyEachPartitionBreaksTheRule(t *testing.T) {
 		t.Errorf("the good topic: %v", only)
 	}
 }
+
+// A plan whose computation hits its budget says so, with a reason of its own; with the usual budget the plan is the same.
+func TestRebalanceWhySaysTheBudgetWasReached(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	brokers := bank(3)
+	c := Cluster{Brokers: slices.Clone(brokers), Partitions: random(r, brokers, 3000, 0.34)}
+	all, _, why := RebalanceWhy(c, MostData)
+	if why != "" || len(all) <= 10 {
+		t.Fatalf("control: %d moves, partial %q", len(all), why)
+	}
+	defer func(was int) { levelBudget = was }(levelBudget)
+	levelBudget = 50
+	few, _, why := RebalanceWhy(c, MostData)
+	if why != PartialBudget || len(few) >= len(all) {
+		t.Errorf("budget of 50: %d moves, partial %q (the whole plan is %d)", len(few), why, len(all))
+	}
+	levelBudget = chainBudget
+	same, _, why := RebalanceWhy(c, MostData)
+	if why != "" || len(same) != len(all) {
+		t.Errorf("usual budget: %d moves, partial %q, want %d", len(same), why, len(all))
+	}
+}
+
+// A plan already leveled is not partial for a budget that runs out: the budget is spent only on a gap that asks for a move.
+func TestRebalanceWhyALeveledPlanIsNotPartialForAnEmptyBudget(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	brokers := bank(3)
+	c := Cluster{Brokers: slices.Clone(brokers), Partitions: random(r, brokers, 3000, 0.34)}
+	all, _ := Rebalance(c)
+	for _, m := range all {
+		for i := range c.Partitions {
+			if c.Partitions[i].Topic == m.Topic && c.Partitions[i].ID == m.Partition {
+				c.Partitions[i].Replicas = m.To
+			}
+		}
+	}
+	defer func(was int) { levelBudget = was }(levelBudget)
+	levelBudget = 0
+	if _, _, why := RebalanceWhy(c, MostData); why != "" {
+		t.Errorf("a leveled cluster with no budget left: partial %q", why)
+	}
+}
+
+// At the ceiling the reason is the ceiling, whatever the budget: the check that more is asked may run the budget out, and the
+// plan that reached its ceiling does not say it ran out of budget.
+func TestRebalanceWhyAtTheCeilingTheReasonStaysTheCeiling(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	brokers := bank(3)
+	c := Cluster{Brokers: slices.Clone(brokers), Partitions: random(r, brokers, 3000, 0.34)}
+	defer func(was int) { levelBudget = was }(levelBudget)
+	const limit = 10
+	capped, _, why := RebalanceWhy(c, limit)
+	if why != PartialCeiling {
+		t.Fatalf("control: reason %q at the ceiling of %d", why, limit)
+	}
+	seen := 0
+	for b := 0; b <= 400; b++ {
+		levelBudget = b
+		moves, _, why := RebalanceWhy(c, limit)
+		if slices.EqualFunc(moves, capped, func(a, b Move) bool {
+			return a.Topic == b.Topic && a.Partition == b.Partition && slices.Equal(a.To, b.To)
+		}) {
+			seen++
+			if why != PartialCeiling {
+				t.Fatalf("budget %d: the plan reaches its ceiling (%d moves), reason %q", b, len(moves), why)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no budget reaches the ceiling: the test sees nothing")
+	}
+}

@@ -66,8 +66,10 @@ func (h *History) archiveWeek(ctx context.Context, wk Week) error {
 
 // purgeArchive deletes the events of the archive older than retention.events, at date now (ms).
 func (h *History) purgeArchive(ctx context.Context, now int64) error {
-	_, err := h.marks.ExecContext(ctx, `DELETE FROM event_archive WHERE ts_hi < ?`, now-h.ret.EventsKept().Milliseconds())
-	return err
+	if _, err := h.marks.ExecContext(ctx, `DELETE FROM event_archive WHERE ts_hi < ?`, now-h.ret.EventsKept().Milliseconds()); err != nil {
+		return err
+	}
+	return ReclaimPages(ctx, h.marks)
 }
 
 // archiveBefore is what the journal reads from the archive: the events of the weeks that are no longer files. It gives

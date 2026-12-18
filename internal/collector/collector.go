@@ -278,6 +278,9 @@ type Cluster struct {
 	// bufMu guards the buffers: the offsets loop writes them, the API reads
 	// the blocks in progress.
 	bufMu                  sync.RWMutex
+	nextReader             int               // the number the next read of EachBlockUnder gets, guarded by bufMu
+	active                 map[int]struct{}  // the numbers of the reads of EachBlockUnder in progress, guarded by bufMu
+	deferred               []deferredRelease // the releases of a flush that wait for them, guarded by bufMu
 	fineEnd, fineCommit    *series.Buffer
 	coarseEnd, coarseStart *series.Buffer
 	coarseCommit           *series.Buffer
@@ -1173,7 +1176,8 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 	type batch struct {
 		kind   string
 		buf    *series.Buffer
-		keyed  []series.Keyed
+		keyed  []series.Keyed // the closed and the dirty blocks: what Restore takes back when the write fails
+		held   []series.Keyed // the closed ones only, which Hold keeps: what the release lets go
 		blocks []store.SeriesBlock
 	}
 	var batches []batch
@@ -1195,6 +1199,7 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 	for _, b := range sources {
 		closed := b.buf.Finished()
 		b.buf.Hold(closed) // readable until the write is over: it is neither finished nor stored in between
+		held := closed[:len(closed):len(closed)]
 		keyed := append(closed, b.buf.Dirty()...)
 		if len(keyed) == 0 {
 			continue
@@ -1203,7 +1208,7 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 		for _, k := range keyed {
 			blocks = append(blocks, store.SeriesBlock{Key: k.Key, Start: k.Start, Step: b.buf.Step(), Data: k.Data})
 		}
-		batches = append(batches, batch{b.kind, b.buf, keyed, blocks})
+		batches = append(batches, batch{b.kind, b.buf, keyed, held, blocks})
 	}
 	c.bufMu.Unlock()
 	var ends []byte
@@ -1226,7 +1231,7 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 		err := c.hist.PutSeries(ctx, b.kind, b.blocks)
 		if err == nil {
 			c.bufMu.Lock()
-			b.buf.Release()
+			c.releaseHeld(b.buf, b.held)
 			c.bufMu.Unlock()
 		} else {
 			// A suspended history is not a failure: the buffers are kept as they are and nothing is said.
@@ -1241,7 +1246,7 @@ func (c *Cluster) flushPart(ctx context.Context, onlyFailed bool) {
 				failed = err
 			}
 			c.bufMu.Lock()
-			b.buf.Release()
+			b.buf.Unhold(b.held)
 			dropped := b.buf.Restore(b.keyed)
 			c.bufMu.Unlock()
 			if dropped > 0 && !suspended {
@@ -1317,6 +1322,7 @@ func (c *Cluster) prune(ctx context.Context, now time.Time) bool {
 			ok = false
 		}
 	}
+	c.sweepBuffers(now)
 	if err := c.hist.Retention(ctx, now.UnixMilli()); err != nil && !errors.Is(err, store.ErrSuspended) {
 		c.log.Error("retention", "err", err)
 		ok = false
@@ -1330,6 +1336,24 @@ func (c *Cluster) prune(ctx context.Context, now time.Time) bool {
 		ok = false
 	}
 	return ok
+}
+
+// sweepBuffers drops, from every buffer, the keys silent for two slices (see series.Buffer.Sweep), so that
+// the partitions of a topic that is gone do not stay in memory.
+//
+// Accepted effect: fineEnd.Last and fineCommit.Last (feed) give the previous value of a partition to
+// produced, moved and noteAdvance; a partition silent for more than two slices and then back has no previous
+// value, so the delta of the gap is lost (counted today as one peak).
+func (c *Cluster) sweepBuffers(now time.Time) {
+	bufs := []*series.Buffer{c.fineEnd, c.fineCommit, c.coarseEnd, c.coarseStart, c.coarseCommit, c.bm60, c.hm60, c.gc30}
+	for _, a := range c.aggKinds() {
+		bufs = append(bufs, a.buf)
+	}
+	c.bufMu.Lock()
+	defer c.bufMu.Unlock()
+	for _, b := range bufs {
+		b.Sweep(now.Unix() - 2*b.Span())
+	}
 }
 
 // Series reads a series over [from, to] (seconds), merging the stored
@@ -1386,6 +1410,10 @@ func (c *Cluster) EachBlock(ctx context.Context, kind string, step int32, from, 
 // a cluster of 100,000 partitions does not cost the others.
 func (c *Cluster) EachBlockUnder(ctx context.Context, kind, prefix string, step int32, from, to int64, f func(key string, b series.Block)) error {
 	buf := c.buffer(kind, step)
+	// While this read runs, a flush that has stored the closed slices does not release them: the read
+	// of the store may be past them already, and the callbacks below may be slow.
+	reader := c.beginRead()
+	defer c.endRead(reader)
 	// The slices that have just closed are taken before the store is read: a flush that commits
 	// during that read leaves them in the store, which the read may already have passed, and out
 	// of the buffer. They are taken again after it, for those that closed since, and a block seen
@@ -1403,35 +1431,133 @@ func (c *Cluster) EachBlockUnder(ctx context.Context, kind, prefix string, step 
 		c.afterStored()
 	}
 	if buf != nil {
-		c.bufMu.RLock()
-		defer c.bufMu.RUnlock()
-		// The slices that have just closed come first, as the oldest: a reader that keeps the last
-		// point of a key (the peaks of the throughput) wants them in time order.
+		// The blocks are copied under the read lock, by batches of eachBatch keys, and f is called
+		// outside it: a slow reader (a heat map, a usual pass) must not hold up feed, which takes the
+		// write lock. Get and Pending give copies (they decode what they encode afresh).
 		type closed struct {
 			key   string
 			start int64
 		}
 		seen := make(map[closed]bool, len(before))
+		var after []series.PendingBlock
+		var keys []string
+		c.bufMu.RLock()
+		after = buf.PendingUnder(prefix)
+		for _, key := range buf.Keys() {
+			if strings.HasPrefix(key, prefix) {
+				keys = append(keys, key)
+			}
+		}
+		c.bufMu.RUnlock()
+		// The slices that have just closed come first, as the oldest: a reader that keeps the last
+		// point of a key (the peaks of the throughput) wants them in time order.
 		for _, p := range before {
 			seen[closed{p.Key, p.Start}] = true
 			f(p.Key, p.Block)
 		}
-		for _, p := range buf.PendingUnder(prefix) {
+		for _, p := range after {
 			if !seen[closed{p.Key, p.Start}] {
+				seen[closed{p.Key, p.Start}] = true
 				f(p.Key, p.Block)
 			}
 		}
-		for _, key := range buf.Keys() {
-			if !strings.HasPrefix(key, prefix) {
-				continue
+		type copied struct {
+			key     string
+			pending []series.Block
+			cur     series.Block
+			ok      bool
+		}
+		for from := 0; from < len(keys); from += eachBatch {
+			batch := keys[from:min(from+eachBatch, len(keys))]
+			out := make([]copied, 0, len(batch))
+			c.bufMu.RLock()
+			// A slice that closed since the pending ones above were taken is in the pending blocks of
+			// the keys of this batch, read together with the block in progress: none is lost.
+			pend := buf.Pending(batch)
+			for _, key := range batch {
+				cp := copied{key: key}
+				for _, p := range pend[key] {
+					if !seen[closed{key, p.Start}] {
+						cp.pending = append(cp.pending, p)
+					}
+				}
+				cp.cur, cp.ok = buf.Get(key)
+				out = append(out, cp)
 			}
-			if b, ok := buf.Get(key); ok {
-				f(key, b)
+			c.bufMu.RUnlock()
+			for _, cp := range out {
+				for _, p := range cp.pending {
+					f(cp.key, p)
+				}
+				if cp.ok {
+					f(cp.key, cp.cur)
+				}
 			}
 		}
 	}
 	return nil
 }
+
+// releaseHeld ends the Hold of blocks once they are stored; with a reader of EachBlockUnder in progress it
+// waits for the readers that entered before it, not for those that come after. Only the keys and the starts
+// are kept for it. The caller holds bufMu.
+func (c *Cluster) releaseHeld(buf *series.Buffer, blocks []series.Keyed) {
+	if len(blocks) == 0 {
+		return
+	}
+	if len(c.active) == 0 {
+		buf.Unhold(blocks)
+		return
+	}
+	ids := make([]series.Keyed, len(blocks))
+	for i, k := range blocks {
+		ids[i] = series.Keyed{Key: k.Key, Start: k.Start}
+	}
+	c.deferred = append(c.deferred, deferredRelease{buf, ids, c.nextReader})
+}
+
+// beginRead is the entry of a reader of EachBlockUnder: it gets the next number and is active until endRead.
+func (c *Cluster) beginRead() int {
+	c.bufMu.Lock()
+	defer c.bufMu.Unlock()
+	reader := c.nextReader
+	c.nextReader++
+	if c.active == nil {
+		c.active = map[int]struct{}{}
+	}
+	c.active[reader] = struct{}{}
+	return reader
+}
+
+// endRead is the exit of a reader of EachBlockUnder: it applies, in order, the releases whose readers have all left.
+func (c *Cluster) endRead(reader int) {
+	c.bufMu.Lock()
+	defer c.bufMu.Unlock()
+	delete(c.active, reader)
+	oldest := -1
+	for id := range c.active {
+		if oldest < 0 || id < oldest {
+			oldest = id
+		}
+	}
+	n := 0
+	for n < len(c.deferred) && (oldest < 0 || oldest >= c.deferred[n].before) {
+		c.deferred[n].buf.Unhold(c.deferred[n].blocks)
+		n++
+	}
+	c.deferred = append(c.deferred[:0:0], c.deferred[n:]...)
+}
+
+// deferredRelease is a release of the blocks of a flush that waits for the readers that entered before it
+// (those numbered below before).
+type deferredRelease struct {
+	buf    *series.Buffer
+	blocks []series.Keyed
+	before int
+}
+
+// eachBatch is how many keys EachBlockUnder copies under one read lock of the buffers.
+const eachBatch = 1000
 
 // EachStoredBlockUnder is EachBlockUnder for the blocks the store holds: those
 // of the keys that start with prefix, not those in progress in memory.

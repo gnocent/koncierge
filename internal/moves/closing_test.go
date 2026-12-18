@@ -294,3 +294,55 @@ func TestACancellationDoesNotReorderAPartitionDone(t *testing.T) {
 		}
 	}
 }
+
+// A job that is closing takes no more commands on its throttle: the rate is not set on brokers
+// that the job is about to release.
+func TestTheRateOfAJobBeingCancelledIsRefused(t *testing.T) {
+	k := newRig(t, busy)
+	id := k.start(k.items("t"))
+	if err := k.r.Cancel(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.r.SetRate(k.ctx, "alice", id, 5555); !errors.Is(err, ErrState) {
+		t.Errorf("rate of a job being cancelled: %v", err)
+	}
+	if k.job(id).Rate == 5555 || k.audited("move.rate") != 0 {
+		t.Error("the rate was changed")
+	}
+}
+
+// A partition already cancelled is final: the cancellation does not put an order back on it.
+func TestACancellationDoesNotReorderAPartitionAlreadyCancelled(t *testing.T) {
+	k := newRig(t, sim.TopicSpec{Name: "t", Partitions: 3, RF: 3, RateMsgsPerSec: 1, MsgBytes: 1})
+	var items []store.MoveItem
+	for _, p := range k.topo.Topic("t").Partitions {
+		to := []int32{p.Replicas[1], p.Replicas[0], p.Replicas[2]}
+		items = append(items, store.MoveItem{Topic: "t", Partition: p.ID, Before: p.Replicas, After: to})
+	}
+	rec := &recording{Source: k.c}
+	k.r.src = rec
+	id := k.startKind("placement.leaders", "t", items)
+	if err := k.r.Pause(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.st.SetMoveItems(k.ctx, id, items[:1], store.ItemCancelled); err != nil {
+		t.Fatal(err)
+	}
+	other := []int32{items[0].Before[2], items[0].Before[0], items[0].Before[1]}
+	if err := k.c.Reassign("t", items[0].Partition, other); err != nil {
+		t.Fatal(err)
+	}
+	rec.sent = nil
+	if err := k.r.Cancel(k.ctx, "alice", id); err != nil {
+		t.Fatal(err)
+	}
+	k.run(id)
+	for _, m := range rec.sent {
+		if m.Partition == items[0].Partition {
+			t.Errorf("a move was sent on a partition cancelled: %+v", m)
+		}
+	}
+	if p := k.read().Topic("t").Partitions[0]; !slices.Equal(p.Replicas, other) {
+		t.Errorf("the order was touched: %v, want %v", p.Replicas, other)
+	}
+}

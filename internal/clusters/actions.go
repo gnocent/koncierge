@@ -424,6 +424,8 @@ type prepared struct {
 	keep func(fingerprint string)
 	// partial says that a rebalance stopped at the ceiling of partitions of a plan (set while the plan is computed).
 	partial bool
+	// budget says that it is the budget of the computation that ended it, not the ceiling.
+	budget bool
 	// scope is the part of the cluster that a rebalance is limited to; nil: the whole cluster.
 	scope *scopeSel
 	// content, for a message.produce, reads the messages of the gesture as an approver reads them: through

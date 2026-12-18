@@ -458,3 +458,81 @@ func TestExportSelectionIsRefusedWhenTheJournalFails(t *testing.T) {
 		t.Errorf("journal that fails: %d %s, want 503 audit_unavailable", status, out)
 	}
 }
+
+// gate is a source whose scan says it has begun, then waits until its context ends or it is released.
+type gate struct {
+	source.Source
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g gate) Scan(ctx context.Context, _ string, _ int32, _ int64, _ func(source.Record) bool) error {
+	g.entered <- struct{}{}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-g.release:
+		return nil
+	}
+}
+
+// Two exports at a time: the third is refused at once with 429, and goes through when one is done.
+func TestExportThirdAtOnceIsThrottled(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	g := gate{r.c.src, make(chan struct{}, 3), make(chan struct{})}
+	r.c.src = g
+	done := make(chan int, 2)
+	for range 2 {
+		go func() {
+			resp, err := http.Get(r.http.URL + ordersExport + "&offset=100")
+			if err != nil {
+				done <- -1
+				return
+			}
+			resp.Body.Close()
+			done <- resp.StatusCode
+		}()
+	}
+	<-g.entered
+	<-g.entered
+	status, body := r.rawGet(ordersExport + "&offset=100")
+	if status != 429 || !strings.Contains(string(body), `"throttled"`) {
+		t.Errorf("third export: %d %s", status, body)
+	}
+	close(g.release)
+	for range 2 {
+		if s := <-done; s != 200 {
+			t.Errorf("held export: %d", s)
+		}
+	}
+	if s, _ := r.rawGet(ordersExport + "&offset=100"); s != 200 {
+		t.Errorf("export after the others: %d", s)
+	}
+}
+
+// An export under way ends when the server is asked to stop, and gives no partial file.
+func TestExportEndsWhenTheServerStops(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	stop, stopped := context.WithCancel(context.Background())
+	defer stopped()
+	r.server.StopWith(stop)
+	g := gate{r.c.src, make(chan struct{}, 1), make(chan struct{})}
+	r.c.src = g
+	done := make(chan int, 1)
+	go func() {
+		resp, err := http.Get(r.http.URL + ordersExport + "&offset=100")
+		if err != nil {
+			done <- -1
+			return
+		}
+		resp.Body.Close()
+		done <- resp.StatusCode
+	}()
+	<-g.entered
+	stopped()
+	if s := <-done; s != http.StatusServiceUnavailable {
+		t.Errorf("export stopped by the server: %d, want 503", s)
+	}
+}

@@ -577,3 +577,48 @@ func TestAStopBetweenTheNotificationAndTheAlertRepeatsNothing(t *testing.T) {
 		t.Errorf("the alert stays: %+v", left)
 	}
 }
+
+// A stop during a send is not a failure of the channel: the line keeps its tries, nothing is said as
+// failed, and the next round sends it.
+func TestStopDuringASendCountsNoFailure(t *testing.T) {
+	r := newRig(t)
+	r.tick(lost)
+	r.clk.Advance(3 * time.Minute)
+	if err := r.e.Observe(r.ctx, "c", []diag.Issue{lost}, true); err != nil {
+		t.Fatal(err)
+	}
+	began, release := make(chan struct{}, 1), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		began <- struct{}{}
+		select {
+		case <-q.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	cfg := r.cfg
+	cfg.Webhook.URL = srv.URL
+	e := New(cfg, r.st, r.clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, stop := context.WithCancel(r.ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Deliver(ctx)
+	}()
+	<-began
+	stop()
+	<-done
+	due, err := r.st.Due(r.ctx, r.clk.Now().UnixMilli(), 10)
+	if err != nil || len(due) == 0 {
+		t.Fatalf("due: %+v %v", due, err)
+	}
+	for _, o := range due {
+		if o.Tries != 0 {
+			t.Errorf("line %d has %d tries after a stop", o.ID, o.Tries)
+		}
+	}
+	if journal, _ := r.st.AuditsOf(r.ctx, "c/", 10, 0); len(journal) != 0 {
+		t.Errorf("a stop is said as a failure: %+v", journal)
+	}
+}

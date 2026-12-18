@@ -1,9 +1,11 @@
 package collector
 
 import (
+	"sync"
 	"testing"
 
 	"koncierge/internal/series"
+	"koncierge/internal/source"
 )
 
 // closeAnHour puts three measures of two keys of a topic and of a key of another one in the coarse buffer
@@ -250,5 +252,132 @@ func TestAClosedSliceStoredWhileLastValuesAndSlotValuesReadIsNotLost(t *testing.
 	}
 	if row := got["k"]; len(row) != 1 || row[0] != 7 {
 		t.Errorf("SlotValues with the flush in the course of the read: %v", got)
+	}
+}
+
+// A reader whose callback is slow must not hold up the collection: EachBlockUnder calls f outside the
+// lock of the buffers, so a feed (which takes the write lock) finishes while f is blocked.
+func TestEachBlockUnderCallsItsCallbackOutsideTheLock(t *testing.T) {
+	r := newRig(t)
+	at := closeAnHour(r)
+	inF, release, fed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	readDone := make(chan error, 1)
+	go func() {
+		var once sync.Once
+		readDone <- r.coll.EachBlockUnder(r.ctx, KindEnd, "t/", StepCoarse, at-7200, at+7200, func(string, series.Block) {
+			once.Do(func() { close(inF) })
+			<-release
+		})
+	}()
+	<-inF
+	go func() {
+		r.coll.feed(&source.OffsetsSample{At: (at + 7300) * 1000, End: ends{"t": {0: 100}}}, false)
+		close(fed)
+	}()
+	<-fed // would never come if f ran under the read lock
+	close(release)
+	if err := <-readDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A slice that closes while a callback of the read is slow, and that a flush stores and releases meanwhile, is
+// still given to the reader: the release waits for it, and is applied when it leaves.
+func TestAFlushDuringASlowCallbackDoesNotTakeTheSliceFromTheReader(t *testing.T) {
+	r := newRig(t)
+	at := closeAnHour(r)
+	hour := at - at%3600
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var mu sync.Mutex
+	two := 0
+	done := make(chan error, 1)
+	go func() {
+		done <- r.coll.EachBlockUnder(r.ctx, KindEnd, "", StepCoarse, hour-3600, hour+7200+60, func(key string, b series.Block) {
+			once.Do(func() {
+				close(entered)
+				<-release
+			})
+			if v, ok := b.At(hour + 3600 + 60); ok && key == "u/0" && v == 15 {
+				mu.Lock()
+				two++
+				mu.Unlock()
+			}
+		})
+	}()
+	<-entered
+	r.coll.bufMu.Lock()
+	r.coll.coarseEnd.Add("u/0", hour+3600+60, 15)
+	r.coll.coarseEnd.Add("u/0", hour+7200+5, 16)
+	r.coll.bufMu.Unlock()
+	r.coll.flush(r.ctx) // writes the closed slices and would release them
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	n := two
+	mu.Unlock()
+	if n != 1 {
+		t.Errorf("u/0: the hour closed and stored during the read is read %d times, want once", n)
+	}
+	r.coll.bufMu.RLock()
+	left := r.coll.coarseEnd.Pending([]string{"u/0", "t/0"})
+	deferred := len(r.coll.deferred)
+	r.coll.bufMu.RUnlock()
+	if len(left) != 0 || deferred != 0 {
+		t.Errorf("after the last reader left, %d keys are still held and %d releases wait", len(left), deferred)
+	}
+}
+
+// A release that waits for the readers waits for those that entered before the flush, not for those that
+// came after: with readers that overlap without end, the blocks being written would never be let go.
+func TestAReleaseDoesNotWaitForTheReadersThatCameAfter(t *testing.T) {
+	r := newRig(t)
+	closeAnHour(r)
+	a := r.coll.beginRead()
+	r.coll.flush(r.ctx) // stores the closed hour, its release waits for A
+	b := r.coll.beginRead()
+	r.coll.bufMu.RLock()
+	held, waiting := len(r.coll.coarseEnd.Pending([]string{"t/0"})), len(r.coll.deferred)
+	r.coll.bufMu.RUnlock()
+	if held == 0 || waiting != 1 {
+		t.Fatalf("A is still there: %d blocks held and %d releases waiting, want some and 1", held, waiting)
+	}
+	r.coll.endRead(a)
+	r.coll.bufMu.RLock()
+	held, waiting = len(r.coll.coarseEnd.Pending([]string{"t/0"})), len(r.coll.deferred)
+	r.coll.bufMu.RUnlock()
+	if held != 0 || waiting != 0 {
+		t.Errorf("A left, B (after the flush) is there: %d blocks held and %d releases waiting, want none", held, waiting)
+	}
+	r.coll.endRead(b)
+}
+
+// The block in progress that a flush writes was never held: the release of that flush, which waited for a
+// reader, must not let go of the closed block that a later flush holds under the same key and start.
+func TestTheReleaseOfADirtyBlockDoesNotLetGoOfTheClosedOne(t *testing.T) {
+	r := newRig(t)
+	hour := start.Unix() - start.Unix()%3600
+	at := hour + 1800
+	r.coll.bufMu.Lock()
+	r.coll.coarseEnd.Add("t/0", at-60, 8)
+	r.coll.coarseEnd.Add("t/0", at, 10)
+	r.coll.bufMu.Unlock()
+	a := r.coll.beginRead()
+	r.coll.flush(r.ctx) // writes the hour in progress, as dirty
+	r.coll.bufMu.Lock()
+	r.coll.coarseEnd.Add("t/0", hour+3600+5, 14) // the hour closes
+	r.coll.bufMu.Unlock()
+	held := -1
+	r.coll.beforePut = func() { // the closed block is held and being written
+		r.coll.endRead(a)
+		r.coll.bufMu.RLock()
+		held = len(r.coll.coarseEnd.Pending([]string{"t/0"}))
+		r.coll.bufMu.RUnlock()
+	}
+	r.coll.flush(r.ctx)
+	if held == 0 {
+		t.Errorf("the closed block that is being written is no longer readable once the reader of the flush before left")
 	}
 }

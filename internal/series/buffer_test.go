@@ -413,3 +413,39 @@ func TestBufferHeldBlocksArePendingUntilReleased(t *testing.T) {
 		t.Errorf("after the release only the slice closed since stays: %d", len(got))
 	}
 }
+
+func TestBufferSweep(t *testing.T) {
+	b := NewBuffer(60, 3600)
+	// "old" is flushed (clean) in the hour 0, "dirty" has a measure not flushed, "closed" closed its hour 0.
+	b.Add("old", 100, 1)
+	b.Add("dirty", 100, 2)
+	b.Add("closed", 100, 3)
+	b.Add("closed", 3700, 4) // closes the block of hour 0, opens hour 1
+	b.Dirty()
+	b.Add("dirty", 200, 5)
+	b.Add("fresh", 3700, 6)
+	if n := b.Sweep(3600); n != 1 {
+		t.Fatalf("Sweep = %d, want only old", n)
+	}
+	keys := b.Keys()
+	sort.Strings(keys)
+	if fmt.Sprint(keys) != "[closed dirty fresh]" {
+		t.Fatalf("keys after Sweep = %v", keys)
+	}
+	if _, _, ok := b.Last("old"); ok {
+		t.Fatal("old is still there")
+	}
+	if p := b.Pending([]string{"closed"}); len(p["closed"]) != 1 {
+		t.Fatalf("the closed block must stay, got %v", p)
+	}
+	if got := b.Finished(); len(got) != 1 || got[0].Key != "closed" {
+		t.Fatalf("Finished = %v", got)
+	}
+	// A key that comes back starts a new entry.
+	if !b.Add("old", 7300, 9) {
+		t.Fatal("old must be accepted again")
+	}
+	if _, v, ok := b.Last("old"); !ok || v != 9 {
+		t.Fatalf("old = %v %v", v, ok)
+	}
+}

@@ -1046,6 +1046,11 @@ func (s *Service) Janitor(ctx context.Context) {
 		} else if n > 0 {
 			s.log.Debug("old audit entries purged", "count", n)
 		}
+		if n, err := s.st.PruneFinished(ctx, s.clock.Now().Add(-auditKept).UnixMilli()); err != nil {
+			s.log.Warn("purge finished jobs", "err", err)
+		} else if n > 0 {
+			s.log.Debug("old finished jobs and requests purged", "count", n)
+		}
 		if n, err := s.st.PurgeMessageDrafts(ctx, s.clock.Now().UnixMilli()-store.MessageDraftKeptMs); err != nil {
 			s.log.Warn("purge message drafts", "err", err)
 		} else if n > 0 {
@@ -1055,6 +1060,9 @@ func (s *Service) Janitor(ctx context.Context) {
 			s.log.Warn("purge sent messages", "err", err)
 		} else if n > 0 {
 			s.log.Debug("old sent messages purged", "count", n)
+		}
+		if err := s.st.ReclaimPages(ctx); err != nil {
+			s.log.Warn("reclaim free pages", "err", err)
 		}
 	}
 }

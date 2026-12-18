@@ -2,6 +2,7 @@ package clusters
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"koncierge/internal/api"
 	"koncierge/internal/model"
@@ -80,6 +82,8 @@ type placementView struct {
 // partialPlan says that a rebalance stopped at the most partitions that a plan moves.
 type partialPlan struct {
 	Limit int `json:"limit"`
+	// Budget is set when the plan stopped because the computation hit its budget, not the ceiling of partitions.
+	Budget bool `json:"budget,omitempty"`
 }
 
 // rebalanceLimit is the most partitions that a rebalance moves in one plan; a variable so that a test lowers it.
@@ -175,23 +179,43 @@ func rated(by []placement.Criterion) bool {
 // plan of more, or better.
 func sparesMuch(less, more int64) bool { return more > 0 && less*5 <= more*4 }
 
+// looserKey is the key of the wide plan: all the request that shapes the plan (the ceilings too), and the size of the cluster.
+func looserKey(cluster string, b actionBody, pc placement.Cluster) string {
+	key, _ := json.Marshal([]any{cluster, b.Kind, b.Criteria, b.Within, b.Avoid, b.CapCPU, b.CapNet, len(pc.Partitions), len(pc.Brokers)})
+	return string(key)
+}
+
 // looserOf plans a rebalance on criteria wider than by, to say what a wider
 // tolerance would spare to the one of a plan that copies main.Bytes. It gives
 // nil when nothing widens or the gain is small.
-func looserOf(pc placement.Cluster, by []placement.Criterion, main placementView) *looserPlan {
+func looserOf(key string, pc placement.Cluster, by []placement.Criterion, main placementView) *looserPlan {
 	wider, widened, ok := placement.Looser(by)
 	if !ok {
 		return nil
 	}
-	list, _ := placement.Rebalance(pc, wider...)
-	var bytes int64
-	for _, m := range list {
-		bytes += m.Bytes
+	now := placementNow()
+	looserKeepsMu.Lock()
+	kept, found := looserKeeps[key]
+	looserKeepsMu.Unlock()
+	if !found || now.Sub(kept.at) > looserLife {
+		list, _ := rebalanceWide(pc, wider...)
+		kept = looserKept{count: len(list), at: now}
+		for _, m := range list {
+			kept.bytes += m.Bytes
+		}
+		looserKeepsMu.Lock()
+		for k, e := range looserKeeps {
+			if now.Sub(e.at) > looserLife {
+				delete(looserKeeps, k)
+			}
+		}
+		looserKeeps[key] = kept
+		looserKeepsMu.Unlock()
 	}
-	if !sparesMuch(bytes, main.Bytes) {
+	if !sparesMuch(kept.bytes, main.Bytes) {
 		return nil
 	}
-	return &looserPlan{widened.Name, percent(widened.Tolerance), len(list), bytes}
+	return &looserPlan{widened.Name, percent(widened.Tolerance), kept.count, kept.bytes}
 }
 
 // leaderSpread is the gap between the brokers alive that lead the most and the
@@ -218,7 +242,8 @@ type keptPlan struct {
 	fingerprint string
 	moves       []placement.Move
 	refused     []placement.Refusal
-	partial     bool        // the plan stopped at the ceiling of partitions of a plan
+	partial     bool        // the plan stopped at the ceiling of partitions of a plan, or on the budget of its computation
+	budget      bool        // ... and it is the budget
 	elect       []keptElect // a demotion: the partitions whose first replica is already elsewhere, an election alone delivers them
 }
 
@@ -231,24 +256,78 @@ type keptElect struct {
 	Replicas  []int32 `json:"replicas"`
 }
 
+// The plans kept: a preview must not overwrite another one of the same cluster, so each cluster keeps up to
+// keptPlansPerCluster of them, by fingerprint, for keptPlanLife.
+const (
+	keptPlansPerCluster = 8
+	keptPlanLife        = store.ApprovalTTL // an approval may come that long after the preview
+	looserLife          = 2 * time.Minute
+)
+
+// placementNow is the clock of the kept plans, set by the tests.
+var placementNow = time.Now
+
+type keptEntry struct {
+	plan keptPlan
+	at   time.Time
+}
+
 var (
-	keptPlans   = map[string]keptPlan{}
+	keptPlans   = map[string][]keptEntry{} // by cluster, the oldest first
 	keptPlansMu sync.Mutex
 )
 
-func keepPlan(cluster string, plan keptPlan) {
+func keepPlan(cluster, fingerprint string, plan keptPlan) {
+	plan.fingerprint = fingerprint
 	keptPlansMu.Lock()
 	defer keptPlansMu.Unlock()
-	keptPlans[cluster] = plan
+	now := placementNow()
+	list := slices.DeleteFunc(keptPlans[cluster], func(e keptEntry) bool {
+		return e.plan.fingerprint == fingerprint || now.Sub(e.at) > keptPlanLife
+	})
+	list = append(list, keptEntry{plan, now})
+	if len(list) > keptPlansPerCluster {
+		list = list[len(list)-keptPlansPerCluster:]
+	}
+	keptPlans[cluster] = list
 }
+
+// keptPlanOf gives the plan of a cluster kept under a fingerprint, if it is not too old.
+func keptPlanOf(cluster, fingerprint string) (keptPlan, bool) {
+	keptPlansMu.Lock()
+	defer keptPlansMu.Unlock()
+	for _, e := range keptPlans[cluster] {
+		if e.plan.fingerprint == fingerprint && placementNow().Sub(e.at) <= keptPlanLife {
+			return e.plan, true
+		}
+	}
+	return keptPlan{}, false
+}
+
+// rebalanceWide plans the wide rebalance; a variable so that a test counts the calls.
+var rebalanceWide = placement.Rebalance
+
+// looserKept is the wide plan of a request, kept a short while: the fingerprint of a preview changes with the moves,
+// the request does not.
+type looserKept struct {
+	count int
+	bytes int64
+	at    time.Time
+}
+
+var (
+	looserKeeps   = map[string]looserKept{}
+	looserKeepsMu sync.Mutex
+)
 
 // planKeptFor gives the plan seen, with what it refused, when the cluster is
 // still where it found it and every broker it goes to is still there.
 func planKeptFor(cluster, fingerprint string, pc placement.Cluster) (keptPlan, bool) {
-	keptPlansMu.Lock()
-	kept := keptPlans[cluster]
-	keptPlansMu.Unlock()
-	if fingerprint == "" || kept.fingerprint != fingerprint {
+	if fingerprint == "" {
+		return keptPlan{}, false
+	}
+	kept, found := keptPlanOf(cluster, fingerprint)
+	if !found {
 		return keptPlan{}, false
 	}
 	from := make(map[source.PartitionRef]placement.Partition, len(pc.Partitions))
@@ -407,14 +486,18 @@ func planMoves(ctx context.Context, c *Cluster, topo *source.Topology, b actionB
 	kept, seen := planKeptFor(c.Cfg.ID, b.seen, pc)
 	if !seen {
 		kept.moves, kept.refused = compute(pc)
-		kept.partial = p.partial
+		kept.partial, kept.budget = p.partial, p.budget
 	}
 	list, refused := kept.moves, kept.refused
 	view := viewOf(pc, list, rate)
 	if kept.partial {
 		// Said as such: the plan is a part of the work, a second plan made once it has run finds the rest.
-		view.Partial = &partialPlan{Limit: rebalanceLimit}
-		p.plan.Warnings = append(p.plan.Warnings, note{Code: "plan_partial", Detail: strconv.Itoa(rebalanceLimit)})
+		view.Partial = &partialPlan{Limit: rebalanceLimit, Budget: kept.budget}
+		if kept.budget {
+			p.plan.Warnings = append(p.plan.Warnings, note{Code: "plan_partial_budget"})
+		} else {
+			p.plan.Warnings = append(p.plan.Warnings, note{Code: "plan_partial", Detail: strconv.Itoa(rebalanceLimit)})
+		}
 	}
 	// What is computed (the spreads, the looser plan) is the part; what is judged (the disks, the blockers) is the cluster.
 	calc := pc
@@ -444,7 +527,7 @@ func planMoves(ctx context.Context, c *Cluster, topo *source.Topology, b actionB
 	// Said at the preview only: a plan that runs is the plan seen, and the
 	// execution does not need it twice.
 	if b.Kind == actRebalance && b.seen == "" && view.Bytes > 0 {
-		view.Looser = looserOf(calc, b.Criteria, view)
+		view.Looser = looserOf(looserKey(c.Cfg.ID, b, pc), calc, b.Criteria, view)
 	}
 	if by := b.Criteria; len(by) > 0 || b.Kind == actRebalance {
 		if len(by) == 0 {
@@ -466,8 +549,7 @@ func planMoves(ctx context.Context, c *Cluster, topo *source.Topology, b actionB
 		Rate  int64
 	}{list, rate}
 	p.keep = func(fingerprint string) {
-		kept.fingerprint = fingerprint
-		keepPlan(c.Cfg.ID, kept)
+		keepPlan(c.Cfg.ID, fingerprint, kept)
 	}
 	blockers := moveBlockers(ctx, c, topo, pc, view, refused)
 	// A return that copies nothing (the same brokers in another order) shares no throttle and no bandwidth with a move that is
@@ -613,8 +695,8 @@ func planOfKind(ctx context.Context, c *Cluster, topo *source.Topology, b action
 			if sel != nil {
 				pc = sel.reduce(pc)
 			}
-			moves, refused, partial := placement.RebalanceScoped(pc, rebalanceLimit, b.Criteria...)
-			p.partial = partial
+			moves, refused, partial := placement.RebalanceWhy(pc, rebalanceLimit, b.Criteria...)
+			p.partial, p.budget = partial != "", partial == placement.PartialBudget
 			return moves, refused
 		}, nil
 	case actDrain:

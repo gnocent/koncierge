@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"koncierge/internal/moves"
 	"koncierge/internal/placement"
@@ -311,7 +312,7 @@ func TestDemoteRunCancelledLeavesTheOrders(t *testing.T) {
 // (F3a review 2, N13: this attention changed on purpose).
 func TestDemoteRunAnElectionIsKeptOnlyOnTheStateSeen(t *testing.T) {
 	pc := placement.Cluster{Partitions: []placement.Partition{{Topic: "t", ID: 0, Replicas: []int32{1, 2, 3}, Leader: 2}}}
-	keepPlan("k", keptPlan{fingerprint: "f", elect: []keptElect{{"t", 0, 2, []int32{1, 2, 3}}}})
+	keepPlan("k", "f", keptPlan{elect: []keptElect{{"t", 0, 2, []int32{1, 2, 3}}}})
 	if _, ok := planKeptFor("k", "f", pc); !ok {
 		t.Fatal("the state seen does not keep the plan")
 	}
@@ -342,5 +343,107 @@ func TestDemoteAuditTellsTheBrokersAway(t *testing.T) {
 	got, _ := p.extra["away"].([]int32)
 	if len(got) != 1 || got[0] != away {
 		t.Fatalf("away of the audit: %v, want [%d]", p.extra["away"], away)
+	}
+}
+
+// Two previews of one cluster keep their plans apart: the run of the first finds its own plan, not the last one seen.
+func TestKeptPlansAreKeptByFingerprint(t *testing.T) {
+	pc := placement.Cluster{Partitions: []placement.Partition{{Topic: "t", ID: 0, Replicas: []int32{1, 2, 3}, Leader: 2}}}
+	e := []keptElect{{"t", 0, 2, []int32{1, 2, 3}}}
+	keepPlan("kept-two", "a", keptPlan{elect: e, partial: true})
+	keepPlan("kept-two", "b", keptPlan{elect: e})
+	keepPlan("kept-other", "a", keptPlan{elect: e})
+	if got, ok := planKeptFor("kept-two", "a", pc); !ok || !got.partial || got.fingerprint != "a" {
+		t.Errorf("the first preview does not find its plan: %+v %v", got, ok)
+	}
+	if got, ok := planKeptFor("kept-two", "b", pc); !ok || got.partial {
+		t.Errorf("the second preview does not find its plan: %+v %v", got, ok)
+	}
+	if _, ok := planKeptFor("kept-other", "b", pc); ok {
+		t.Error("a plan of another cluster is taken")
+	}
+	if _, ok := planKeptFor("kept-two", "", pc); ok {
+		t.Error("an empty fingerprint finds a plan")
+	}
+}
+
+func TestKeptPlansAreEvictedAndExpire(t *testing.T) {
+	pc := placement.Cluster{}
+	now := time.Unix(1_000_000, 0)
+	placementNow = func() time.Time { return now }
+	defer func() { placementNow = time.Now }()
+	for i := range keptPlansPerCluster + 1 {
+		keepPlan("kept-many", strconv.Itoa(i), keptPlan{})
+		now = now.Add(time.Second)
+	}
+	if _, ok := planKeptFor("kept-many", "0", pc); ok {
+		t.Error("the oldest plan is still kept beyond the limit")
+	}
+	if _, ok := planKeptFor("kept-many", "1", pc); !ok {
+		t.Error("the second oldest plan was evicted")
+	}
+	now = now.Add(keptPlanLife)
+	if _, ok := planKeptFor("kept-many", "8", pc); ok {
+		t.Error("a plan older than its life is kept")
+	}
+}
+
+// Two previews of one request compute the wide plan once; after its life, again.
+func TestLooserIsComputedOnceForARequest(t *testing.T) {
+	calls := 0
+	rebalanceWide = func(c placement.Cluster, by ...placement.Criterion) ([]placement.Move, []placement.Refusal) {
+		calls++
+		return nil, nil
+	}
+	defer func() { rebalanceWide = placement.Rebalance }()
+	now := time.Unix(2_000_000, 0)
+	placementNow = func() time.Time { return now }
+	defer func() { placementNow = time.Now }()
+	by := slices.Clone(placement.DefaultCriteria)
+	main := placementView{Bytes: 100}
+	for range 2 {
+		looserOf("req-one", placement.Cluster{}, by, main)
+	}
+	if calls != 1 {
+		t.Errorf("%d wide plans for two identical previews", calls)
+	}
+	looserOf("req-two", placement.Cluster{}, by, main)
+	if calls != 2 {
+		t.Errorf("another request shares the wide plan: %d calls", calls)
+	}
+	now = now.Add(looserLife + time.Second)
+	looserOf("req-one", placement.Cluster{}, by, main)
+	if calls != 3 {
+		t.Errorf("the wide plan outlived its life: %d calls", calls)
+	}
+}
+
+// Two previews that differ by a ceiling are two requests: the wide plan is not shared between them.
+func TestLooserKeyHoldsTheCeilings(t *testing.T) {
+	pc := placement.Cluster{}
+	base := actionBody{Kind: actRebalance}
+	cpu, net := base, base
+	cpu.CapCPU, net.CapNet = 60, 1_000_000
+	keys := map[string]bool{}
+	for _, b := range []actionBody{base, cpu, net} {
+		keys[looserKey("c1", b, pc)] = true
+	}
+	if len(keys) != 3 {
+		t.Errorf("%d keys for three requests that differ by a ceiling", len(keys))
+	}
+	if looserKey("c1", base, pc) != looserKey("c1", base, pc) {
+		t.Error("one request, two keys")
+	}
+}
+
+// An approval given an hour after the preview still finds its plan: the plans are kept as long as an approval waits.
+func TestKeptPlanOutlivesHalfAnHour(t *testing.T) {
+	now := time.Unix(3_000_000, 0)
+	placementNow = func() time.Time { return now }
+	defer func() { placementNow = time.Now }()
+	keepPlan("kept-hour", "f", keptPlan{})
+	now = now.Add(time.Hour)
+	if _, ok := planKeptFor("kept-hour", "f", placement.Cluster{}); !ok {
+		t.Error("a plan is lost an hour after its preview")
 	}
 }

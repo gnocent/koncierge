@@ -14,7 +14,7 @@ deviennent une demande. Le compteur du menu montre les demandes en attente que t
 
 Une demande montre deux aperçus : celui fait au moment de la demande, et celui recalculé maintenant sur une lecture fraîche.
 Un bandeau dit quand ils diffèrent. Ce qu'on approuve, c'est l'aperçu d'à présent : si le cluster a bougé, Koncierge refuse
-et le dit.
+et le dit. Le plan d'une demande reste retrouvé par son empreinte pendant 24 h, même après d'autres aperçus.
 
 ## Ce que tu peux faire
 

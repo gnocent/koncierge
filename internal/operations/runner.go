@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -65,6 +66,8 @@ type Runner struct {
 	expected []ExpectedAlert
 	dirty    bool
 	endedBy  string // how the operation being ended ends, for its report
+	// afterRead is a test hook: called in Step between the first read of the operations and the lock.
+	afterRead func()
 }
 
 // New gives the runner of a cluster.
@@ -105,7 +108,25 @@ func (r *Runner) Current() (State, bool) {
 	if r.st == nil {
 		return State{}, false
 	}
-	return *r.st, true
+	return r.st.clone(), true
+}
+
+// clone is a copy that shares no array with the state: Mark writes into the units of the runner's own.
+func (s *State) clone() State {
+	c := *s
+	c.Defs = slices.Clone(s.Defs)
+	for i := range c.Defs {
+		c.Defs[i].Brokers = slices.Clone(c.Defs[i].Brokers)
+	}
+	c.Units = slices.Clone(s.Units)
+	c.Within = slices.Clone(s.Within)
+	c.Beyond = slices.Clone(s.Beyond)
+	c.Samples = slices.Clone(s.Samples)
+	c.Advice.Touch = slices.Clone(s.Advice.Touch)
+	c.Advice.Beyond = slices.Clone(s.Advice.Beyond)
+	c.Advice.Go = slices.Clone(s.Advice.Go)
+	c.Advice.Candidates = slices.Clone(s.Advice.Candidates)
+	return c
 }
 
 // Step does what the clock and the latest capture ask: starts a programmed operation whose time came, ends one whose deadline
@@ -120,18 +141,30 @@ func (r *Runner) Step(ctx context.Context) error {
 	// The input is built out of the lock, and only when an operation needs it and the capture is a new one.
 	var in diag.Input
 	var have bool
+	first := make(map[int64]bool, len(ops))
+	for _, op := range ops {
+		first[op.ID] = true
+	}
 	for _, op := range ops {
 		if op.Active() || (op.Programmed() && now >= op.Start) {
 			in, have = r.fetch(ctx)
 			break
 		}
 	}
+	if r.afterRead != nil {
+		r.afterRead()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// An operation may have ended (End, a person) since the first read: what is applied is what the base says under the lock.
+	if ops, err = r.d.Store.LiveOperations(ctx, r.d.Cluster); err != nil {
+		return err
+	}
 	var active *store.Operation
 	for i := range ops {
 		op := ops[i]
-		if op.Programmed() && now >= op.Start && now < op.End {
+		// An operation that appeared since the first read has no input (have is false, Before would stay empty): it starts at the next step.
+		if op.Programmed() && now >= op.Start && now < op.End && (have || first[op.ID]) {
 			if err := r.start(ctx, &op, now, in, have); err != nil {
 				return err
 			}

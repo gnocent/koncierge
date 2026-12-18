@@ -22,7 +22,7 @@ Optional readings (the groups' commit stream, controllers' log, ACLs, share grou
 
 - **Memory**: about 0.7 to 0.9 GiB resident at 100,000 partitions on the simulator, up to 1.1 GiB against a real Kafka of 12 brokers. Plan 1 to 2 GiB, more if the history is long.
 - **Disk**: the history follows a weekly sawtooth, with 15 to 22 days kept for a retention of 15 days. At full size the highest point is
-  about 13 to 15 GiB (extrapolated from five days of measures, not measured beyond). Leave room for a rewrite of a week and for a backup.
+  about 13 to 15 GiB (extrapolated from five days of measures, not measured beyond). Leave room for a rewrite of a week and for a backup. The databases give their free pages back to the disk (incremental `auto_vacuum`). A database that exists already is converted once, at the first start of 0.45, and only if the disk has twice its size free; the log says when the conversion begins and how long it took, or why it waits for the next start.
 - **CPU**: the groups' commit stream took 0.13 core at 100,000 partitions (2,004 groups).
 
 ## What the disk receives

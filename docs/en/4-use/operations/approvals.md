@@ -13,7 +13,7 @@ States: Pending, Running, Executed, Failed, Refused, Withdrawn, Expired (24 h wi
 ## How to read it
 
 A request shows two previews: the one made at request time, and the one computed again now on a fresh reading. A banner
-says when they differ. What is approved is the preview of now: if the cluster moved, Koncierge refuses and says so.
+says when they differ. What is approved is the preview of now: if the cluster moved, Koncierge refuses and says so. The plan of a request stays found by its fingerprint for 24 h, even after other previews.
 
 ## What you can do
 

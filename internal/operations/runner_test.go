@@ -190,3 +190,64 @@ func TestRunnerAdviceGoesStaleWithoutNewCapture(t *testing.T) {
 	st, _ = g.r.Current()
 	must(t, st.Advice.Kind == AdviceStale, "%+v", st.Advice)
 }
+
+// Mark writes into the units of the runner while Current copies them: no shared array (run under -race).
+func TestRunnerCurrentSharesNothingWithMark(t *testing.T) {
+	g := newRig(t)
+	g.declare(1000, 100_000, "machine")
+	g.step()
+	g.f.at = 2000
+	g.step()
+	st, ok := g.r.Current()
+	must(t, ok && len(st.Units) > 0, "%+v", st)
+	unit := st.Units[0].Unit
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 50 {
+			if _, ok := g.r.Current(); !ok {
+				return
+			}
+		}
+	}()
+	if err := g.r.Mark(context.Background(), g.id, unit, "u"); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	must(t, st.Units[0].State != store.UnitMarked, "the copy taken before moved: %+v", st.Units[0])
+	now, _ := g.r.Current()
+	must(t, now.Units[0].State == store.UnitMarked, "%+v", now.Units[0])
+}
+
+// A person ends the operation between the read of the step and its lock: the step does not bring it back.
+func TestRunnerStepSeesAnEndBetweenReadAndLock(t *testing.T) {
+	g := newRig(t)
+	g.declare(1000, 100_000, "machine")
+	g.step()
+	g.f.at = 2000
+	g.r.afterRead = func() {
+		g.r.afterRead = nil
+		if ended, err := g.r.End(context.Background(), g.id, "p"); err != nil || !ended {
+			t.Errorf("End: %v %v", ended, err)
+		}
+	}
+	g.step()
+	must(t, !g.op().Active() && g.op().EndedBy == store.OperationEndedByPerson, "%+v", g.op())
+	if _, ok := g.r.Current(); ok {
+		t.Fatal("the ended operation is current again")
+	}
+}
+
+// An operation declared between the read of the step and its lock has no input read for it: it is not started at that step
+// (Before would stay empty), it is at the next one.
+func TestRunnerStartsAnOperationDeclaredBetweenReadAndLockAtTheNextStep(t *testing.T) {
+	g := newRig(t)
+	g.r.afterRead = func() {
+		g.r.afterRead = nil
+		g.declare(500, 100_000, "machine")
+	}
+	g.step()
+	must(t, g.op().Programmed(), "started at the step that did not read the input: %+v", g.op())
+	g.step()
+	must(t, g.op().Active() && len(g.op().Before) > 0, "%+v", g.op())
+}

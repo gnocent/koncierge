@@ -34,7 +34,7 @@ minimum time. Nothing is written before the confirmation; emptying a broker and 
 running job can be paused, resumed or cancelled.
 
 Rules Koncierge keeps: replicas stay as spread over racks and hosts as Kafka would place them, and a plan that takes a disk
-past 90 % is refused.
+past 90 % is refused. A plan kept to run or to be approved is found again by its fingerprint for 24 h, even after other previews. The wider plan that says what a looser tolerance would gain is computed once per request for 2 minutes. The leveler has a computation budget: a plan it cuts short says "computation budget reached", apart from the ceiling of partitions. The rate of a move can be changed only while it runs or is paused.
 
 ## Shortcuts
 

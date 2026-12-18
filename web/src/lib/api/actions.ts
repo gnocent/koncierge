@@ -477,7 +477,7 @@ export interface PlacementView {
   /** How long the plan should take: a floor, and a high bound when a past job gives one. */
   estimate?: PlanEstimate;
   /** A rebalance that stopped at the ceiling of partitions of a plan. */
-  partial?: { limit: number };
+  partial?: { limit: number; budget?: boolean };
   /** A rebalance limited to a part of the cluster: which, and how much of the cluster it is. */
   scope?: ScopeView;
   /** The brokers a rebalance was asked to send nothing to. */

@@ -10,6 +10,10 @@ import (
 	"koncierge/internal/source"
 )
 
+// exportSlots bounds the exports running at once (each holds up to 50 MiB): the third is refused
+// at once with 429 throttled.
+var exportSlots = make(chan struct{}, 2)
+
 // messagesExport reads a window of one partition in one request, for a file: the
 // same readings as /messages (same rights, filters, masking and window), chained
 // from next until the end of the log, the bound until, exportMessages messages kept,
@@ -26,12 +30,22 @@ func (h *handlers) messagesExport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	select {
+	case exportSlots <- struct{}{}:
+		defer func() { <-exportSlots }()
+	default:
+		h.s.Fail(w, r, api.Error(http.StatusTooManyRequests, "throttled", "two exports are running: try again when one is done"))
+		return
+	}
 	q := r.URL.Query()
 	// Taken before the masking: a change of the masking ends this export, which is given whole or not
 	// at all (see MaskingWatch).
 	gone := h.reg.MaskingWatch()
 	mv := h.maskView(r, topic)
-	ctx, cancel := context.WithTimeout(r.Context(), exportBudget)
+	// The flow ends with the request and with the server's stop; the loss of the client stays read on r.Context().
+	flow, end := h.s.Stream(r)
+	defer end()
+	ctx, cancel := context.WithTimeout(flow, exportBudget)
 	defer cancel()
 	wctx, wcancel := context.WithTimeout(ctx, scanBudget)
 	from, until, err := h.resolveWindow(wctx, r, c, topic, partition)
@@ -91,6 +105,10 @@ func (h *handlers) messagesExport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if (stopped == "error" || stopped == "time") && flow.Err() != nil && r.Context().Err() == nil {
+		// The server is stopping, not the cluster failing: a 503, and no partial export given as whole.
+		stopped, failure = "server_stopping", nil
+	}
 	if stopped != "client_left" && maskingChanged(gone) {
 		stopped, failure = "masking_changed", nil
 	}
@@ -110,6 +128,9 @@ func (h *handlers) messagesExport(w http.ResponseWriter, r *http.Request) {
 		return
 	case "error":
 		h.s.Fail(w, r, api.Error(http.StatusBadGateway, "cluster_unreachable", failure.Error()))
+		return
+	case "server_stopping":
+		h.s.Fail(w, r, api.Error(http.StatusServiceUnavailable, "server_stopping", "the server is stopping: the export is not given, try again when it is back"))
 		return
 	case "masking_changed":
 		h.s.Fail(w, r, api.Error(http.StatusConflict, "masking_changed", maskingMessage))

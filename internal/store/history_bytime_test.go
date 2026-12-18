@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,5 +354,173 @@ func TestAWeekCompactedBeforeItsConversionIsCompactedAgain(t *testing.T) {
 	}
 	if err := d.r.QueryRowContext(ctx, `SELECT COUNT(*) FROM meta WHERE key = 'compacted'`).Scan(&compacted); err != nil || compacted != 1 {
 		t.Errorf("%d marks of compaction after Compact, %v", compacted, err)
+	}
+}
+
+// openBlocked opens a history on a week file of the old key and holds the opener of that week, outside
+// h.mu, until release is closed. started is closed when the opener is held.
+func openBlocked(t *testing.T) (h *History, wk Week, started chan struct{}, release chan struct{}, openings *atomic.Int32) {
+	t.Helper()
+	begin := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
+	dir, _, _ := oldWeekFile(t, begin)
+	h, err := OpenHistory(context.Background(), dir, "c", clock.NewManual(begin.Add(24*time.Hour)), config.Retention{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	// OpenHistory opened the latest week already: forget it, so that the readers open it again.
+	h.mu.Lock()
+	for k, d := range h.weeks {
+		d.close()
+		delete(h.weeks, k)
+	}
+	h.mu.Unlock()
+	started, release, openings = make(chan struct{}), make(chan struct{}), new(atomic.Int32)
+	h.openHook = func(string) {
+		if openings.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+	}
+	return h, WeekOf(begin.UnixMilli()), started, release, openings
+}
+
+// Two readers of a week to convert: one opening and one conversion, both get the same database.
+func TestTwoReadersOfAWeekToConvertOpenItOnce(t *testing.T) {
+	ctx := context.Background()
+	h, wk, started, release, openings := openBlocked(t)
+	// The opener is held by its hook until the second reader has found the week being opened and is about to wait.
+	entered := make(chan struct{})
+	h.waitHook = func(string) { close(entered) }
+	var wg sync.WaitGroup
+	got := make([]*weekDB, 2)
+	errs := make([]error, 2)
+	read := func(i int) {
+		defer wg.Done()
+		got[i], errs[i] = h.week(ctx, wk, false)
+	}
+	wg.Add(1)
+	go read(0)
+	<-started
+	wg.Add(1)
+	go read(1)
+	<-entered
+	close(release)
+	wg.Wait()
+	for i := range got {
+		if errs[i] != nil || got[i] == nil {
+			t.Fatalf("reader %d: %v %v", i, got[i], errs[i])
+		}
+	}
+	if got[0] != got[1] {
+		t.Fatal("the two readers got two databases")
+	}
+	if n := openings.Load(); n != 1 {
+		t.Fatalf("%d openings, want 1", n)
+	}
+	var v int
+	if err := got[0].r.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil || v != len(weekSchema) {
+		t.Fatalf("schema step %d, %v", v, err)
+	}
+}
+
+// The list of the weeks answers while a week is being converted, and a reader whose context ends gives
+// the hand back without cancelling the conversion.
+func TestWeekListAnswersDuringAConversionAndAReaderMayLeave(t *testing.T) {
+	h, wk, started, release, _ := openBlocked(t)
+	ctx := context.Background()
+	opener := make(chan error, 1)
+	go func() {
+		d, err := h.week(ctx, wk, false)
+		if err == nil && d == nil {
+			err = context.Canceled
+		}
+		opener <- err
+	}()
+	<-started
+	if l := h.weekList(); len(l) != 1 || l[0].Key != wk.Key {
+		t.Fatalf("weekList during the conversion: %v", l)
+	}
+	if n := len(h.Weeks()); n != 1 {
+		t.Fatalf("Weeks during the conversion: %d", n)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if d, err := h.week(gone, wk, false); d != nil || err != context.Canceled {
+		t.Fatalf("a reader that left: %v %v", d, err)
+	}
+	close(release)
+	if err := <-opener; err != nil {
+		t.Fatalf("the conversion: %v", err)
+	}
+	if d, err := h.week(ctx, wk, false); d == nil || err != nil {
+		t.Fatalf("after the conversion: %v %v", d, err)
+	}
+}
+
+// When nothing serializes a reader and the retention (the archive cut): a week deleted during its opening is not
+// published (no phantom week in the list), no file is left, and the reader gets "no week".
+func TestAWeekDeletedDuringItsOpeningIsNotPublished(t *testing.T) {
+	ctx := context.Background()
+	h, wk, started, release, _ := openBlocked(t)
+	type res struct {
+		d   *weekDB
+		err error
+	}
+	out := make(chan res, 1)
+	go func() {
+		d, err := h.week(ctx, wk, false)
+		out <- res{d, err}
+	}()
+	<-started
+	if err := h.deleteWeek(wk); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if r := <-out; r.d != nil || r.err != nil {
+		t.Fatalf("the reader of a deleted week: %v %v", r.d, r.err)
+	}
+	if l := h.weekList(); len(l) != 0 {
+		t.Fatalf("weekList after the deletion: %v", l)
+	}
+	h.mu.Lock()
+	n := len(h.weeks)
+	h.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d weeks held after the deletion", n)
+	}
+	files, _ := filepath.Glob(filepath.Join(h.dir, wk.Key+".db*"))
+	if len(files) != 0 {
+		t.Fatalf("files left: %v", files)
+	}
+}
+
+// Close during the opening of a week: the opener closes the database it opened and says so, nothing is held;
+// a later call opens the week again (a closed history is not final: the files are only closed).
+func TestCloseDuringAnOpeningLeavesNothingOpenAndALaterCallOpensAgain(t *testing.T) {
+	ctx := context.Background()
+	h, wk, started, release, _ := openBlocked(t)
+	out := make(chan error, 1)
+	go func() {
+		_, err := h.week(ctx, wk, false)
+		out <- err
+	}()
+	<-started
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-out; err == nil || !strings.Contains(err.Error(), "history closed") {
+		t.Fatalf("the opener of a week closed under it: %v", err)
+	}
+	h.mu.Lock()
+	n := len(h.weeks)
+	h.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d weeks held after Close", n)
+	}
+	h.openHook = nil
+	if d, err := h.week(ctx, wk, false); err != nil || d == nil {
+		t.Fatalf("the week opened again after Close: %v %v", d, err)
 	}
 }

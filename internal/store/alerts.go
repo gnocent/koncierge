@@ -461,15 +461,15 @@ func (s *Store) notify(ctx context.Context, cluster string, channels []string, p
 // dueQuery is the reading of Due: the earlier notifications of an alert on
 // a channel are found through alert_outbox_alert, whose expressions it names
 // as the index does.
-const dueQuery = `SELECT id, channel, payload, tries FROM alert_outbox o WHERE next_at <= ? AND NOT EXISTS (
+const dueQuery = `SELECT id, channel, payload, tries FROM (SELECT o.id, o.channel, o.payload, o.tries, ROW_NUMBER() OVER (PARTITION BY o.channel ORDER BY o.id) AS rn FROM alert_outbox o WHERE next_at <= ? AND NOT EXISTS (
 		SELECT 1 FROM alert_outbox w WHERE w.channel = o.channel
 			AND json_extract(w.payload, '$.cluster') = json_extract(o.payload, '$.cluster')
 			AND json_extract(w.payload, '$.id') = json_extract(o.payload, '$.id')
 			AND w.id < o.id AND w.next_at > ?
 			AND NOT (w.held = 1 AND json_extract(o.payload, '$.severity') = 'severe' AND json_extract(o.payload, '$.phase') IN ('end', 'event')) -- a severe end or event does not wait for the end of the hour; a start or a comment keeps the order
-	) ORDER BY id LIMIT ?`
+	)) WHERE rn <= ? ORDER BY id`
 
-// Due lists what is to be sent at now, oldest first. A notification waiting for
+// Due lists what is to be sent at now, oldest first, at most limit lines by channel. A notification waiting for
 // its next try holds the later ones of its alert: a channel gets them in order.
 func (s *Store) Due(ctx context.Context, now int64, limit int) ([]Outgoing, error) {
 	var out []Outgoing

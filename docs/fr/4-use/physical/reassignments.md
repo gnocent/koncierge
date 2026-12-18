@@ -35,7 +35,7 @@ temps minimum. Rien n'est écrit avant la confirmation ; vider un broker et ré
 travail en cours peut être mis en pause, repris ou annulé.
 
 Règles que Koncierge tient : les réplicas restent aussi répartis entre racks et hôtes que Kafka les placerait, et un plan qui
-pousserait un disque au-delà de 90 % est refusé.
+pousserait un disque au-delà de 90 % est refusé. Un plan gardé pour exécution ou approbation est retrouvé par son empreinte pendant 24 h, même après d'autres aperçus. Le plan plus large qui dit ce que gagnerait une tolérance plus souple est calculé une fois par demande pendant 2 min. Le niveleur a un budget de calcul : un plan qu'il coupe dit « budget de calcul atteint », à part du plafond de partitions. Le débit d'un move ne se change qu'en cours ou en pause.
 
 ## Raccourcis
 

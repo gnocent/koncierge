@@ -134,9 +134,9 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.44, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+Version 0.45, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
 TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.42 were checked by the full test
-suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench, and 0.43 and 0.44 by targeted tests (Go and
+suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench, and 0.43 to 0.45 by targeted tests (Go and
 interface). It has not run on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
 
 ## What's next
