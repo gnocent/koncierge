@@ -12,12 +12,12 @@ Deux fichiers montrent la configuration, à la racine du dépôt :
 
 | Section | Ce qu'elle contient |
 |---|---|
-| `server` | adresse d'écoute, TLS du serveur, `data_dir`, `secrets_dir` |
+| `server` | adresse d'écoute, TLS du serveur, `data_dir`, `secrets_dir`, `metrics_token_file` (fichier du jeton exigé par `/metrics`, qui y ajoute alors l'état de Kafka) |
 | `auth` | mode (`none`, `local`, `ldap`), sessions, `super_admins`, l'annuaire |
 | `alerts` | durée minimale, jours de saturation, cible de disque, topics silencieux, canaux de notification, certificats, vos propres règles, procédures |
 | `teams` | propriétaires de topics, de groupes et de principals, par nom |
 | `export` | cibles OTLP et Elasticsearch |
-| `assistant` | le point d'accès et les modèles du panneau de discussion, MCP |
+| `assistant` | le point d'accès et les modèles du panneau de discussion, MCP, dictée vocale (`transcription`) |
 | `masking` | champs masqués dans les messages |
 | `clusters` | par cluster : `bootstrap`, `sasl`, `tls`, `principal`, `hosts`, `controller`, `schema_registry`, `connect`, `metrics`, `families`, `collect`, `retention`, `access`, `actions`, `messages` |
 

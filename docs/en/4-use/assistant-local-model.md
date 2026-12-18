@@ -57,3 +57,4 @@ model is to be chosen on how it holds tool calls, then on its reading speed.
 
 - [The assistant](assistant.md)
 - [Configuration](../3-configure/yaml-and-database.md)
+- [Voice dictation](voice-dictation.md)

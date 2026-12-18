@@ -1,0 +1,50 @@
+# Dictée vocale
+
+Parler à l'assistant au lieu de taper : un modèle local de transcription écrit le texte dans le brouillon.
+
+Le panneau de l'assistant peut recevoir la parole : un bouton micro enregistre, le son part vers un point d'accès de
+transcription, et le texte s'insère à l'endroit du curseur dans le brouillon, sans jamais être envoyé. La dictée n'existe
+que si l'assistant est configuré (`assistant.url` et `assistant.model`) et que `assistant.transcription` est renseigné ;
+sinon le bouton n'apparaît pas.
+
+```yaml
+assistant:
+  transcription:
+    url: http://speaches:8000/v1
+    model: Systran/faster-whisper-small
+    api_key_file: stt.key   # facultatif
+    language: fr
+```
+
+Koncierge appelle `<url>/audio/transcriptions` (format OpenAI) : ajoutez seulement la base, `/v1`. Le serveur de
+transcription est distinct du modèle de conversation.
+
+**Serveurs compatibles.** [Speaches](https://speaches.ai) (image `ghcr.io/speaches-ai/speaches:latest-cpu`) est celui du
+laboratoire (`lab/compose.yaml`, profil `dictee`). Tout serveur qui expose `/v1/audio/transcriptions` à la façon
+d'OpenAI devrait convenir, par exemple vLLM ou Ollama avec un modèle audio ; ces deux-là n'ont pas été essayés.
+
+**HTTPS ou localhost.** Un navigateur n'autorise le micro que sur une page en HTTPS ou sur `localhost`. Pour un Koncierge
+sur un hôte distant et sans HTTPS, ouvrez un tunnel puis visitez l'adresse locale :
+
+```text
+ssh -L 8090:127.0.0.1:8090 <hôte>
+```
+
+puis `http://localhost:8090`.
+
+**Hors ligne.** Le serveur télécharge son modèle au premier usage. Sans accès au réseau : sur un poste connecté,
+téléchargez le modèle, copiez-le dans le volume de cache du serveur (pour Speaches, `/home/ubuntu/.cache/huggingface/hub`
+dans le conteneur), puis démarrez le serveur avec `HF_HUB_OFFLINE=1`.
+
+**Laboratoire.** `KONCIERGE_LAB_CONFIG=./koncierge-dictee.yaml docker compose -f lab/compose.yaml --profile koncierge
+--profile dictee up -d --build` démarre Speaches et un Koncierge configuré pour la dictée ; le laboratoire ordinaire ne
+change pas.
+
+**Ce qui est journalisé.** Le journal d'audit garde la durée et la taille de chaque dictée, jamais le son ni le texte.
+Le son (2 Mio au plus) est relayé tel quel au serveur de transcription et n'est pas conservé par Koncierge.
+
+## Voir aussi
+
+- [L'assistant avec un modèle local](assistant-local-model.md)
+- [L'assistant](assistant.md)
+- [Configuration](../3-configure/yaml-and-database.md)

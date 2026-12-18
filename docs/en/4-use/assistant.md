@@ -65,6 +65,7 @@ are served over MCP, listed in [MCP tools](../reference/mcp-tools.md).
 ## See also
 
 - [The assistant with a local model](assistant-local-model.md): plugging it in, and what a trial on a processor alone gave
+- [Voice dictation](voice-dictation.md): speaking to the assistant, through a local transcription server
 - [MCP tools](../reference/mcp-tools.md)
 - [Alerts](operations/alerts.md)
 - [Notes](organization/notes.md)

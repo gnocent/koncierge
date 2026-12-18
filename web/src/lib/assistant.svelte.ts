@@ -98,6 +98,11 @@ class Assistant {
     }
   }
 
+  /** The speech-to-text of the dictation is configured: the microphone is offered. */
+  get dictation(): boolean {
+    return session.info?.assistant?.dictation === true;
+  }
+
   /** The models of the panel, the default first. */
   get models(): { name: string; label: string }[] {
     return session.info?.assistant?.models ?? [];

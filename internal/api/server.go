@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,8 @@ type Options struct {
 type AssistantInfo struct {
 	Panel bool `json:"panel"` // the chat panel
 	MCP   bool `json:"mcp"`   // the MCP server, with the personal tokens
+	// Dictation says that the panel may offer the microphone (a transcription endpoint is configured).
+	Dictation bool `json:"dictation,omitempty"`
 	// Models are those the person may choose in the panel, the default first.
 	Models []ModelInfo `json:"models,omitempty"`
 }
@@ -222,6 +225,7 @@ func (s *Server) HandleBearer(pattern string, h http.HandlerFunc) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if stateChanging(r) {
 			if why := crossSite(r); why != "" {
+				s.DeniedWhy(r, "cross_site")
 				WriteError(w, http.StatusForbidden, "cross_site", why)
 				return
 			}
@@ -312,6 +316,15 @@ func (s *Server) User(r *http.Request) auth.User {
 // sends with every body-less state-changing request.
 const RequestedWith = "koncierge"
 
+// bodyTypes lists, by route, the body types accepted besides JSON. The
+// dictation sends a recording as audio/wav: a page of another site cannot
+// send that type without a CORS preflight, which Koncierge never answers, so
+// it keeps the guarantee of the JSON body. Every other check of crossSite
+// (origin, fetch metadata) and the CSRF token still apply to the route.
+var bodyTypes = map[string][]string{
+	"/api/v1/assistant/transcribe": {"audio/wav"},
+}
+
 // crossSite tells why a state-changing request is refused as possibly
 // forged by a page of another site ("" when it is not). It holds in every
 // authentication mode, mode none included, where there is no CSRF token: the
@@ -328,7 +341,8 @@ func crossSite(r *http.Request) string {
 		}
 	}
 	if r.ContentLength != 0 {
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || (mt != "application/json" && !slices.Contains(bodyTypes[r.URL.Path], mt)) {
 			return "Content-Type: application/json is required"
 		}
 	} else if r.Header.Get("X-Requested-With") != RequestedWith {
@@ -410,6 +424,7 @@ func (s *Server) guard(role Role, clustered bool, h http.HandlerFunc) http.Handl
 		}
 		if stateChanging(r) {
 			if why := crossSite(r); why != "" {
+				s.DeniedWhy(r, "cross_site")
 				WriteError(w, http.StatusForbidden, "cross_site", why)
 				return
 			}
@@ -418,6 +433,7 @@ func (s *Server) guard(role Role, clustered bool, h http.HandlerFunc) http.Handl
 		if s.auth != nil {
 			var err error
 			if u, err = s.auth.Resolve(r.Context(), r); errors.Is(err, auth.ErrUnauthenticated) {
+				s.DeniedWhy(r, "unauthenticated")
 				WriteError(w, http.StatusUnauthorized, "unauthenticated", "authentication required")
 				return
 			} else if err != nil {
@@ -429,12 +445,16 @@ func (s *Server) guard(role Role, clustered bool, h http.HandlerFunc) http.Handl
 			return
 		}
 		if stateChanging(r) && !auth.CheckCSRF(u, r) {
+			s.DeniedWhy(r.WithContext(context.WithValue(r.Context(), userKey{}, u)), "csrf")
 			WriteError(w, http.StatusForbidden, "csrf", "missing or invalid CSRF token")
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 	}
 }
+
+// Logger is the log of the server, for the handlers that other packages register.
+func (s *Server) Logger() *slog.Logger { return s.log }
 
 // Audit records an action of the caller of r (the acting user, or
 // "anonymous" in mode none; with the platform access that speaks for her, if any). Errors are logged, not returned: the action

@@ -127,6 +127,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	u, err := s.auth.Login(r.Context(), w, r, strings.TrimSpace(body.Name), body.Password)
 	switch {
 	case errors.Is(err, auth.ErrThrottled):
+		s.DeniedWhy(r, "throttled")
 		WriteError(w, http.StatusTooManyRequests, "throttled", err.Error())
 	case errors.Is(err, auth.ErrUnavailable):
 		WriteError(w, http.StatusServiceUnavailable, "directory_unavailable", "the directory is unavailable")

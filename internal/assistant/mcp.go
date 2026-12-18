@@ -85,6 +85,9 @@ func Register(s *api.Server, c *Catalogue, cfg config.Assistant) {
 			models = append(models, &llm{url: m.URL, model: m.Name, label: m.Label, key: m.APIKey, budget: m.Timeout, http: client})
 		}
 		s.Handle("POST /api/v1/assistant/chat", api.Reader, c.serveChat(s, models...))
+		if cfg.Dictation() {
+			s.Handle("POST /api/v1/assistant/transcribe", api.Reader, serveTranscribe(s, cfg.Transcription))
+		}
 	}
 	if cfg.Panel() || cfg.MCP {
 		s.Handle("GET /api/v1/assistant/plans/{id}", api.Reader, c.servePlan(s))

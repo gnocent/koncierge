@@ -41,6 +41,29 @@ Les événements partent toutes les 10 s, avec une position gardée par cible en
 
 Chaque cluster envoie au plus `max_series` par période (500 000 par défaut ; une partition compte une série par réplica). Les niveaux sont gardés dans l'ordre (cluster, brokers, métriques de brokers, métriques de machines, topics, groupes...) et le premier qui ne tient pas garde ses objets les plus importants. La coupe n'est jamais silencieuse : comptée sur `/metrics` et signalée dans le log. Une cible encore occupée par la dernière période ne reçoit pas la suivante : la période est sautée et comptée, rien ne s'empile.
 
+## Lire `/metrics` avec Prometheus
+
+`/metrics` est la page propre à Koncierge, au format Prometheus, à interroger. Sans réglage, elle est publique et donne la santé de la collecte, les alertes ouvertes, la charge, l'export et la mémoire, par cluster nommé, et rien de ce que contient Kafka.
+
+Pour exposer aussi l'état de Kafka, donnez un jeton à la page : `server.metrics_token_file` est le chemin d'un fichier qui contient le jeton. Dès lors, `/metrics` répond `401` sans `Authorization: Bearer <jeton>`.
+
+```yaml
+server:
+  metrics_token_file: /run/secrets/koncierge-metrics-token
+```
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: koncierge
+    scheme: https
+    bearer_token_file: /etc/prometheus/koncierge-metrics-token
+    static_configs:
+      - targets: ['koncierge.example:8090']
+```
+
+Avec le jeton, par cluster : `koncierge_cluster_issues{cluster,level}` (problèmes ouverts à chaque niveau : severe, warn, info, upcoming), `koncierge_cluster_partitions{cluster,state}` (offline, under_replicated, under_min_isr) et `koncierge_alerts_open_by_severity{cluster,severity}` (severe, warn, info). Jamais par topic, partition ou consumer group. Tant qu'un cluster n'est pas lu (`koncierge_cluster_up` à 0), ses séries sont absentes : aucun ancien chiffre ne passe pour actuel. Le réglage s'applique au redémarrage.
+
 ## État
 
 `/metrics` donne par cible (étiquette `target`) : `koncierge_export_last_success_timestamp_seconds`, `koncierge_export_periods_sent_total`, `_periods_skipped_total`, `_errors_total`, `_consecutive_errors`, `koncierge_export_last_error{target,kind}`, `_series_sent_total`, `_series_dropped_total`, `_frames_unchanged_total`, les compteurs d'événements (`_events_sent_total`, `_events_rejected_total`, `_events_skipped_total`, `_event_errors_total`) et les compteurs de chaque cible (`_requests_total`, `_docs_total`...). Par cluster (étiquette `cluster`) : `koncierge_export_series` et `koncierge_export_series_dropped`.

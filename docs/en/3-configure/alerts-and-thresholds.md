@@ -24,6 +24,8 @@ alerts:
 - The state is in the database: a restart repeats nothing, and a target that is down is tried again for about a day.
 - `type` of a webhook channel: `generic` (default), `teams`, `mattermost` or `template` (your own JSON body, 16 KiB at most). `max_per_hour` holds the surplus in one digest; severe alerts and approval requests always go through. `reminder` (5m to 24h) repeats the alerts nobody has taken.
 - `min_duration`, `notify` and the rules apply when saved; the `webhook` and `mail` connections, `exclude` and `certificates` apply at the next restart.
+- The webhook is authenticated by secret headers: `header_files` maps a header name to a file that holds its value (`Authorization: /run/secrets/chat-token` above), so no secret is written in the YAML. Use an `https` URL: TLS protects the content. The body is not signed.
+- A notification that fails is tried again for about a day, then given up after 30 tries; the abandon is written in the journal (`alert.failed`, with the number of tries).
 - Secrets (SMTP password, header values) are read from files, never written in the YAML.
 
 ## Linked alerts

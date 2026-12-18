@@ -68,33 +68,38 @@ func TestParseEmpty(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	cases := map[string]string{
-		"unknown field":        "server:\n  port: 1\n",
-		"bad id":               "clusters:\n  - id: Banc\n    bootstrap: [a]\n",
-		"duplicate id":         "clusters:\n  - id: a\n    bootstrap: [a]\n  - id: a\n    bootstrap: [a]\n",
-		"no bootstrap":         "clusters:\n  - id: a\n",
-		"bad mechanism":        "clusters:\n  - id: a\n    bootstrap: [a]\n    sasl: {mechanism: GSSAPI}\n",
-		"sasl no user":         "clusters:\n  - id: a\n    bootstrap: [a]\n    sasl: {mechanism: PLAIN}\n",
-		"bad auth mode":        "auth:\n  mode: oidc\n",
-		"ldap no url":          "auth:\n  mode: ldap\n",
-		"ldap no groups":       "auth:\n  mode: ldap\n  ldap: {url: ldap://x, user_base_dn: dc=x}\n",
-		"ldap bad attr":        "auth:\n  mode: ldap\n  ldap: {url: ldap://x, user_base_dn: dc=x, user_attribute: 'uid)(x', reader_groups: [cn=r]}\n",
-		"bad pattern":          "clusters:\n  - id: a\n    bootstrap: [a]\n    hosts: {pattern: '('}\n",
-		"aggregates too long":  "clusters:\n  - id: a\n    bootstrap: [a]\n    retention: {aggregates: 720h}\n",
-		"replay without sim":   "clusters:\n  - id: a\n    bootstrap: [a]\n    sim_replay: 15m\n",
-		"slow replay":          "clusters:\n  - id: a\n    sim: demo\n    sim_replay: 15m\n    sim_speed: 1\n",
-		"fetch delay no sim":   "clusters:\n  - id: a\n    bootstrap: [a]\n    sim_fetch_delay: 100ms\n",
-		"fetch delay negative": "clusters:\n  - id: a\n    sim: small\n    sim_fetch_delay: -1s\n",
-		"family regexp":        "clusters:\n  - id: a\n    bootstrap: [a]\n    families: {rules: [{match: '(', name: x}]}\n",
-		"family no name":       "clusters:\n  - id: a\n    bootstrap: [a]\n    families: {rules: [{match: 'x'}]}\n",
-		"short interval":       "clusters:\n  - id: a\n    bootstrap: [a]\n    collect: {offsets_interval: 10ms}\n",
-		"short config":         "clusters:\n  - id: a\n    bootstrap: [a]\n    collect: {config_interval: 10ms}\n",
-		"cert without key":     "clusters:\n  - id: a\n    bootstrap: [a]\n    tls: {enabled: true, cert_file: c}\n",
-		"guardrail negative":   "clusters:\n  - id: a\n    bootstrap: [a]\n    actions: {guardrails: {max_partitions: -1}}\n",
-		"throttle inverted":    "clusters:\n  - id: a\n    bootstrap: [a]\n    actions: {guardrails: {min_throttle_mib: 100, max_throttle_mib: 50}}\n",
-		"guardrail unknown":    "clusters:\n  - id: a\n    bootstrap: [a]\n    actions: {guardrails: {max_topics: 3}}\n",
-		"assistant bad url":    "assistant:\n  url: openrouter.ai\n  model: m\n",
-		"assistant no model":   "assistant:\n  url: https://x/v1\n",
-		"assistant no url":     "assistant:\n  model: m\n",
+		"unknown field":              "server:\n  port: 1\n",
+		"bad id":                     "clusters:\n  - id: Banc\n    bootstrap: [a]\n",
+		"duplicate id":               "clusters:\n  - id: a\n    bootstrap: [a]\n  - id: a\n    bootstrap: [a]\n",
+		"no bootstrap":               "clusters:\n  - id: a\n",
+		"bad mechanism":              "clusters:\n  - id: a\n    bootstrap: [a]\n    sasl: {mechanism: GSSAPI}\n",
+		"sasl no user":               "clusters:\n  - id: a\n    bootstrap: [a]\n    sasl: {mechanism: PLAIN}\n",
+		"bad auth mode":              "auth:\n  mode: oidc\n",
+		"ldap no url":                "auth:\n  mode: ldap\n",
+		"ldap no groups":             "auth:\n  mode: ldap\n  ldap: {url: ldap://x, user_base_dn: dc=x}\n",
+		"ldap bad attr":              "auth:\n  mode: ldap\n  ldap: {url: ldap://x, user_base_dn: dc=x, user_attribute: 'uid)(x', reader_groups: [cn=r]}\n",
+		"bad pattern":                "clusters:\n  - id: a\n    bootstrap: [a]\n    hosts: {pattern: '('}\n",
+		"aggregates too long":        "clusters:\n  - id: a\n    bootstrap: [a]\n    retention: {aggregates: 720h}\n",
+		"replay without sim":         "clusters:\n  - id: a\n    bootstrap: [a]\n    sim_replay: 15m\n",
+		"slow replay":                "clusters:\n  - id: a\n    sim: demo\n    sim_replay: 15m\n    sim_speed: 1\n",
+		"fetch delay no sim":         "clusters:\n  - id: a\n    bootstrap: [a]\n    sim_fetch_delay: 100ms\n",
+		"fetch delay negative":       "clusters:\n  - id: a\n    sim: small\n    sim_fetch_delay: -1s\n",
+		"family regexp":              "clusters:\n  - id: a\n    bootstrap: [a]\n    families: {rules: [{match: '(', name: x}]}\n",
+		"family no name":             "clusters:\n  - id: a\n    bootstrap: [a]\n    families: {rules: [{match: 'x'}]}\n",
+		"short interval":             "clusters:\n  - id: a\n    bootstrap: [a]\n    collect: {offsets_interval: 10ms}\n",
+		"short config":               "clusters:\n  - id: a\n    bootstrap: [a]\n    collect: {config_interval: 10ms}\n",
+		"cert without key":           "clusters:\n  - id: a\n    bootstrap: [a]\n    tls: {enabled: true, cert_file: c}\n",
+		"guardrail negative":         "clusters:\n  - id: a\n    bootstrap: [a]\n    actions: {guardrails: {max_partitions: -1}}\n",
+		"throttle inverted":          "clusters:\n  - id: a\n    bootstrap: [a]\n    actions: {guardrails: {min_throttle_mib: 100, max_throttle_mib: 50}}\n",
+		"guardrail unknown":          "clusters:\n  - id: a\n    bootstrap: [a]\n    actions: {guardrails: {max_topics: 3}}\n",
+		"assistant bad url":          "assistant:\n  url: openrouter.ai\n  model: m\n",
+		"assistant no model":         "assistant:\n  url: https://x/v1\n",
+		"assistant no url":           "assistant:\n  model: m\n",
+		"transcription no assistant": "assistant:\n  transcription: {url: https://x/v1, model: w}\n",
+		"transcription bad url":      "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: x/v1, model: w}\n",
+		"transcription no model":     "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: https://x/v1}\n",
+		"transcription no url":       "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {model: w}\n",
+		"transcription language":     "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: https://x/v1, model: w, language: de}\n",
 	}
 	for name, src := range cases {
 		if _, err := Parse([]byte(src)); err == nil {
@@ -123,6 +128,17 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
+func TestAssistantDictation(t *testing.T) {
+	cfg, err := Parse([]byte("assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: https://x/v1, model: w, language: fr}\n"))
+	if err != nil || !cfg.Assistant.Dictation() {
+		t.Fatalf("dictation: %v %+v", err, cfg.Assistant)
+	}
+	cfg, err = Parse([]byte("assistant:\n  url: https://x/v1\n  model: m\n"))
+	if err != nil || cfg.Assistant.Dictation() {
+		t.Errorf("dictation must be off without transcription: %v", err)
+	}
+}
+
 func TestAssistant(t *testing.T) {
 	cfg, err := Parse(nil)
 	if err != nil {
@@ -142,6 +158,24 @@ func TestAssistant(t *testing.T) {
 	}
 	if a := cfg.Assistant; !a.MCP || !a.Panel() || a.APIKey != "sk-test" {
 		t.Errorf("assistant: %+v", a)
+	}
+
+	// The key of the transcription: present, empty, absent.
+	empty := filepath.ToSlash(filepath.Join(dir, "empty"))
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := "assistant:\n  url: https://x/v1\n  model: m\n  transcription: {url: https://s/v1, model: w, api_key_file: "
+	cfg, err = Parse([]byte(tr + key + "}\n"))
+	if err != nil || cfg.Assistant.Transcription.APIKey != "sk-test" || cfg.Assistant.APIKey != "" {
+		t.Errorf("transcription key: %v %+v", err, cfg.Assistant)
+	}
+	cfg, err = Parse([]byte(tr + empty + "}\n"))
+	if err != nil || cfg.Assistant.Transcription.APIKey != "" {
+		t.Errorf("empty transcription key: %v %+v", err, cfg.Assistant.Transcription)
+	}
+	if _, err = Parse([]byte(tr + filepath.ToSlash(filepath.Join(dir, "none")) + "}\n")); err == nil || !strings.Contains(err.Error(), "assistant.transcription.api_key_file") {
+		t.Errorf("missing transcription key file: %v", err)
 	}
 
 	// Several models: the default first; one on the endpoint of the assistant
@@ -654,5 +688,27 @@ func TestUserFilterPercentSMustBeTheValueOfAnEquality(t *testing.T) {
 		if got, err := (LDAP{UserFilter: f}).LookupFilter(); err != nil || got != want {
 			t.Errorf("%s: LookupFilter %q %v, want %q", f, got, err, want)
 		}
+	}
+}
+
+func TestMetricsTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	tok := filepath.ToSlash(filepath.Join(dir, "tok"))
+	if err := os.WriteFile(tok, []byte("abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Parse([]byte("server:\n  metrics_token_file: " + tok + "\n"))
+	if err != nil || cfg.Server.MetricsToken != "abc" {
+		t.Fatalf("token: %q, %v", cfg.Server.MetricsToken, err)
+	}
+	empty := filepath.ToSlash(filepath.Join(dir, "empty"))
+	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse([]byte("server:\n  metrics_token_file: " + empty + "\n")); err == nil {
+		t.Error("an empty token file must be an error")
+	}
+	if _, err := Parse([]byte("server:\n  metrics_token_file: " + dir + "/missing\n")); err == nil {
+		t.Error("an unreadable token file must be an error")
 	}
 }

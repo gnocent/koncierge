@@ -49,6 +49,15 @@ const jack =
   [5.5, 7.1, 8.7, 10.3, 11.9, 13.5].map((x) => `<rect class="w" x="${x}" y="6.8" width="0.9" height="3.6"/>`).join('');
 
 export const pictos = {
+  // A microphone: its capsule with the grille, the cradle and the foot.
+  micro:
+    `<path class="k" d="M5.5 11.2v.8a6.5 6.5 0 0 0 13 0v-.8"/><path class="k" d="M12 18.5v2.6M8.4 21.2h7.2"/>` +
+    `<defs><linearGradient id="pic-mic" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${sky}"/><stop offset="0.55" stop-color="${violet}"/><stop offset="1" stop-color="${fuchsia}"/></linearGradient></defs>` +
+    `<rect class="k" x="8.6" y="2.6" width="6.8" height="12" rx="3.4" fill="url(#pic-mic)"/>` +
+    '<path class="a" stroke-width="0.9" opacity="0.6" d="M8.6 7h6.8M8.6 9.4h6.8M8.6 11.8h6.8"/>' +
+    '<path class="a" stroke-width="1.1" opacity="0.75" d="M10.2 4.4v3"/>',
+  // The same microphone to stop: a red square, for a recording under way.
+  'micro-stop': `<defs><linearGradient id="pic-mic-stop" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fb923c"/><stop offset="0.5" stop-color="#ef4444"/><stop offset="1" stop-color="#be185d"/></linearGradient></defs><rect class="k" x="5" y="5" width="14" height="14" rx="3.2" fill="url(#pic-mic-stop)"/><path class="a" stroke-width="1.1" opacity="0.55" d="M7.4 7.2h9"/>`,
   // A hard disk: its case, its platter and its arm.
   disk: disk(2.5, 3.5, 19, 17),
   'disk-read': disk(1.5, 2, 16, 15) + badge(fuchsia, true),

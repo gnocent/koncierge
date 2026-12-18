@@ -32,6 +32,6 @@ liste des routes : cette page ne la répète pas.
 
 ## Autres points d'accès
 
-`GET /healthz` (processus en vie), `GET /metrics` (format Prometheus, sans session : réservez-le au réseau de supervision).
+`GET /healthz` (processus en vie), `GET /metrics` (format Prometheus, sans session ; avec `server.metrics_token_file` il demande `Authorization: Bearer` et ajoute l'état de Kafka par cluster, voir [export vers l'observabilité](../3-configure/observability-export.md) ; réservez-le au réseau de supervision).
 
 Voir aussi : [outils MCP](mcp-tools.md), [déploiement](../2-install/deploy.md), [comment ça marche](../1-understand/how-it-works.md).

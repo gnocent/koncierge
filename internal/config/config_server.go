@@ -18,8 +18,12 @@ type Server struct {
 	// SecretsDir is the one folder that the files of secrets and certificates of the settings kept
 	// in the database may be under. Optional; when set it is an absolute path to a folder that
 	// exists. Nothing reads it yet.
-	SecretsDir string    `yaml:"secrets_dir"`
-	TLS        ServerTLS `yaml:"tls"`
+	SecretsDir string `yaml:"secrets_dir"`
+	// MetricsTokenFile is a file holding the bearer token that /metrics then requires. Optional: without it
+	// /metrics is open, as before. MetricsToken is its content, read at loading.
+	MetricsTokenFile string    `yaml:"metrics_token_file"`
+	MetricsToken     string    `yaml:"-"`
+	TLS              ServerTLS `yaml:"tls"`
 }
 
 // ServerTLS serves the API over HTTPS when both files are set.

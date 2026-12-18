@@ -159,6 +159,50 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/Error"
+  /api/v1/assistant/transcribe:
+    post:
+      summary: Turn a recording of the dictation into text
+      description: >-
+        When `assistant.transcription.url` is set. The panel sends the
+        recording (WAV, 2 MiB at most) and the server relays it to the
+        speech-to-text endpoint; the text comes back for the person to read and
+        send. Nothing is stored; the journal keeps the size and the duration.
+        The body type `audio/wav` is accepted on this route only, with the CSRF
+        token as for the chat.
+      tags: [assistant]
+      security:
+        - session: []
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          description: The language spoken; the one of `assistant.transcription.language` when left out.
+          schema:
+            type: string
+            enum: [fr, en]
+      requestBody:
+        required: true
+        content:
+          audio/wav:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The text said.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties:
+                  text: {type: string}
+        "400":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
   /api/v1/assistant/chat:
     post:
       summary: Ask the assistant of the chat panel

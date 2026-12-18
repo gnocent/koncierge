@@ -12,12 +12,12 @@ Two files show the configuration, at the root of the repository:
 
 | Section | What it holds |
 |---|---|
-| `server` | listen address, TLS of the server, `data_dir`, `secrets_dir` |
+| `server` | listen address, TLS of the server, `data_dir`, `secrets_dir`, `metrics_token_file` (the file of the token that `/metrics` requires; it then adds the state of Kafka) |
 | `auth` | mode (`none`, `local`, `ldap`), sessions, `super_admins`, the directory |
 | `alerts` | minimum duration, saturation days, disk target, silent topics, notification channels, certificates, rules of your own, procedures |
 | `teams` | owners of topics, groups and principals by name |
 | `export` | OTLP and Elasticsearch targets |
-| `assistant` | the chat panel's endpoint and models, MCP |
+| `assistant` | the chat panel's endpoint and models, MCP, voice dictation (`transcription`) |
 | `masking` | fields masked in messages |
 | `clusters` | per cluster: `bootstrap`, `sasl`, `tls`, `principal`, `hosts`, `controller`, `schema_registry`, `connect`, `metrics`, `families`, `collect`, `retention`, `access`, `actions`, `messages` |
 

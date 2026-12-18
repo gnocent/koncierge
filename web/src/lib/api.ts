@@ -1,6 +1,6 @@
 // Typed client of the koncierge REST API (internal/api). Types mirror the Go
 // JSON structures; dates are epoch milliseconds (UTC).
-export { ApiError, get, MASKING_UNAVAILABLE, post, put, query, send, setCSRF, setUnauthorizedHandler, stream } from './api/http';
+export { ApiError, get, MASKING_UNAVAILABLE, post, put, query, send, sendBlob, setCSRF, setUnauthorizedHandler, stream } from './api/http';
 export * from './api/common';
 export * from './api/home';
 export * from './api/topics';

@@ -270,6 +270,21 @@ func (c *Config) validate() error {
 	} else if a.Model != "" || a.APIKey != "" || a.APIKeyFile != "" || len(a.Models) > 0 {
 		return errors.New("assistant: model, api_key and models go with url")
 	}
+	if t := c.Assistant.Transcription; t.URL != "" {
+		switch {
+		case c.Assistant.URL == "":
+			return errors.New("assistant.transcription goes with assistant.url")
+		case !strings.HasPrefix(t.URL, "http://") && !strings.HasPrefix(t.URL, "https://"):
+			return errors.New("assistant.transcription.url: expected http:// or https://")
+		case t.Model == "":
+			return errors.New("assistant.transcription.model is required with url")
+		}
+	} else if t.Model != "" || t.APIKeyFile != "" {
+		return errors.New("assistant.transcription: model and api_key_file go with url")
+	}
+	if l := c.Assistant.Transcription.Language; l != "" && l != "en" && l != "fr" {
+		return fmt.Errorf("assistant.transcription.language %q: expected en or fr", l)
+	}
 	// A timeout under 10 s is a unit forgotten ("timeout: 300" is 300 ns).
 	answer := func(where string, d time.Duration) error {
 		if d != 0 && (d < 10*time.Second || d > MaxAnswer) {
@@ -568,6 +583,17 @@ func (c *Config) readSecrets(only ...string) error {
 	if want("assistant") {
 		if err := read("assistant.api_key_file", c.Assistant.APIKeyFile, &c.Assistant.APIKey); err != nil {
 			return err
+		}
+		if err := read("assistant.transcription.api_key_file", c.Assistant.Transcription.APIKeyFile, &c.Assistant.Transcription.APIKey); err != nil {
+			return err
+		}
+	}
+	if want("server") && c.Server.MetricsTokenFile != "" {
+		if err := read("server.metrics_token_file", c.Server.MetricsTokenFile, &c.Server.MetricsToken); err != nil {
+			return err
+		}
+		if c.Server.MetricsToken == "" {
+			return fmt.Errorf("server.metrics_token_file %s: the file is empty; write the token in it", c.Server.MetricsTokenFile)
 		}
 	}
 	if want("masking") {

@@ -182,9 +182,10 @@ func layoutWith(topo *source.Topology, hosts config.Hosts, stale map[int32]sourc
 
 // Registry holds every configured cluster in configuration order.
 type Registry struct {
-	procedures atomic.Pointer[[]config.Procedure] // alerts.procedures, in force without a restart (remedies_routes.go)
-	list       []*Cluster
-	byID       map[string]*Cluster
+	metricsToken string                             // server.metrics_token_file; empty: /metrics is open
+	procedures   atomic.Pointer[[]config.Procedure] // alerts.procedures, in force without a restart (remedies_routes.go)
+	list         []*Cluster
+	byID         map[string]*Cluster
 	// changedThresholds are the shipped thresholds whose setting changed while they sounded, by cluster: their alert is retired
 	// without a message at the next retirement (RetireCutAlerts), the threshold starting again.
 	// shippedRules are the shipped thresholds as the settings have them, for every cluster (the route of the rules says which a cluster follows).

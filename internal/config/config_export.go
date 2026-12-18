@@ -92,7 +92,25 @@ type Assistant struct {
 	// alerts, which needs no model, en (the default) or fr: the
 	// server has no language of the interface, which each person chooses.
 	Language string `yaml:"language"`
+	// Transcription is the speech-to-text model of the dictation in the panel.
+	Transcription AssistantTranscription `yaml:"transcription"`
 }
+
+// AssistantTranscription is the OpenAI-compatible speech-to-text endpoint
+// (/audio/transcriptions is added to URL) behind the dictation; empty URL
+// disables the dictation.
+type AssistantTranscription struct {
+	URL        string `yaml:"url"`
+	Model      string `yaml:"model"`
+	APIKeyFile string `yaml:"api_key_file"`
+	// APIKey is read from APIKeyFile at loading, never exported.
+	APIKey string `yaml:"-" json:"-"`
+	// Language hints the spoken language, en or fr; empty lets the model guess.
+	Language string `yaml:"language"`
+}
+
+// Dictation says whether the dictation is on: it needs the panel.
+func (a Assistant) Dictation() bool { return a.Panel() && a.Transcription.URL != "" }
 
 // MaxAlertComments is the most comments on alerts in an hour.
 func (a Assistant) MaxAlertComments() int {

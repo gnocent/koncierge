@@ -69,6 +69,7 @@
   const denied = $derived(e.action === 'auth.denied' ? (l.details as DeniedDetails) : undefined);
   const deniedSay = $derived.by(() => {
     if (!denied) return '';
+    if (denied.reason) return tk(`audit.denied.reason.${denied.reason}`, {}, denied.reason) + (denied.unwritten ? ` ${tn('audit.denied.unwritten', denied.unwritten)}` : '');
     const route = denied.route ? tk(`audit.route.${deniedRouteKey(denied.route)}`, {}, '') || t('audit.denied.route.other', { route: denied.route }) : t('audit.denied.route.unknown');
     const need = denied.need ? tk(`role.${denied.need}`, {}, denied.need) : '';
     const have = denied.have ? tk(`role.${denied.have}`, {}, denied.have) : '';
@@ -224,7 +225,7 @@
 <tr class:failed={l.failed || failedForRights} class:started={l.started} class:quiet={!l.kind} class:wanted data-testid={`${testid}-entry`} data-id={e.id} data-action={e.action} data-target={l.target} data-nature={e.nature} data-state={l.started ? 'started' : l.failed ? 'failed' : undefined}>
   <td class="when">{dateTime(e.ts, true)}</td>
   <td class="nature">{#if e.nature}<span class={`pill ${e.nature}`}>{t(`audit.nature.${e.nature}` as 'audit.nature.gesture')}</span>{/if}</td>
-  <td>{e.actor}</td>
+  <td>{#if e.actor === 'anonymous'}{t('audit.denied.anonymous')}{denied?.ip ? ` (${denied.ip})` : ''}{:else}{e.actor}{/if}</td>
   <td class="what">
     {@render whatCell()}
   </td>

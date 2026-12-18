@@ -24,6 +24,8 @@ alerts:
 - L'état est en base : un redémarrage ne répète rien, et une cible en panne est réessayée pendant environ un jour.
 - `type` d'un canal webhook : `generic` (défaut), `teams`, `mattermost` ou `template` (votre propre corps JSON, 16 Kio au plus). `max_per_hour` regroupe le surplus dans un seul résumé ; les alertes sévères et les demandes d'approbation passent toujours. `reminder` (5m à 24h) répète les alertes que personne n'a prises.
 - `min_duration`, `notify` et les règles s'appliquent à l'enregistrement ; les connexions `webhook` et `mail`, `exclude` et `certificates` au prochain redémarrage.
+- Le webhook s'authentifie par des en-têtes secrets : `header_files` associe un nom d'en-tête à un fichier qui en contient la valeur (`Authorization: /run/secrets/chat-token` ci-dessus), donc aucun secret n'est écrit dans le YAML. Utilisez une URL `https` : le TLS protège le contenu. Le corps n'est pas signé.
+- Une notification qui échoue est réessayée pendant environ un jour, puis abandonnée après 30 essais ; l'abandon est écrit dans le journal (`alert.failed`, avec le nombre d'essais).
 - Les secrets (mot de passe SMTP, valeurs d'en-têtes) sont lus dans des fichiers, jamais écrits dans le YAML.
 
 ## Alertes liées

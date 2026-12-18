@@ -429,6 +429,42 @@ func TestCrossSiteRequests(t *testing.T) {
 	}
 }
 
+// The recording of the dictation is an audio/wav body, accepted on its one
+// route only, with the same origin checks and the CSRF token as any write.
+func TestCrossSiteDictationAudio(t *testing.T) {
+	e := localEnv(t)
+	e.addLocal("alice", auth.RoleOperator)
+	ok := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }
+	e.srv.Handle("POST /api/v1/assistant/transcribe", Reader, ok)
+	e.srv.Handle("POST /api/v1/other-audio", Reader, ok)
+	cookie, csrf, code := e.login("alice", testPassword)
+	if code != 200 {
+		t.Fatalf("login: %d", code)
+	}
+	wav := map[string]string{"Content-Type": "audio/wav"}
+	const route, body = "/api/v1/assistant/transcribe", "RIFF....WAVE"
+	if rec := e.do(call{method: "POST", path: route, body: body, cookie: cookie, csrf: csrf, header: wav}); rec.Code != 204 {
+		t.Errorf("audio/wav with the token: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(call{method: "POST", path: route, body: body, cookie: cookie, header: wav}); rec.Code != http.StatusForbidden {
+		t.Errorf("audio/wav without the token: %d", rec.Code)
+	}
+	if rec := e.do(call{method: "POST", path: "/api/v1/other-audio", body: body, cookie: cookie, csrf: csrf, header: wav}); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "cross_site") {
+		t.Errorf("audio/wav on another route: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(call{method: "POST", path: route, body: body, cookie: cookie, csrf: csrf, header: map[string]string{"Content-Type": "text/plain"}}); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "cross_site") {
+		t.Errorf("text/plain on the route: %d %s", rec.Code, rec.Body.String())
+	}
+	for name, h := range map[string]map[string]string{
+		"other origin": {"Content-Type": "audio/wav", "Origin": "https://attacker.example"},
+		"cross-site":   {"Content-Type": "audio/wav", "Sec-Fetch-Site": "cross-site"},
+	} {
+		if rec := e.do(call{method: "POST", path: route, body: body, cookie: cookie, csrf: csrf, header: h}); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "cross_site") {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 // Sessions end after 12 h without activity and 7 days after the login
 // whatever the activity; a password change ends the other sessions.
 func TestSessionLifetime(t *testing.T) {

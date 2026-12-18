@@ -176,8 +176,27 @@ services:
     # On this machine only: the configuration has no sign-in.
     ports: ["127.0.0.1:8090:8090"]
     volumes:
-      - ./koncierge-docker.yaml:/etc/koncierge/koncierge.yaml:ro
+      # KONCIERGE_LAB_CONFIG swaps the configuration: ./koncierge-dictee.yaml for the dictation (profile dictee).
+      - ${KONCIERGE_LAB_CONFIG:-./koncierge-docker.yaml}:/etc/koncierge/koncierge.yaml:ro
       - koncierge-data:/var/lib/koncierge
+
+  # Speech-to-text for the dictation of the assistant (profile dictee, off by default). Not published on the host: only
+  # Koncierge reaches it, at http://speaches:8000/v1. Image and cache path: https://speaches.ai/installation/.
+  # Models are downloaded on first use (network needed once); see docs/en/4-use/assistant-local-model.md for offline.
+  speaches:
+    profiles: ["dictee"]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    volumes:
+      - speaches-models:/home/ubuntu/.cache/huggingface/hub
+    # No healthcheck from the image is documented; this one assumes python3 and the /health route of the server.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
 volumes:
   koncierge-data:
+  speaches-models:

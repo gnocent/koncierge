@@ -100,7 +100,7 @@ export interface SessionInfo {
   rescue?: boolean;
   prefs?: Prefs;
   /** Absent when the assistant is off; the models of the panel, the default first. */
-  assistant?: { panel: boolean; mcp: boolean; models?: { name: string; label: string }[] };
+  assistant?: { panel: boolean; mcp: boolean; dictation?: boolean; models?: { name: string; label: string }[] };
 }
 
 /** A personal token, which an assistant presents to /mcp. */

@@ -35,6 +35,8 @@ laisse une trace dans le [journal](../4-use/operations/journal.md) et l'[audit](
 famille listée dans `actions.approval` attend [un autre opérateur](../4-use/operations/approvals.md). Détails :
 [sécurité et approbations](../3-configure/security-and-approvals.md).
 
+Koncierge note aussi ce qu'il refuse : une requête sans session, venue d'un autre site, sans son jeton anti-CSRF, une connexion freinée après trop d'essais, et une action au-dessus du rôle de la personne. Chacune est une ligne `auth.denied` avec son motif, visible dans le filtre Refus de l'[audit](../4-use/audit.md). Le refus d'une personne connue est écrit une fois par route, cluster et motif toutes les 10 minutes ; un refus anonyme une fois par adresse et par motif toutes les 10 minutes, 60 lignes par heure au plus, et la ligne anonyme suivante dit combien ont été laissés de côté.
+
 ## Qui peut se connecter
 
 `auth.mode` vaut `none`, `local` (comptes dans Koncierge) ou `ldap` (un annuaire, les groupes donnent les rôles).
@@ -49,29 +51,26 @@ Ailleurs, il faut `auth.allow_unauthenticated_network: true`, et il avertit. Ave
 
 Seulement à ce que vous configurez : vos clusters Kafka, workers Connect, registres de schémas, agents de métriques,
 l'annuaire (LDAP), les exports (OTLP, Elasticsearch), le courrier, les webhooks et le modèle de l'assistant. Rien
-d'autre.
-
-Aucune télémétrie, aucune vérification de mise à jour, aucune police ni aucun script chargé chez un tiers.
+d'autre. Aucune télémétrie, aucune vérification de mise à jour, aucune police ni aucun script chargé chez un tiers.
 
 ## L'assistant
 
 Désactivé par défaut. Il parle à tout service compatible avec l'API OpenAI : une passerelle d'entreprise, un modèle
-hébergé chez vous ou en local, ou un service public. Le projet l'a testé au travers d'OpenRouter (une passerelle vers
-plusieurs modèles), avec plusieurs modèles différents ; il n'a pas été testé avec un serveur de modèle local, qui
-devrait fonctionner s'il expose la même API. Il envoie la topologie, les noms et les chiffres ; jamais le contenu des
-messages, jamais les mots de passe. Il n'exécute aucune action : il prépare un plan que vous confirmez vous-même. Voir
-[assistant](../4-use/assistant.md).
+hébergé chez vous ou en local, ou un service public. Le projet l'a testé au travers d'OpenRouter avec plusieurs
+modèles, et avec un modèle local sur processeur seul ([essai](../4-use/assistant-local-model.md)). Il envoie la
+topologie, les noms et les chiffres ; jamais le contenu des messages, jamais les mots de passe. Il n'exécute aucune
+action : il prépare un plan que vous confirmez vous-même. Voir [assistant](../4-use/assistant.md). La dictée n'envoie
+le son qu'à votre serveur de transcription ([dictée](../4-use/voice-dictation.md)).
 
 ## Comment c'est vérifié
 
 Koncierge est écrit avec une IA, sous la direction et la vérification d'un humain : spécification, cadrage, recette.
 Avant chaque version, environ 4 300 tests de bout en bout de l'interface et une suite Go avec détection de courses
-sont joués. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers et sur un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL). Un simulateur tient lieu de grands clusters. Le code qui écrit sur un cluster a eu une relecture
-séparée, par une IA qui ne l'avait pas écrit ; toutes les lignes n'ont pas été relues par un humain.
-
-Limites : c'est une bêta, et elle n'a jamais tourné sur un cluster de production ([limites](limits.md), et
-l'avertissement du [README](../../../README_fr.md)).
+sont joués. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers et sur un mini-banc sécurisé (SASL, SCRAM,
+TLS, ACL). Un simulateur tient lieu de grands clusters. Le code qui écrit sur un cluster a eu une relecture séparée,
+par une IA qui ne l'avait pas écrit ; toutes les lignes n'ont pas été relues par un humain. Limites : c'est une bêta,
+et elle n'a jamais tourné sur un cluster de production ([limites](limits.md), et l'avertissement du
+[README](../../../README_fr.md)).
 
 ## Voir aussi
 

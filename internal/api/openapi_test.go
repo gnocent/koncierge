@@ -26,7 +26,7 @@ func registerAll(t *testing.T) *api.Server {
 	t.Helper()
 	s := api.New(api.Options{Assistant: api.AssistantInfo{Panel: true, MCP: true}})
 	clusters.Register(s, clusters.New(nil))
-	assistant.Register(s, assistant.New(s), config.Assistant{MCP: true, URL: "http://llm/v1", Model: "m"})
+	assistant.Register(s, assistant.New(s), config.Assistant{MCP: true, URL: "http://llm/v1", Model: "m", Transcription: config.AssistantTranscription{URL: "http://stt/v1", Model: "w"}})
 	watch := selfwatch.New(clock.Real{}, func() []selfwatch.ClusterInput { return nil })
 	selfwatch.Register(s, watch)
 	selfwatch.RegisterDiagnostic(s, selfwatch.NewDiagnostic(watch, selfwatch.DiagnosticSource{Static: func() selfwatch.BundleInput { return selfwatch.BundleInput{} }}, time.Now))

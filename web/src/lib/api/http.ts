@@ -125,3 +125,15 @@ export const put = <T>(path: string, body?: unknown, params: Params = {}) => sen
 export const post = <T>(path: string, body?: unknown, params: Params = {}) => send<T>('POST', path, body, params);
 
 export const enc = encodeURIComponent;
+
+/** A POST of a raw body (an audio file) with its own content type; the answer is JSON. */
+export async function sendBlob<T>(path: string, body: Blob | Uint8Array, contentType: string, params: Params = {}): Promise<T> {
+  const res = await fetch(`/api/v1${path}${query(params)}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json', 'Content-Type': contentType, 'X-Requested-With': 'koncierge', 'X-CSRF-Token': csrfToken },
+    body: body as BodyInit,
+  });
+  if (!res.ok) await fail(res);
+  return (await res.json()) as T;
+}

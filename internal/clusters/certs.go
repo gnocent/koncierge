@@ -112,3 +112,6 @@ func simCertStates(ends []sim.CertEnd, now time.Time) []collector.CertState {
 	}
 	return out
 }
+
+// SetMetricsToken makes /metrics require this bearer token; empty: it stays open.
+func (r *Registry) SetMetricsToken(token string) { r.metricsToken = token }

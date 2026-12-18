@@ -32,6 +32,6 @@ list of routes: this page does not repeat them.
 
 ## Other endpoints
 
-`GET /healthz` (process alive), `GET /metrics` (Prometheus format, no session: keep it on the monitoring network).
+`GET /healthz` (process alive), `GET /metrics` (Prometheus format, no session; with `server.metrics_token_file` it asks for `Authorization: Bearer` and adds the state of Kafka per cluster, see [export to observability](../3-configure/observability-export.md); keep it on the monitoring network).
 
 See also: [MCP tools](mcp-tools.md), [deploy](../2-install/deploy.md), [how it works](../1-understand/how-it-works.md).

@@ -2,7 +2,7 @@
   // The chat block, the last of the column on the right: questions, answers written as
   // they come with the links of the screens as buttons, and the tools each
   // answer called.
-  import { tick } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { assistant, segments, type Segment } from '../lib/assistant.svelte';
   import { assistantContext } from '../lib/assistant-context';
   import { t, tn } from '../lib/i18n';
@@ -14,6 +14,7 @@
   import AnswerChart from './AnswerChart.svelte';
   import ChartSkeleton from './ChartSkeleton.svelte';
   import CurveIcon from './CurveIcon.svelte';
+  import { dictation, start as micStart, stop as micStop, cancel as micCancel, setDictationSink, MAX_SECONDS } from '../lib/dictation.svelte';
 
   let list = $state<HTMLElement | null>(null);
   // The object of the screen, when there is one: the questions offered and the prompt follow its type.
@@ -52,10 +53,70 @@
     assistant.send(q);
   }
 
+  // The dictation: the text lands at the cursor of the draft and is never sent.
+  let input = $state<HTMLTextAreaElement | null>(null);
+  let done = $state(false);
+  const insecure = $derived(typeof window !== 'undefined' && !window.isSecureContext);
+  const recording = $derived(dictation.state === 'recording');
+  const waiting = $derived(dictation.state === 'transcribing');
+  const dictating = $derived(recording || waiting || dictation.starting);
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  // The last bars of the level, one per block heard.
+  let bars = $state<number[]>([]);
+  $effect(() => {
+    // untrack: the effect writes `bars`, it must not depend on it (it would loop).
+    if (recording) { const lv = dictation.level; bars = [...untrack(() => bars).slice(-23), lv]; }
+    else bars = [];
+  });
+
+  // Where the text goes: the selection of the draft at the click that started, the end of the draft when it is gone or the panel is closed.
+  let at: [number, number] | null = null;
+  let mounted = true;
+  async function insert(text: string) {
+    const d = assistant.draft;
+    const [a, b] = mounted && at ? [Math.min(at[0], d.length), Math.min(at[1], d.length)] : [d.length, d.length];
+    const sep = a > 0 && !/\s$/.test(d.slice(0, a)) ? ' ' : '';
+    assistant.draft = (d.slice(0, a) + sep + text + d.slice(b)).slice(0, 4000);
+    if (!mounted) return;
+    done = true;
+    await tick();
+    const pos = Math.min(a + sep.length + text.length, assistant.draft.length);
+    input?.focus();
+    input?.setSelectionRange(pos, pos);
+    if (input) input.scrollTop = input.scrollHeight;
+  }
+  setDictationSink(insert);
+  // Closing the panel: a recording is given up (microphone released, nothing sent); a transcription ends and its text joins the draft.
+  onDestroy(() => {
+    mounted = false;
+    if (dictation.state === 'recording' || dictation.starting) micCancel();
+  });
+
+  async function mic() {
+    done = false;
+    if (recording) {
+      await micStop();
+    } else {
+      const n = assistant.draft.length;
+      at = [input?.selectionStart ?? n, input?.selectionEnd ?? n];
+      await micStart();
+    }
+  }
+
+  function escape(e: KeyboardEvent) {
+    if (e.key === 'Escape' && recording) {
+      e.preventDefault();
+      micCancel();
+    }
+  }
+
   function key(e: KeyboardEvent) {
+
     if (e.key === 'Enter' && !e.shiftKey) submit(e);
   }
 </script>
+
+<svelte:window onkeydown={escape} />
 
 {#snippet steps(list: { tool: string; ok: boolean; error?: string; args?: Record<string, unknown> }[])}
   {#if list.length}
@@ -101,7 +162,7 @@
   {#if several}
     <div class="models" role="group" aria-label={t('assistant.models')} data-testid="assistant-models">
       {#each assistant.models as m (m.name)}
-        <button aria-pressed={m.name === assistant.chosen} disabled={assistant.busy} onclick={() => assistant.choose(m.name)}>{m.label}</button>
+        <button aria-pressed={m.name === assistant.chosen} disabled={assistant.busy || dictating} onclick={() => assistant.choose(m.name)}>{m.label}</button>
       {/each}
     </div>
   {/if}
@@ -117,7 +178,7 @@
       <p class="notice" data-testid="assistant-notice">{t('assistant.notice')}</p>
       <div class="examples">
         {#each examples as ex (ex)}
-          <button onclick={() => assistant.send(ex)}>{ex}</button>
+          <button disabled={dictating} onclick={() => assistant.send(ex)}>{ex}</button>
         {/each}
       </div>
     {/if}
@@ -137,7 +198,7 @@
         {#if ex.question?.failed}<p class="bad" data-testid="assistant-error">{t('assistant.error', { msg: ex.question.failed })}</p>{/if}
         {#if isLast}
           {#if again}
-            <button class="again" onclick={() => assistant.again()} data-testid="assistant-again">{t('assistant.again', { model: assistant.chosenLabel })}</button>
+            <button class="again" disabled={dictating} onclick={() => assistant.again()} data-testid="assistant-again">{t('assistant.again', { model: assistant.chosenLabel })}</button>
           {/if}
           {#if assistant.live}
             {@const live = assistant.live}
@@ -157,21 +218,61 @@
     {/each}
   </div>
   <form onsubmit={submit}>
-    <textarea
-      rows="2"
-      placeholder={prompt}
-      aria-label={prompt}
-      maxlength="4000"
-      bind:value={assistant.draft}
-      onkeydown={key}
-      data-testid="assistant-input"
-    ></textarea>
+    {#if recording}
+      <div class="enr" data-testid="assistant-mic-recording" aria-live="off">
+        <span class="pastille"></span>
+        <b class="mono">{clock(dictation.elapsed)} / {clock(MAX_SECONDS)}</b>
+        <span class="onde" aria-hidden="true">{#each bars as v, i (i)}<i style:height="{Math.round(3 + Math.min(1, v * 3) * 14)}px"></i>{/each}</span>
+      </div>
+    {:else}
+      <textarea
+        rows="2"
+        placeholder={waiting ? t('assistant.mic.wait.placeholder') : prompt}
+        aria-label={prompt}
+        maxlength="4000"
+        bind:this={input}
+        bind:value={assistant.draft}
+        disabled={waiting}
+        class:fait={done}
+        oninput={() => (done = false)}
+        onkeydown={key}
+        data-testid="assistant-input"
+      ></textarea>
+    {/if}
+    {#if assistant.dictation}
+      {#if insecure}
+        <span class="tipwrap" use:tip={t('assistant.mic.insecure')}>
+          <button type="button" class="mic" disabled aria-label={t('assistant.mic')} data-testid="assistant-mic"><CurveIcon name="micro" size={24} testid="assistant-mic-icon" /></button>
+        </span>
+      {:else}
+        <button
+          type="button"
+          class="mic"
+          class:rec={recording}
+          class:wait={waiting}
+          disabled={waiting || dictation.starting || assistant.busy}
+          title={recording ? t('assistant.mic.stop') : t('assistant.mic')}
+          aria-label={recording ? t('assistant.mic.stop') : waiting ? t('assistant.mic.wait') : t('assistant.mic')}
+          onclick={mic}
+          data-testid="assistant-mic"
+          data-state={dictation.state}
+        >
+          <CurveIcon name={recording ? 'micro-stop' : 'micro'} size={24} testid="assistant-mic-icon" />
+          {#if waiting}<u></u>{/if}
+        </button>
+      {/if}
+    {/if}
     {#if assistant.busy}
       <button type="button" onclick={() => assistant.stop()} data-testid="assistant-stop">{t('assistant.stop')}</button>
     {:else}
-      <button type="submit" aria-pressed="true" disabled={!assistant.draft.trim()}>{t('assistant.send')}</button>
+      <button type="submit" aria-pressed="true" disabled={!assistant.draft.trim() || recording || waiting}>{t('assistant.send')}</button>
     {/if}
   </form>
+  {#if dictation.state === 'error' && dictation.error}
+    <p class="micmsg {dictation.error === 'silent' ? 'warn' : 'bad'}" role="status" data-testid="assistant-mic-state" data-reason={dictation.error}>{t(`assistant.mic.${dictation.error}`)}</p>
+  {:else if done && dictation.state === 'idle'}
+    <p class="micmsg ok" role="status" data-testid="assistant-mic-state" data-reason="done">{t('assistant.mic.done')}</p>
+  {/if}
 </div>
 
 <style>
@@ -472,7 +573,130 @@
     padding: 0.6rem 0 0;
     border-top: 1px solid var(--border);
   }
+  form > :global(.tipwrap) {
+    display: flex;
+    align-self: flex-end;
+    flex: none;
+  }
+  form button {
+    align-self: flex-end;
+    height: 2.3rem;
+    white-space: nowrap;
+  }
+  .mic {
+    position: relative;
+    width: 2.3rem;
+    padding: 0;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mic:disabled {
+    cursor: default;
+  }
+  .mic:disabled :global(svg) {
+    filter: grayscale(1);
+    opacity: 0.7;
+  }
+  .mic.wait {
+    opacity: 1;
+  }
+  .mic.wait :global(svg) {
+    filter: none;
+    opacity: 1;
+    animation: bob 1.1s ease-in-out infinite;
+  }
+  .mic.wait u {
+    position: absolute;
+    inset: -1px;
+    border-radius: var(--radius);
+    border: 2px solid transparent;
+    border-top-color: var(--accent);
+    border-right-color: var(--accent-2);
+    animation: spin 1s linear infinite;
+  }
+  .mic.rec {
+    border-color: var(--bad);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent);
+  }
+  .enr {
+    flex: 1;
+    min-width: 0;
+    height: 3.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.55rem;
+    border: 1px solid color-mix(in srgb, var(--bad) 50%, var(--border));
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--bad) 8%, var(--surface)), var(--surface));
+  }
+  .enr b {
+    font-size: 0.84rem;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .pastille {
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 50%;
+    flex: none;
+    background: radial-gradient(circle at 35% 30%, #ffb199, var(--bad) 55%, #8f1d1d);
+    animation: pulse 1.2s ease-out infinite;
+  }
+  .onde {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 20px;
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .onde i {
+    display: block;
+    width: 3px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--series-4), var(--series-2));
+    flex: none;
+  }
+  textarea:disabled {
+    opacity: 0.65;
+  }
+  textarea.fait {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-ring);
+  }
+  .micmsg {
+    margin: 0;
+    padding: 0.3rem 0 0;
+    font-size: 0.78rem;
+  }
+  .micmsg.bad {
+    color: var(--bad-ink);
+  }
+  .micmsg.warn {
+    color: var(--warn-ink);
+  }
+  .micmsg.ok {
+    color: var(--muted);
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgb(212 59 59 / 55%); }
+    100% { box-shadow: 0 0 0 0.55rem rgb(212 59 59 / 0%); }
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes bob {
+    50% { transform: translateY(-2px) scale(1.06); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pastille, .mic.wait u, .mic.wait :global(svg) { animation: none; }
+  }
   textarea {
+    min-width: 0;
     flex: 1;
     resize: none;
     /* The time bar is fixed at the bottom of the window: a browser that brings the focused input into view must stop above it. */

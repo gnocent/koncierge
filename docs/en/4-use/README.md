@@ -47,4 +47,5 @@ shows one thing in a drawing (blocks, flows, maps, curves) and offers a table of
 - [Time travel](time-travel.md)
 - [The assistant](assistant.md)
 - [The assistant with a local model](assistant-local-model.md)
+- [Voice dictation](voice-dictation.md)
 - [Journeys by situation](../5-journeys/README.md)

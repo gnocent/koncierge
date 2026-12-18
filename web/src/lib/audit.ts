@@ -317,6 +317,9 @@ export interface DeniedDetails {
   need?: string;
   have?: string;
   more?: number;
+  reason?: string;
+  ip?: string;
+  unwritten?: number;
 }
 
 /** The code of a refusal by Kafka that an error carries (`TOPIC_AUTHORIZATION_FAILED`). */

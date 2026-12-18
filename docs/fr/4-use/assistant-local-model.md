@@ -57,3 +57,4 @@ Le choix d'un modèle local doit se faire sur sa tenue des appels d'outils, puis
 
 - [L'assistant](assistant.md)
 - [Configuration](../3-configure/yaml-and-database.md)
+- [Dictée vocale](voice-dictation.md)

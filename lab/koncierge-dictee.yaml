@@ -1,0 +1,32 @@
+# Koncierge configuration for the lab with the dictation: the lab configuration plus the assistant and its transcription.
+#   KONCIERGE_LAB_CONFIG=./koncierge-dictee.yaml docker compose -f lab/compose.yaml --profile koncierge --profile dictee up -d --build
+server:
+  # The container must listen on all its addresses; compose publishes the port on the loopback of this machine only.
+  listen: 0.0.0.0:8090
+  data_dir: /var/lib/koncierge
+
+auth:
+  # No sign-in: everyone is an operator. Accepted only because compose publishes the port on 127.0.0.1 of this machine.
+  mode: none
+  allow_unauthenticated_network: true
+
+clusters:
+  - id: lab
+    name: Lab
+    # The INTERNAL listeners, reached through the compose network.
+    bootstrap: [kafka-1:9092, kafka-2:9092, kafka-3:9092]
+    # Actions are open here because the lab is disposable: nothing in it matters, so a tester can rebalance a topic.
+    actions: {enabled: true}
+
+assistant:
+  # The chat model of the trial (docs/en/4-use/assistant-local-model.md); adapt url and model. host.docker.internal does
+  # not resolve on Linux unless the koncierge service has extra_hosts; use the address of the host on the compose network.
+  url: http://host.docker.internal:11434/v1
+  model: qwen2.5:7b
+  label: "Qwen 2.5 7B (local)"
+  timeout: 9m
+  transcription:
+    # The speaches service of the profile dictee; the model is downloaded at the first dictation.
+    url: http://speaches:8000/v1
+    model: Systran/faster-whisper-small
+    language: en

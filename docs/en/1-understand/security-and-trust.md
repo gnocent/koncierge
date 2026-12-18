@@ -35,6 +35,8 @@ leaves a trace in the [journal](../4-use/operations/journal.md) and the [audit](
 family listed in `actions.approval` waits for [another operator](../4-use/operations/approvals.md). Details: [security
 and approvals](../3-configure/security-and-approvals.md).
 
+Koncierge also writes down what it refuses: a request without a session, from another site, without its anti-CSRF token, a sign-in slowed down after too many attempts, and an action above the person's role. Each is an `auth.denied` line with its reason, shown by the Refusals filter of the [audit](../4-use/audit.md). A known person's refusal is written once per route, cluster and reason every 10 minutes; an anonymous one once per address and reason every 10 minutes, 60 lines an hour at most, and the next anonymous line says how many were left out.
+
 ## Who can sign in
 
 `auth.mode` is `none`, `local` (accounts in Koncierge) or `ldap` (a directory, groups give the roles). Roles: reader
@@ -55,10 +57,11 @@ No telemetry, no update check, no font or script loaded from a third party.
 ## The assistant
 
 Off by default. It talks to any service compatible with the OpenAI API: a company gateway, a model hosted by you or
-run locally, or a public service. The project tested it through OpenRouter (a gateway to several models), with several
-different models; it was not tested with a local model server, which should work if it exposes the same API. It sends
-topology, names and figures; never message contents, never passwords. It runs no action: it prepares a plan that you
-confirm yourself. See [assistant](../4-use/assistant.md).
+run locally, or a public service. The project tested it through OpenRouter with several models, and with a local model
+on a processor alone ([trial](../4-use/assistant-local-model.md)). It sends topology, names and figures; never message
+contents, never passwords. It runs no action: it prepares a plan that you confirm yourself. See
+[assistant](../4-use/assistant.md). Dictation sends the sound to your transcription server only
+([dictation](../4-use/voice-dictation.md)).
 
 ## How it is verified
 
@@ -66,10 +69,8 @@ Koncierge is written with an AI, under the direction and verification of a human
 Before each version, about 4,300 end-to-end tests of the interface and a Go suite with race detection are played.
 Version 0.34 was checked on a Docker bench of 12 brokers and on a secured mini-bench (SASL, SCRAM, TLS, ACLs). A
 simulator stands for large clusters. The code that writes to a cluster got a separate review, by an AI that had not
-written it; not every line was read by a human.
-
-Limits: it is a beta, and it has never run on a production cluster ([limits](limits.md), and the disclaimer of the
-[README](../../../README.md)).
+written it; not every line was read by a human. Limits: it is a beta, and it has never run on a production cluster
+([limits](limits.md), and the disclaimer of the [README](../../../README.md)).
 
 ## See also
 

@@ -227,7 +227,7 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 		models = append(models, api.ModelInfo{Name: m.Name, Label: m.Label})
 	}
 	srv := api.New(api.Options{Log: log, Clock: clk, Store: st, Auth: svc, TLS: tls, UI: ui, DataDir: cfg.Server.DataDir,
-		Assistant: api.AssistantInfo{Panel: cfg.Assistant.Panel(), MCP: cfg.Assistant.MCP, Models: models}})
+		Assistant: api.AssistantInfo{Panel: cfg.Assistant.Panel(), MCP: cfg.Assistant.MCP, Dictation: cfg.Assistant.Dictation(), Models: models}})
 	srv.SetSettingsBase(cfg.Settings.File, cfg.Settings.Applied, cfg.Settings.FromYAML)
 	srv.SetSettingsFallback(cfg.Settings.Fallback)
 	srv.SetBootstrap(cfg, bootstrapPassword != "")
@@ -287,6 +287,7 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 	reg.SetExport(sender)
 	// The settings that a save puts in force without a restart (teams, masking, thresholds of alerts).
 	srv.SetHot(cfg, hotApplier(reg, engine, svc))
+	reg.SetMetricsToken(cfg.Server.MetricsToken)
 	clusters.Register(srv, reg)
 	assistant.Register(srv, cat, cfg.Assistant)
 	// The health of Koncierge: what the collection says of itself, sampled from memory, no call to a cluster.

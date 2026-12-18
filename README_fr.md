@@ -31,10 +31,11 @@ ainsi, et il sait ce qui mérite votre attention.
   groupe sur le point de perdre des messages, un disque plein dans la semaine, un rack dont la perte ferait mal. Chaque problème
   vient avec ses preuves, une explication et l'action à mener, que vous lancez depuis le même écran avec un aperçu, une
   confirmation et une trace.
-- **Un assistant IA intégré.** Donnez-lui accès à un LLM et posez vos questions en langage courant : il répond avec les
+- **Un assistant IA intégré.** Donnez-lui accès à un LLM et posez vos questions en langage courant, au clavier ou à la voix
+  (un modèle local de transcription, [dictée](docs/fr/4-use/voice-dictation.md)) : il répond avec les
   chiffres du cluster et ouvre le bon écran.
 - **Ouvert.** API REST, accès MCP pour vos propres assistants, export des métriques et des événements vers OTLP et
-  Elasticsearch, alertes par webhook (Teams, Mattermost) ou par courriel.
+  Elasticsearch, alertes par webhook (Teams, Mattermost ; en-têtes secrets, TLS) ou par courriel, et une page Prometheus `/metrics` qui peut porter l'état de Kafka derrière un jeton.
 - **Un seul binaire.** Collecte, stockage local, interface web et API : rien d'autre à installer.
 - **Aucune télémétrie.** Aucune vérification de mise à jour, rien chargé chez un tiers : [sécurité et confiance](docs/fr/1-understand/security-and-trust.md).
 
@@ -135,16 +136,14 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.42, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
+Version 0.43, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
 SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.42 l'ont été par les suites de tests
-complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc. Koncierge n'a pas
-encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
+complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc, et la 0.43 par des tests
+ciblés (Go et interface). Koncierge n'a pas encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- Un point `/metrics` et un webhook authentifié.
-- La dictée vocale pour l'assistant.
 - Un tableau de bord à soi, composé avec l'assistant.
 
 Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)

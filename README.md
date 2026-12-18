@@ -29,10 +29,11 @@ partitions change leader, disks fill up. Koncierge shows it that way, and it kno
 - **Kafka know-how built in.** It spots what matters without hundreds of rules to write: partitions at risk, a group about to
   lose messages, a disk full this week, a rack whose loss would hurt. Each problem comes with its proofs, an explanation and the
   action to take, which you run from the same screen with a preview, a confirmation and a trace.
-- **An AI assistant inside.** Give it access to an LLM and ask in plain words: it answers with the cluster's own figures and
+- **An AI assistant inside.** Give it access to an LLM and ask in plain words, typed or dictated (a local speech-to-text
+  model, [dictation](docs/en/4-use/voice-dictation.md)): it answers with the cluster's own figures and
   opens the right screen.
 - **Open.** REST API, MCP access for your own assistants, export of metrics and events to OTLP and Elasticsearch, alerts by
-  webhook (Teams, Mattermost) or mail.
+  webhook (Teams, Mattermost; secret headers, TLS) or mail, and a Prometheus `/metrics` page that can carry the state of Kafka behind a token.
 - **One binary.** Collection, local storage, web interface and API: nothing else to install.
 - **No telemetry.** No update check, nothing loaded from a third party: [security and trust](docs/en/1-understand/security-and-trust.md).
 
@@ -133,16 +134,14 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.42, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+Version 0.43, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
 TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.42 were checked by the full test
-suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench. It has not run
-on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
+suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench, and 0.43 by targeted tests (Go and
+interface). It has not run on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- A `/metrics` endpoint and an authenticated webhook.
-- Voice input for the assistant.
 - A dashboard of your own, composed with the assistant.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and

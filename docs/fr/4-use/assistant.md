@@ -64,6 +64,7 @@ outils sont servis en MCP, listés dans les [outils MCP](../reference/mcp-tools.
 ## Voir aussi
 
 - [L'assistant avec un modèle local](assistant-local-model.md) : le brancher, et ce qu'un essai sur processeur seul a donné
+- [Dictée vocale](voice-dictation.md) : parler à l'assistant, par un serveur local de transcription
 - [Outils MCP](../reference/mcp-tools.md)
 - [Alertes](operations/alerts.md)
 - [Notes](organization/notes.md)

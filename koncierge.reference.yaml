@@ -261,6 +261,9 @@
 # assistant (default model, read tools only, nothing is ever started), after
 # its diagnosis: alert_comments is the most per hour, 20 by default, 0 for
 # none; language is that of the comments and of the diagnosis, en (default) or fr.
+# transcription turns on the dictation in the panel (microphone button): the
+# audio goes to an OpenAI-compatible speech-to-text endpoint (/audio/transcriptions
+# is added to url), for instance Speaches; it needs url and model, and the panel.
 # assistant:
 #   mcp: true
 #   url: https://llm.internal.example/v1
@@ -269,6 +272,11 @@
 #   api_key_file: llm.key
 #   alert_comments: 20
 #   language: en
+#   transcription:
+#     url: http://speaches:8000/v1
+#     model: Systran/faster-whisper-large-v3-turbo
+#     api_key_file: stt.key
+#     language: en
 #   models:
 #     - name: qwen3.8-27b
 #       label: Qwen 3.8 27B
