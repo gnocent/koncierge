@@ -6,12 +6,18 @@
 
   let { test }: { test: DirectoryTest } = $props();
 
+  // The class of the error says what to check; an LDAP result code with no sentence of its own gets the generic one with the code.
+  const cls = $derived(test.error_class ?? '');
+  const classText = $derived(
+    cls.startsWith('ldap_') ? tk(`settings.ldap.class.${cls}`, {}, t('settings.ldap.class.ldap', { code: cls.slice(5) })) : tk(`settings.ldap.class.${cls}`, {}, t('settings.ldap.class.other')),
+  );
+
   const yes = (b: boolean) => (b ? t('settings.ldap.yes') : t('settings.ldap.no'));
 </script>
 
 <div class="result" class:ok={test.ok} class:bad={!test.ok} role="status" data-testid="settings-ldap-result" data-ok={test.ok} data-stage={test.stage ?? ''}>
   <b>{test.ok ? t('settings.ldap.ok') : tk(`settings.ldap.stage.${test.stage ?? ''}`, {}, t('settings.ldap.failed'))}</b>
-  {#if test.error}<span class="mono err" data-testid="settings-ldap-error">{test.error}</span>{/if}
+  {#if !test.ok && cls}<span class="err" data-testid="settings-ldap-error" data-class={cls}>{classText}</span>{/if}
   <ul class="facts">
     {#if test.account}<li data-fact="account">{t('settings.ldap.fact.account')} <span class="mono">{test.account}</span></li>{/if}
     <li data-fact="found">{t('settings.ldap.fact.found')} <b>{yes(test.found)}</b></li>

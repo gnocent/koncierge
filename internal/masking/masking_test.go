@@ -576,3 +576,44 @@ func TestMarshalIndentOfATreeNestedToTheLimitStaysSmall(t *testing.T) {
 		t.Errorf("%v, %d bytes", err, len(out))
 	}
 }
+
+// Header names are kept and looked up in lower case.
+func TestHeaderNameCase(t *testing.T) {
+	p := plan(t, "t", mr("r", "all", []string{"t"}, "headers.token"), mr("u", "all", []string{"t"}, "headers.X-Trace"))
+	if out, _, hit := p.MaskHeader("TOKEN", []byte("abc")); !hit || string(out) != Mark {
+		t.Fatalf("TOKEN not masked by headers.token: %q %v", out, hit)
+	}
+	if out, _, hit := p.MaskHeader("x-trace", []byte("abc")); !hit || string(out) != Mark {
+		t.Fatalf("x-trace not masked by headers.X-Trace: %q %v", out, hit)
+	}
+}
+
+// A header is found whatever its case, and the field is named as the message has it (the page reads
+// headers.<name> as it is in the message); two rules that name the header in two cases are one key, and the
+// priority (the topic by name, then the longest pattern) is kept.
+func TestHeaderNamesHaveNoCaseAndTheFieldKeepsTheNameOfTheMessage(t *testing.T) {
+	m := New([]config.MaskRule{
+		mr("wide", "all", []string{"*"}, "headers.Token"),
+		mr("exact", "email", []string{"orders"}, "headers.token"),
+	})
+	p := m.For("orders")
+	out, f, hit := p.MaskHeader("X-Token", []byte("v"))
+	if hit {
+		t.Fatalf("another header: %q %+v", out, f)
+	}
+	_, f, hit = p.MaskHeader("TOKEN", []byte("abc@x.org"))
+	if !hit || f.Path != "headers.TOKEN" || f.Rule != "exact" {
+		t.Errorf("TOKEN: %+v %v", f, hit)
+	}
+	_, f, hit = p.MaskHeader("Token", []byte("abc@x.org"))
+	if !hit || f.Path != "headers.Token" || f.Rule != "exact" {
+		t.Errorf("Token: %+v %v", f, hit)
+	}
+	if n := len(p.Rules()); n != 1 {
+		t.Errorf("%d rules for one header: %+v", n, p.Rules())
+	}
+	// The topic that has only the wide rule.
+	if _, f, hit := m.For("other").MaskHeader("token", []byte("v")); !hit || f.Rule != "wide" {
+		t.Errorf("other: %+v %v", f, hit)
+	}
+}

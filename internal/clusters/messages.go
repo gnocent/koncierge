@@ -86,8 +86,11 @@ func registerMessages(s *api.Server, h *handlers) {
 // canRead says whether the caller may see the contents of the topics: an
 // operator of the cluster, or anyone who has a role on it where the cluster
 // opens them to the readers.
-func (h *handlers) canRead(r *http.Request, c *Cluster) bool {
-	return c.Cfg.MessagesEnabled() && (h.s.User(r).RoleOn(c.Cfg.ID) == auth.RoleOperator || c.Cfg.MessagesOpenToReaders())
+func (h *handlers) canRead(r *http.Request, c *Cluster) bool { return canReadAs(h.s.User(r), c) }
+
+// canReadAs is canRead for a caller that is already known.
+func canReadAs(u auth.User, c *Cluster) bool {
+	return c.Cfg.MessagesEnabled() && u.RoleOn(c.Cfg.ID) != auth.RoleNone && (u.RoleOn(c.Cfg.ID) == auth.RoleOperator || c.Cfg.MessagesOpenToReaders())
 }
 
 // logGroup is the position of a group on a partition.

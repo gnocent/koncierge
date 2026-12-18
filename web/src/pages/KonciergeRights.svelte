@@ -3,7 +3,6 @@
   // operations authorized, asked once an hour and on demand). It tests no gesture and reads no ACL: what it cannot establish is "unknown",
   // never "missing". The page is for the super administrators (the diagnostic bundle that it opens holds the configuration); to anyone else
   // the address says "not found", as the server does.
-  import { onMount } from 'svelte';
   import RightsFunction from '../components/RightsFunction.svelte';
   import DiagnosticDialog from '../components/DiagnosticDialog.svelte';
   import Screen from '../components/frame/Screen.svelte';
@@ -41,7 +40,9 @@
     }
   }
 
-  onMount(() => {
+  $effect(() => {
+    // Not for anyone but a super administrator: no reading, no poll (the server says "not found" anyway).
+    if (!isSuper) return;
     const ctrl = new AbortController();
     void load(ctrl.signal);
     // The first reading of a server that has just started comes within seconds; then it changes every hour or on a click.

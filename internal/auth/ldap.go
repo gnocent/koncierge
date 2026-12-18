@@ -104,13 +104,13 @@ func ldapQuery(c config.LDAP, name, password string, kind queryKind, seen *ldapS
 	lookup := kind != queryLogin
 	conn, err := dialLDAP(c, ldapTimeout)
 	if err != nil {
-		return res, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return res, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer conn.Close()
 	seen.Connected = true
 
 	if err := conn.Bind(c.BindDN, c.BindPassword); err != nil {
-		return res, fmt.Errorf("%w: service account: %v", ErrUnavailable, err)
+		return res, fmt.Errorf("%w: service account: %w", ErrUnavailable, err)
 	}
 	seen.ServiceBound = true
 	userAttr := c.UserAttribute
@@ -128,7 +128,7 @@ func ldapQuery(c config.LDAP, name, password string, kind queryKind, seen *ldapS
 		2, int(ldapTimeout.Seconds()), false, filter, []string{userAttr, "memberOf"}, nil))
 	switch {
 	case err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded):
-		return res, fmt.Errorf("%w: user search: %v", ErrUnavailable, err)
+		return res, fmt.Errorf("%w: user search: %w", ErrUnavailable, err)
 	case sr == nil || len(sr.Entries) != 1:
 		// Unknown user, or an ambiguous filter: refused either way.
 		return res, ErrInvalid
@@ -150,7 +150,7 @@ func ldapQuery(c config.LDAP, name, password string, kind queryKind, seen *ldapS
 			if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
 				return res, ErrInvalid
 			}
-			return res, fmt.Errorf("%w: user bind: %v", ErrUnavailable, err)
+			return res, fmt.Errorf("%w: user bind: %w", ErrUnavailable, err)
 		}
 		seen.UserBound = true
 	}
@@ -162,14 +162,14 @@ func ldapQuery(c config.LDAP, name, password string, kind queryKind, seen *ldapS
 		// Groups are searched with the service account again.
 		if kind != queryLookup {
 			if err := conn.Bind(c.BindDN, c.BindPassword); err != nil {
-				return res, fmt.Errorf("%w: service account: %v", ErrUnavailable, err)
+				return res, fmt.Errorf("%w: service account: %w", ErrUnavailable, err)
 			}
 		}
 		attr := c.GroupMemberAttribute
 		gr, err := conn.Search(ldap.NewSearchRequest(c.GroupBaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
 			1000, int(ldapTimeout.Seconds()), false, "("+attr+"="+ldap.EscapeFilter(res.UserDN)+")", []string{"1.1"}, nil))
 		if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
-			return res, fmt.Errorf("%w: group search: %v", ErrUnavailable, err)
+			return res, fmt.Errorf("%w: group search: %w", ErrUnavailable, err)
 		}
 		if gr != nil {
 			for _, e := range gr.Entries {

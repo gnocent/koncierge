@@ -962,14 +962,20 @@ func (e *Engine) Deliver(ctx context.Context) {
 			continue
 		}
 		details := map[string]any{"channel": o.Channel, "phase": n.Phase, "kind": n.Kind, "severity": n.Severity}
-		if err := send(ctx, n); err != nil {
+		err := send(ctx, n)
+		if errors.As(err, new(afterAccept)) {
+			// The relay took the mail and only the goodbye failed: it went, and a new try would send it twice.
+			e.log.Warn("alerts: the relay took the mail, its goodbye failed", "channel", o.Channel, "alert", n.ID, "err", err)
+			err = nil
+		}
+		if err != nil {
 			held[o.Channel+"/"+target] = true
 			down[o.Channel] = unreachable(err)
 			e.log.Warn("alerts: not sent", "channel", o.Channel, "alert", n.ID, "tries", o.Tries+1, "err", err)
 			details["error"] = err.Error() // the audit trail keeps the error as it was; the page says its class
 			details["reason"] = classify(err)
 			details["tries"] = o.Tries + 1
-			giveUp := o.Tries+1 >= maxTries || errors.Is(err, errPermanent)
+			giveUp := o.Tries+1 >= maxTries || permanentFailure(err)
 			switch {
 			case n.Phase != PhaseDigest:
 				e.recordDelivery(ctx, n, o.Channel, now.UnixMilli(), classify(err))
@@ -980,7 +986,7 @@ func (e *Engine) Deliver(ctx context.Context) {
 					e.log.Error("alerts: delivery", "channel", o.Channel, "err", err)
 				}
 			}
-			permanent := errors.Is(err, errPermanent)
+			permanent := permanentFailure(err)
 			if o.Tries == 0 || o.Tries+1 >= maxTries || permanent {
 				e.st.Audit(ctx, system, "alert.failed", target, details)
 			}

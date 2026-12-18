@@ -44,6 +44,18 @@ type crossRig struct {
 type crossOpts struct {
 	aActions, bActions string
 	aExtra, bExtra     string
+	// aNoProduce, bNoProduce leave actions.produce closed: a rig opens it by default, for a replay
+	// to another cluster needs it.
+	aNoProduce, bNoProduce bool
+	// masking is the masking: block of the configuration (rules and exemptions), "" for none.
+	masking string
+}
+
+func produceOf(open bool) string {
+	if open {
+		return ", produce: true"
+	}
+	return ""
 }
 
 // newCrossRig makes the rig. a holds t and t-in (three partitions each), b holds t and t-in too.
@@ -63,16 +75,18 @@ func newCrossRig(t *testing.T, o crossOpts) *crossRig {
 	cfg, err := config.Parse([]byte(fmt.Sprintf(`
 auth:
   mode: local
+%s
 clusters:
-  - {id: a, name: A, bootstrap: [%s], actions: {enabled: true%s}%s}
-  - {id: b, name: B, bootstrap: [%s], actions: {enabled: true%s}%s}
-`, fa.ListenAddrs()[0], o.aActions, o.aExtra, fb.ListenAddrs()[0], o.bActions, o.bExtra)))
+  - {id: a, name: A, bootstrap: [%s], actions: {enabled: true%s%s}%s}
+  - {id: b, name: B, bootstrap: [%s], actions: {enabled: true%s%s}%s}
+`, o.masking, fa.ListenAddrs()[0], produceOf(!o.aNoProduce), o.aActions, o.aExtra, fb.ListenAddrs()[0], produceOf(!o.bNoProduce), o.bActions, o.bExtra)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	clk := clock.NewManual(t0)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	reg := New(cfg.Clusters)
+	reg.SetMasking(cfg.Masking.Rules)
 	if err := reg.Open(ctx, t.TempDir(), clk, log); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +98,7 @@ clusters:
 	t.Cleanup(func() { st.Close() })
 	svc := auth.New(cfg.Auth, st, clk, log, false)
 	svc.SetClusters(cfg.Clusters)
+	svc.SetMasking(cfg.Masking)
 	s := api.New(api.Options{Log: log, Clock: clk, Store: st, Auth: svc})
 	Register(s, reg)
 	srv := httptest.NewServer(s)
@@ -610,4 +625,32 @@ func lastAuditOf(t *testing.T, r *crossRig) store.AuditEntry {
 		t.Fatalf("audit: %v %v", entries, err)
 	}
 	return entries[0]
+}
+
+// A replay to another cluster is refused when the target cluster does not open actions.produce, and the
+// same cluster does not ask for it.
+func TestACrossReplayIsRefusedWhenTheTargetClusterDoesNotOpenProduce(t *testing.T) {
+	r := newCrossRig(t, crossOpts{bNoProduce: true})
+	fill(t, r.fa, "t", 3, 10)
+	if p, _ := r.planned(r.olga, "a", replayBody("t-in", "b")); !p.blockedBy("produce_actions_disabled") {
+		t.Errorf("not blocked: %+v", p.Blockers)
+	}
+	if got := r.log(r.b, "t-in", 0); len(got) != 0 {
+		t.Errorf("%d messages written", len(got))
+	}
+}
+
+// A masked account does not replay to another cluster, into a topic that does not mask what the source
+// masks; one that is covered is let through.
+func TestAMaskedReplayToAnotherClusterIsRefusedTowardAnUncoveredTarget(t *testing.T) {
+	r := newCrossRig(t, crossOpts{masking: crossMasking})
+	fill(t, r.fa, "t", 3, 10)
+	p, _ := r.planned(r.olga, "a", replayBody("t-in", "b"))
+	if !p.blockedBy("replay_target_not_masked") {
+		t.Errorf("not blocked: %+v", p.Blockers)
+	}
+	body := replayBody("t-in", "b")
+	if status, _ := r.execute(r.olga, "a", body, p); status == 200 {
+		t.Error("the replay was started")
+	}
 }

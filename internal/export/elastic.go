@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"koncierge/internal/config"
+	"koncierge/internal/netsafe"
 )
 
 // esKindVersion is the kind of the errors of the Elastic sink that no other
@@ -121,7 +122,7 @@ func newElastic(cfg config.ExportElastic, log *slog.Logger) (*elastic, error) {
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	e.client = &http.Client{Transport: tr, Timeout: esTimeout}
+	e.client = &http.Client{Transport: tr, Timeout: esTimeout, CheckRedirect: netsafe.SameOrigin}
 	return e, nil
 }
 
@@ -223,7 +224,7 @@ func (e *elastic) call(ctx context.Context, method, path, contentType string, bo
 	e.mu.Lock()
 	start := e.next
 	e.mu.Unlock()
-	kind := KindOther
+	kind, refused := KindOther, ""
 	for i := range e.urls {
 		idx := (start + i) % len(e.urls)
 		req, err := http.NewRequestWithContext(ctx, method, e.urls[idx]+path, bytes.NewReader(body))
@@ -250,6 +251,8 @@ func (e *elastic) call(ctx context.Context, method, path, contentType string, bo
 			return 0, nil, ctx.Err()
 		case err != nil:
 			kind = KindOf(err)
+		case resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "":
+			kind, refused = KindOther, "; a redirection to another origin is refused"
 		case resp.StatusCode == http.StatusBadGateway, resp.StatusCode == http.StatusServiceUnavailable, resp.StatusCode == http.StatusGatewayTimeout:
 			kind = KindUnavailable
 		default:
@@ -262,7 +265,7 @@ func (e *elastic) call(ctx context.Context, method, path, contentType string, bo
 		e.next = (idx + 1) % len(e.urls)
 		e.mu.Unlock()
 	}
-	return 0, nil, &Error{Kind: kind, Detail: fmt.Sprintf("none of the %d Elasticsearch nodes answers", len(e.urls))}
+	return 0, nil, &Error{Kind: kind, Detail: fmt.Sprintf("none of the %d Elasticsearch nodes answers", len(e.urls)) + refused}
 }
 
 // esBlocked is the type of the error that a 403 carries when the index or the

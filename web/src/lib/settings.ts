@@ -153,7 +153,8 @@ export interface DirectoryTest {
   ok: boolean;
   /** Where the test stopped, when it did not succeed. */
   stage?: 'not_configured' | 'connect' | 'service_bind' | 'user_not_found' | 'user_password' | 'directory' | 'no_role';
-  error?: string;
+  /** Why the directory did not answer, in a word that tells nothing of its text: `timeout`, `refused`, `dns`, `tls`, `ldap_<code>` or `other`. */
+  error_class?: string;
   found: boolean;
   bound: boolean;
   /** The account as the directory names it (the typed name when it was not found). */
@@ -162,7 +163,6 @@ export interface DirectoryTest {
   role: 'none' | 'reader' | 'operator';
   would_login: boolean;
   super_admin: boolean;
-  ms?: number;
 }
 
 /** What a change of the directory carries: the current password of whoever saves, and a real account tried against the new directory. */

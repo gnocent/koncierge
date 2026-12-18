@@ -13,6 +13,8 @@ Trois vues, qui changent sans relire : **Liste** (JSON), **Tableau** (colonnes 
 d'abord ; les groupes de champs se replient en une colonne) et **Brut** (les octets tels que Kafka les a donnés). Brut est grisé
 quand une règle de masquage vise le topic. Une bande du log montre les partitions et permet de cliquer une position.
 
+Le suivi en direct admet 32 flux en tout et 4 par personne (sans authentification, tout le monde partage la limite de 4) ; au-delà, la réponse est 429. Les droits d'un flux ouvert sont revérifiés toutes les 30 secondes. Le téléchargement brut d'un message n'est jamais mis en cache (`Cache-Control: private, no-store`).
+
 Les messages sont décodés par le Schema Registry (Avro, Protobuf, JSON Schema) et passent par les règles de masquage.
 
 ## Ce que vous pouvez faire

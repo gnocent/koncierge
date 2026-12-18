@@ -45,6 +45,8 @@ func (t *tally) add(state string) {
 		t.bad++
 	case StateWarn:
 		t.warn++
+	case "":
+		// an unreadable delay counts neither red nor green
 	default:
 		t.ok++
 	}

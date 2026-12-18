@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -297,5 +298,26 @@ func TestTLSSeenGetsTheStateOfAnHTTPSAnswer(t *testing.T) {
 	var body string
 	if err := f.Do(context.Background(), e, Request{}, readAll(&body)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestARedirectToAnotherHostIsRefused(t *testing.T) {
+	var hits int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&hits, 1) }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	var f Fetcher
+	var body string
+	e := endpointOf(t, srv, "/")
+	e.Username, e.Password = "u", "p"
+	err := f.Do(context.Background(), e, Request{}, readAll(&body))
+	if err == nil || !strings.Contains(err.Error(), "redirection not followed") {
+		t.Fatalf("err = %v", err)
+	}
+	if atomic.LoadInt32(&hits) != 0 {
+		t.Errorf("the other host was reached")
 	}
 }

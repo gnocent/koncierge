@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -199,6 +200,7 @@ func (e *Engine) writeComment(ctx context.Context, cm *commenting, a store.Alert
 	// The channels that heard no start of the alert (held back from its root's) hear no comment either; a start sent
 	// since the comment was asked has freed its channel.
 	cur := e.storedAlert(ctx, a)
+	n.gate = cmp.Or(cur.Told.Severity, cur.Severity) // as stored now: the alert may have escalated since it was read
 	channels, payload, err := e.outbox(n, cur.Told.Teams)
 	if err == nil {
 		err = e.st.Notify(ctx, n.Cluster, withoutHeld(channels, cur.Link.Held), payload, n.At)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,6 +21,53 @@ const tailShown = 20 // messages a second
 
 // tailFor is how long a tail lasts; a variable for the tests.
 var tailFor = 10 * time.Minute
+
+// A server holds this many live tails, and one person this many: each one holds a reader on the cluster for ten
+// minutes. Variables for the tests.
+var (
+	tailMax     = 32
+	tailPerUser = 4
+)
+
+// tailRecheck is how often an open tail looks again at the session of its caller and at their right to read; a
+// variable for the tests.
+var tailRecheck = 30 * time.Second
+
+// tailSlots counts the open tails of each registry of handlers, in all and by person.
+var tailSlots = struct {
+	sync.Mutex
+	all  map[*handlers]int
+	user map[tailSlot]int
+}{all: map[*handlers]int{}, user: map[tailSlot]int{}}
+
+type tailSlot struct {
+	h    *handlers
+	name string
+}
+
+// takeTail reserves a place for a tail of the person; the function it gives back frees it. False when the server
+// or the person has all its places.
+func takeTail(h *handlers, name string) (func(), bool) {
+	k := tailSlot{h, name}
+	tailSlots.Lock()
+	defer tailSlots.Unlock()
+	if tailSlots.all[h] >= tailMax || tailSlots.user[k] >= tailPerUser {
+		return nil, false
+	}
+	tailSlots.all[h]++
+	tailSlots.user[k]++
+	return func() {
+		tailSlots.Lock()
+		defer tailSlots.Unlock()
+		tailSlots.all[h]--
+		if tailSlots.user[k]--; tailSlots.user[k] <= 0 {
+			delete(tailSlots.user, k)
+		}
+		if tailSlots.all[h] <= 0 {
+			delete(tailSlots.all, h)
+		}
+	}, true
+}
 
 // tailed is a message of the topic on its way to the screen; out is its look when
 // a filter had to make it, nil otherwise.
@@ -79,6 +127,12 @@ func (h *handlers) tail(w http.ResponseWriter, r *http.Request) {
 		}
 		only = int32(id)
 	}
+	free, ok := takeTail(h, h.s.User(r).Name)
+	if !ok {
+		h.s.DeniedWhy(r, "throttled")
+		h.s.Fail(w, r, api.Error(http.StatusTooManyRequests, "throttled", "too many live tails open: close one, or wait for one to end"))
+		return
+	}
 	// Taken before the masking: a change of the masking ends this tail (see MaskingWatch).
 	gone := h.reg.MaskingWatch()
 	mv := h.maskView(r, topic)
@@ -121,7 +175,15 @@ func (h *handlers) tail(w http.ResponseWriter, r *http.Request) {
 			return fn(rec)
 		})
 	}
+	reading := make(chan struct{})
+	// The place is given back once the reading is over, not before: a tail that ends is not yet gone.
+	defer func() {
+		cancel()
+		<-reading
+		free()
+	}()
 	go func() {
+		defer close(reading)
 		failed <- follow(func(rec source.Record) bool {
 			read.Add(1)
 			// Here and not at the screen: a filter narrows a topic too fast to show. It
@@ -161,6 +223,8 @@ func (h *handlers) tail(w http.ResponseWriter, r *http.Request) {
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	look := time.NewTicker(tailRecheck)
+	defer look.Stop()
 	shown, skipped := 0, int64(0)
 	for {
 		select {
@@ -196,6 +260,12 @@ func (h *handlers) tail(w http.ResponseWriter, r *http.Request) {
 				// RawMasked says why the messages carry no RAW view (see rawShown).
 				RawMasked bool `json:"raw_masked,omitempty"`
 			}{read.Load(), passed.Load(), skipped + dropped.Load(), !raw}) {
+				return
+			}
+		case <-look.C:
+			// A session that ended, an account that lost its role: nothing goes on to be read for them.
+			if u, err := h.s.Recheck(r); err != nil || !canReadAs(u, c) {
+				send("end", sessionEnd)
 				return
 			}
 		case <-gone:
@@ -234,3 +304,9 @@ var maskingEnd = struct {
 	Reason string `json:"reason"`
 	Error  string `json:"error"`
 }{Reason: "masking_changed", Error: maskingMessage}
+
+// sessionEnd is the end of a tail whose caller is no longer let in: the session is over, or the right to read is gone.
+var sessionEnd = struct {
+	Reason string `json:"reason"`
+	Error  string `json:"error"`
+}{Reason: "session_ended", Error: "the session ended or the right to read was withdrawn"}

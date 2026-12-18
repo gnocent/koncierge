@@ -239,3 +239,27 @@ func TestOneAtATimeAndTheStatesOfACommand(t *testing.T) {
 		t.Errorf("after the cancel: %v", err)
 	}
 }
+
+// A start that the store refuses (a replay runs) leaves the state of the running one as it is:
+// the failures and the silence it counts, and the loop it does not wake.
+func TestARefusedStartLeavesTheStateOfTheRunningReplayIntact(t *testing.T) {
+	f := start(t, &log{records: messages(5)}, store.ReplayItem{From: 0, Until: 5, Messages: 5}, store.ReplaySpec{}, nil)
+	for len(f.runner.wake) > 0 {
+		<-f.runner.wake
+	}
+	since := time.Date(2026, 11, 7, 11, 0, 0, 0, time.UTC)
+	f.runner.mu.Lock()
+	f.runner.fails, f.runner.behindSince = 2, since
+	f.runner.mu.Unlock()
+	if _, err := f.runner.Start(context.Background(), store.ReplayJob{Source: "in", Target: "out"}, []store.ReplayItem{{Partition: 0, Until: 1, Messages: 1}}); !errors.Is(err, store.ErrReplayRunning) {
+		t.Fatalf("second start: %v", err)
+	}
+	f.runner.mu.Lock()
+	defer f.runner.mu.Unlock()
+	if f.runner.fails != 2 || !f.runner.behindSince.Equal(since) {
+		t.Errorf("state touched: fails %d, behindSince %v", f.runner.fails, f.runner.behindSince)
+	}
+	if len(f.runner.wake) != 0 {
+		t.Error("the loop was woken by a refused start")
+	}
+}

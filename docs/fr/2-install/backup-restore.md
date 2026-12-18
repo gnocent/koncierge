@@ -10,7 +10,7 @@ koncierge backup [-config koncierge.yaml] <folder>
 
 `meta.db` (versions des réglages, comptes, piste d'audit, accès plateforme), puis pour chaque cluster `marks.db` et un fichier par semaine
 d'historique. Chaque fichier est copié par `VACUUM INTO` depuis une connexion en lecture (un instantané cohérent, l'écriture continue), vérifié par
-`PRAGMA integrity_check`, puis synchronisé. La cible reproduit l'arborescence de `data_dir`.
+`PRAGMA integrity_check`, puis synchronisé. La cible reproduit l'arborescence de `data_dir`. Sur le disque, `data_dir` et les dossiers des clusters et des sauvegardes sont en 0700, et `meta.db` (avec `-wal` et `-shm`) et les copies de sauvegarde en 0600 ; Koncierge les resserre au démarrage s'ils étaient plus ouverts.
 
 ## La cible
 

@@ -140,7 +140,7 @@ func TestApprovalsToolReadsTheRequestAsKept(t *testing.T) {
 	ctx := context.Background()
 	a, err := b.st.AddApproval(ctx, store.Approval{Cluster: "atelier", Kind: "message.produce", Target: "orders", Author: "carol", Reason: "replay",
 		Request: json.RawMessage(`{"kind":"message.produce","topic":"orders"}`),
-		Preview: json.RawMessage(`{"fingerprint":"kept-2","after":{"count":1,"messages":[{"index":0,"size":12,"key_size":5,"sha256":"abc","key":"cus-1","value":"v","headers":{"h":"x"},"content":{"key":"cus-1"}}]}}`)})
+		Preview: json.RawMessage(`{"fingerprint":"kept-2","after":{"count":1,"messages":[{"index":0,"size":12,"key_size":5,"sha256":"zz-digest","key":"cus-1","value":"v","headers":{"h":"x"},"content":{"key":"cus-1"}}]}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestApprovalsToolReadsTheRequestAsKept(t *testing.T) {
 	if len(targets) != 1 || !strings.HasSuffix(targets[0], "/approvals/"+strconv.FormatInt(a.ID, 10)+"?stored=1") {
 		t.Fatalf("the route is called with stored=1: %v", targets)
 	}
-	for _, leak := range []string{"abc", "cus-1", `"headers"`, `"content"`, `"value"`} {
+	for _, leak := range []string{"zz-digest", "cus-1", `"headers"`, `"content"`, `"value"`} {
 		if strings.Contains(string(out), leak) {
 			t.Errorf("%s in the preview given: %s", leak, out)
 		}

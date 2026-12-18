@@ -78,7 +78,7 @@ func OpenHistory(ctx context.Context, dataDir, clusterID string, clk clock.Clock
 		return nil, fmt.Errorf("invalid cluster id %q", clusterID)
 	}
 	dir := filepath.Join(dataDir, "clusters", clusterID)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := privateDir(dir); err != nil {
 		return nil, err
 	}
 	marks, err := OpenDB(filepath.Join(dir, "marks.db"), true)

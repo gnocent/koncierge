@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"koncierge/internal/config"
+	"koncierge/internal/netsafe"
 	"koncierge/internal/store"
 )
 
@@ -46,7 +47,7 @@ func (c *Catalogue) AlertCommenter(cfg config.Assistant, now func() time.Time, a
 	}
 	return &AlertCommenter{
 		cat:   c,
-		model: &llm{url: m.URL, model: m.Name, label: m.Label, key: m.APIKey, budget: m.Timeout, http: &http.Client{}},
+		model: &llm{url: m.URL, model: m.Name, label: m.Label, key: m.APIKey, budget: m.Timeout, http: &http.Client{CheckRedirect: netsafe.SameOrigin}},
 		lang:  lang, now: now, audit: audit,
 	}
 }

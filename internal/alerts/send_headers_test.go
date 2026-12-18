@@ -5,12 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
 
 // A webhook that carries headers from files sends them, and never follows a redirection with them; one
-// that carries none follows it as before.
+// that carries none follows it to the same origin only.
 func TestAWebhookWithHeadersSendsThemAndDoesNotFollowARedirection(t *testing.T) {
 	var second atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { second.Add(1) }))
@@ -18,6 +19,10 @@ func TestAWebhookWithHeadersSendsThemAndDoesNotFollowARedirection(t *testing.T) 
 	var auth atomic.Value
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		auth.Store(q.Header.Get("X-Token"))
+		if q.URL.Path == "/same" {
+			http.Redirect(w, q, "/ok", http.StatusFound)
+			return
+		}
 		if q.URL.Path == "/moved" {
 			http.Redirect(w, q, other.URL, http.StatusFound)
 			return
@@ -41,11 +46,16 @@ func TestAWebhookWithHeadersSendsThemAndDoesNotFollowARedirection(t *testing.T) 
 	if second.Load() != 0 {
 		t.Errorf("the second server received %d request(s)", second.Load())
 	}
-	// No header: followed, as before.
-	if err := postWebhook(context.Background(), first.URL+"/moved", nil, Notification{}); err != nil {
+	// No header: a redirection is not followed too, and the error says so.
+	err = postWebhook(context.Background(), first.URL+"/moved", nil, Notification{})
+	if !errors.As(err, &se) || se.Code != 302 || !strings.Contains(err.Error(), "redirection not followed") {
 		t.Fatalf("without header: %v", err)
 	}
-	if second.Load() != 1 {
-		t.Errorf("without header, the redirection is followed: %d", second.Load())
+	if second.Load() != 0 {
+		t.Errorf("without header, the other origin received %d request(s)", second.Load())
+	}
+	// ... but one to the same origin is followed.
+	if err := postWebhook(context.Background(), first.URL+"/same", nil, Notification{}); err != nil {
+		t.Fatalf("same origin: %v", err)
 	}
 }

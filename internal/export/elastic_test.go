@@ -1012,3 +1012,22 @@ func TestElasticABlockedIndexIsUnavailableNotUnauthorized(t *testing.T) {
 		t.Errorf("a request refused by the security: %#v", err)
 	}
 }
+
+// A node that redirects to another host is not followed: the other host is never reached.
+func TestElasticDoesNotFollowARedirectToAnotherOrigin(t *testing.T) {
+	var hits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer other.Close()
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer node.Close()
+	e := esSink(t, esConfig(node.URL))
+	err := e.SendMetrics(context.Background(), []Frame{builtFrame()})
+	if err == nil || !strings.Contains(err.Error(), "another origin is refused") {
+		t.Fatalf("err = %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Errorf("the other host was reached")
+	}
+}

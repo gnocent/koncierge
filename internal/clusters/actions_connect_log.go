@@ -56,6 +56,8 @@ func (h *handlers) planConnectorLog(ctx context.Context, c *Cluster, b actionBod
 		return nil, api.BadRequest("connector.log acts on a logger, not on a connector")
 	case b.Logger == "":
 		return nil, api.BadRequest("logger is required")
+	case b.Logger == "." || b.Logger == "..":
+		return nil, api.BadRequest("logger is a name, not a path segment")
 	case !slices.Contains(logLevels, b.LogLevel):
 		return nil, api.BadRequest("log_level is one of " + strings.Join(logLevels, ", "))
 	}

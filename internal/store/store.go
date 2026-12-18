@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -34,7 +33,7 @@ var ErrExists = errors.New("already exists")
 
 // Open opens (or creates) the data directory and its meta.db.
 func Open(ctx context.Context, dir string, clk clock.Clock) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := privateDir(dir); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, "meta.db")
@@ -53,6 +52,7 @@ func Open(ctx context.Context, dir string, clk clock.Clock) (*Store, error) {
 		w.Close()
 		return nil, err
 	}
+	tightenMeta(path)
 	// The sessions are read for each request: at least one connection of each pool stays open.
 	KeepOpen(w)
 	KeepOpen(r)

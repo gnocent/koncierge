@@ -30,7 +30,12 @@ type statusError struct {
 	Status string
 }
 
-func (e *statusError) Error() string { return "webhook answered " + e.Status }
+func (e *statusError) Error() string {
+	if e.Code >= 300 && e.Code < 400 {
+		return "webhook answered " + e.Status + ": redirection not followed"
+	}
+	return "webhook answered " + e.Status
+}
 
 // classify says why a send failed, in one word of the list above.
 func classify(err error) string {

@@ -117,6 +117,8 @@ func (p apiProof) french(now int64) string {
 		return text + "."
 	case "no_position":
 		return "Des membres sont connectés et le groupe n’a commité aucune position : il n’y a pas de retard à comparer."
+	case "position_unread":
+		return "Des membres sont connectés et le groupe n’a commité aucune position sur un topic qui reçoit des messages, depuis plus que le délai de grâce : il n’y a pas de retard à comparer, et on ne peut pas dire s’il lit."
 	case "no_member_no_lag":
 		return "Aucun membre et rien à lire : le groupe ne consomme pas, et rien ne l’attend."
 	case "not_judged":

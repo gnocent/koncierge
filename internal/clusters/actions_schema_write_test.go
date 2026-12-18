@@ -210,6 +210,8 @@ func TestARegistrationThatIsNotWellFormedIsRefused(t *testing.T) {
 	for name, body := range map[string]actionBody{
 		"no subject":                        {Kind: actSchemaRegister, Schema: orderCompatible},
 		"a subject with a space at its end": {Kind: actSchemaRegister, Subject: "orders-value ", Schema: orderCompatible},
+		"a dot subject":                     {Kind: actSchemaRegister, Subject: ".", Schema: orderCompatible},
+		"a double dot subject":              {Kind: actSchemaRegister, Subject: "..", Schema: orderCompatible},
 		"no schema":                         {Kind: actSchemaRegister, Subject: "orders-value"},
 		"a blank schema":                    {Kind: actSchemaRegister, Subject: "orders-value", Schema: " \n"},
 		"a type of the moon":                {Kind: actSchemaRegister, Subject: "orders-value", Schema: orderCompatible, SchemaType: "XML"},

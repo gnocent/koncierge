@@ -109,11 +109,11 @@ func Backup(ctx context.Context, dataDir, target string, onFile func(BackupFile)
 		return nil, fmt.Errorf("%w: %s free in %s, the databases take %s", ErrBackupNoSpace, humanBytes(int64(free)), measured, humanBytes(need))
 	}
 	if !inside {
-		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return nil, err
 		}
 	}
-	if err := os.Mkdir(partial, 0o750); err != nil {
+	if err := os.Mkdir(partial, 0o700); err != nil {
 		return nil, err
 	}
 	done := false
@@ -133,7 +133,7 @@ func Backup(ctx context.Context, dataDir, target string, onFile func(BackupFile)
 			return nil, err
 		}
 		dst := filepath.Join(partial, filepath.FromSlash(src.rel))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return nil, err
 		}
 		t0 := time.Now()
@@ -298,6 +298,7 @@ func copyDatabase(ctx context.Context, src, dst string) (int64, error) {
 		return 0, err
 	}
 	defer f.Close()
+	tighten(dst, 0o600)
 	if err := f.Sync(); err != nil {
 		return 0, err
 	}

@@ -94,11 +94,11 @@ func TestAGroupWhoseNoPositionIsRaisedIsNotToldHealthy(t *testing.T) {
 		return v
 	}
 	// A position on another topic, none on the one that is raised.
-	want(t, verdict(noPositionInput()), VerdictUnknown, "no_position")
+	want(t, verdict(noPositionInput()), VerdictUnknown, "position_unread")
 	// No position at all.
 	in := noPositionInput()
 	in.Lags = []GroupLag{}
-	want(t, verdict(in), VerdictUnknown, "no_position")
+	want(t, verdict(in), VerdictUnknown, "position_unread")
 	// The problem is not raised: the grace is not over (nothing followed) or nobody writes to the topic: healthy as before.
 	for name, edit := range map[string]func(*Input){
 		"nothing followed": func(in *Input) { in.NoPosition = nil },

@@ -16,7 +16,7 @@ type FieldError struct {
 	// Code is stable: bad_name, duplicate_name, bad_metric, unknown_metric, op_required, bad_op,
 	// value_required, negative_for, bad_vs, floor_needs_vs, vs_without_series, negative_floor,
 	// bad_severity, negative_broker, brokers_scope, match_for_broker, bad_pattern,
-	// unknown_environment, duplicate_environment, unknown_cluster, and_unknown_metric, and_bad_op, and_value_required, and_too_many, and_other_objects, and_same_condition.
+	// unknown_environment, duplicate_environment, unknown_cluster, and_unknown_metric, and_bad_op, and_value_required, bad_number, and_too_many, and_other_objects, and_same_condition.
 	Code string
 	msg  string
 }

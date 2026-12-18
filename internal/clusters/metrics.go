@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"strings"
 
@@ -94,10 +95,10 @@ func (h *handlers) metrics(w http.ResponseWriter, r *http.Request) {
 	h.alertMetrics(r.Context(), metric)
 	h.kafkaMetrics(metric)
 	h.exportMetrics(metric)
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	metric("koncierge_heap_bytes", "gauge", "Bytes of the Go heap in use.", func(put func(string, float64)) { put("", float64(ms.HeapAlloc)) })
-	metric("koncierge_memory_bytes", "gauge", "Bytes obtained from the system.", func(put func(string, float64)) { put("", float64(ms.Sys)) })
+	samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/total:bytes"}}
+	metrics.Read(samples)
+	metric("koncierge_heap_bytes", "gauge", "Bytes of the Go heap in use.", func(put func(string, float64)) { put("", float64(samples[0].Value.Uint64())) })
+	metric("koncierge_memory_bytes", "gauge", "Bytes obtained from the system.", func(put func(string, float64)) { put("", float64(samples[1].Value.Uint64())) })
 	metric("koncierge_goroutines", "gauge", "Goroutines running.", func(put func(string, float64)) { put("", float64(runtime.NumGoroutine())) })
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")

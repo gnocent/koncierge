@@ -244,10 +244,14 @@ func (r *Runner) Start(ctx context.Context, job store.ReplayJob, items []store.R
 	if job.TargetCluster == r.cluster {
 		job.TargetCluster = ""
 	}
+	id, err := r.st.CreateReplayJob(ctx, job, items)
+	if err != nil {
+		return 0, err
+	}
 	r.fails = 0
 	r.behindSince = time.Time{}
 	r.wakeUp()
-	return r.st.CreateReplayJob(ctx, job, items)
+	return id, nil
 }
 
 func (r *Runner) audit(ctx context.Context, actor, action string, job int64, details any) {
@@ -615,7 +619,7 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 			var part *kafkaclient.PartialWrite
 			if errors.As(err, &part) && part.Acked > 0 {
 				done := min(part.Acked, len(recs))
-				if perr := r.st.SetReplayProgress(ctx, job.ID, it.Partition, offs[done-1]+1, int64(done), sumOf(sizes[:done])); perr != nil {
+				if perr := r.saveProgress(ctx, job.ID, it.Partition, offs[done-1]+1, int64(done), sumOf(sizes[:done])); perr != nil {
 					err = errors.Join(err, perr)
 				}
 			}
@@ -625,7 +629,7 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 			return fmt.Errorf("produce to %s: %w", job.Target, err)
 		}
 	}
-	if err := r.st.SetReplayProgress(ctx, job.ID, it.Partition, next, int64(len(recs)), bytes); err != nil {
+	if err := r.saveProgress(ctx, job.ID, it.Partition, next, int64(len(recs)), bytes); err != nil {
 		return err
 	}
 	r.made = len(recs)
@@ -633,6 +637,14 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 		return &limitReached{job.Spec.Limit}
 	}
 	return nil
+}
+
+// saveProgress writes what Kafka acknowledged under a context that a stop does not cancel: a lot
+// that is produced but not written down would be produced again at the restart.
+func (r *Runner) saveProgress(ctx context.Context, job int64, partition int32, next, done, bytes int64) error {
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return r.st.SetReplayProgress(c, job, partition, next, done, bytes)
 }
 
 func sumOf(n []int64) (total int64) {

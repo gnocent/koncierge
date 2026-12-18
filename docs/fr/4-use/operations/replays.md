@@ -21,7 +21,7 @@ sources, rejeux, topics cibles), **Avance** (par partition, pour un rejeu) et **
 - Mettre en pause, reprendre ou annuler un job (ce qui a été écrit reste).
 - Sauter vers la source, les messages de la cible, le journal ou les consommateurs.
 
-Les rejeux demandent un cluster ouvert aux actions, et peuvent demander un second opérateur ([Approbations](approvals.md)).
+Les rejeux demandent un cluster ouvert aux actions, et peuvent demander un second opérateur ([Approbations](approvals.md)). Un rejeu vers un autre cluster demande aussi `actions.produce: true` sur le cluster cible (sinon `produce_actions_disabled`). Une source masquée ne peut aller que vers une cible couverte par les mêmes règles de [masquage](../../3-configure/masking.md).
 
 ## Voir aussi
 

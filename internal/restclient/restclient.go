@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"koncierge/internal/netsafe"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -137,7 +138,7 @@ func New(o Options, rt http.RoundTripper) (*Client, error) {
 	if len(o.URLs) == 0 {
 		return nil, errors.New(o.Where + ".urls is required")
 	}
-	c := &Client{opts: o, http: &http.Client{Timeout: timeout}}
+	c := &Client{opts: o, http: &http.Client{Timeout: timeout, CheckRedirect: netsafe.SameOrigin}}
 	for _, u := range o.URLs {
 		c.urls = append(c.urls, strings.TrimRight(u, "/"))
 	}
@@ -399,6 +400,9 @@ func (c *Client) onceWith(hc *http.Client, ctx context.Context, method, rawURL s
 	}
 	defer resp.Body.Close()
 	c.noteCert(rawURL, resp.TLS)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
+		return 0, nil, fmt.Errorf("HTTP %d: redirection not followed", resp.StatusCode)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err == nil && len(data) > maxAnswer {
 		err = errors.New("the answer is too large")

@@ -29,13 +29,22 @@ class HealthStore {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ctrl: AbortController | undefined;
   private gen = 0;
+  private parked = false;
+  private onVisible = () => {
+    if (document.visibilityState === 'hidden' || !this.parked) return;
+    this.parked = false;
+    void this.tick(this.gen);
+  };
 
   start() {
     if (this.timer !== undefined || this.ctrl) return;
+    document.addEventListener('visibilitychange', this.onVisible);
     void this.tick(this.gen);
   }
 
   stop() {
+    document.removeEventListener('visibilitychange', this.onVisible);
+    this.parked = false;
     this.gen++;
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -53,6 +62,11 @@ class HealthStore {
 
   private async tick(gen: number) {
     this.timer = undefined;
+    // Nobody looks: no call; the return to the screen asks at once (onVisible).
+    if (document.visibilityState === 'hidden') {
+      this.parked = true;
+      return;
+    }
     const ctrl = new AbortController();
     this.ctrl = ctrl;
     let wait = LIVE_MS;

@@ -85,6 +85,8 @@ export function proofText(p: VerdictProof, now: number): string {
         : t('verdict.p.keepingPace', { waiting });
     case 'no_position':
       return t('verdict.p.noPosition');
+    case 'position_unread':
+      return t('verdict.p.positionUnread');
     case 'no_member_no_lag':
       return t('verdict.p.noMemberNoLag');
     case 'not_judged':

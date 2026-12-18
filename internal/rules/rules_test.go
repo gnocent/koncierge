@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -436,5 +437,30 @@ func TestReplayTopIsTheObjectThatStayedInTheLongest(t *testing.T) {
 	}
 	if calm := Replay(r, map[string][]Point{"a": {pt(1, 1), pt(2, 2)}}); calm.Top != nil {
 		t.Errorf("a curve without a crossing: %+v", calm.Top)
+	}
+}
+
+// A value that is not a finite number (NaN, an infinity) compares false with everything or
+// always: it is refused, for the value, the floor and the added conditions.
+func TestAValueThatIsNotAFiniteNumberIsRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit  func(*Spec)
+		field string
+	}{
+		"NaN value":   {func(s *Spec) { s.Value = f(math.NaN()) }, "value"},
+		"+Inf value":  {func(s *Spec) { s.Value = f(math.Inf(1)) }, "value"},
+		"-Inf value":  {func(s *Spec) { s.Value = f(math.Inf(-1)) }, "value"},
+		"NaN floor":   {func(s *Spec) { s.Vs = "hour"; s.Floor = f(math.NaN()) }, "floor"},
+		"+Inf floor":  {func(s *Spec) { s.Vs = "hour"; s.Floor = f(math.Inf(1)) }, "floor"},
+		"NaN in and":  {func(s *Spec) { s.And = []Condition{{Metric: HostMemoryUsed, Op: ">", Value: f(math.NaN())}} }, "and"},
+		"-Inf in and": {func(s *Spec) { s.And = []Condition{{Metric: HostMemoryUsed, Op: ">", Value: f(math.Inf(-1))}} }, "and"},
+	} {
+		s := good()
+		tc.edit(&s)
+		_, err := Compile(s)
+		fe, ok := err.(*FieldError)
+		if !ok || fe.Field != tc.field || fe.Code != "bad_number" {
+			t.Errorf("%s: got %v", name, err)
+		}
 	}
 }

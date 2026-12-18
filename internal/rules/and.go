@@ -75,6 +75,9 @@ func compileAnd(main Metric, mainOp string, specs []Condition, fail func(field, 
 		if c.Value == nil {
 			return nil, fail("and", "and_value_required", "%s: value is required", c.Metric)
 		}
+		if bad(*c.Value) {
+			return nil, fail("and", "bad_number", "%s: value must be a finite number, not NaN or infinity", c.Metric)
+		}
 		if Space(def.Name) != Space(main.Name) {
 			return nil, fail("and", "and_other_objects", "%s is about other objects than %s (%s, not %s): a condition joins the same objects", def.Name, main.Name, Space(def.Name), Space(main.Name))
 		}

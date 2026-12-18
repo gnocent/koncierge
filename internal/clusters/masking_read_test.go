@@ -72,6 +72,7 @@ type maskRig struct {
 	sim          *sim.Cluster
 	enc          *decode.Decoder
 	reg          *fake.Registry
+	st           *store.Store
 	clusters     *Registry // the registry of the clusters, whose masking a test changes
 	alice, carol *person
 	rita         *person // a reader of the cluster: it may not read the messages
@@ -128,7 +129,7 @@ func newMaskRigYAML(t *testing.T, yaml string) *maskRig {
 	rr.addLocal("carol", auth.RoleNone, map[string]auth.Role{"demo": auth.RoleOperator})
 	rr.addLocal("rita", auth.RoleNone, map[string]auth.Role{"demo": auth.RoleReader})
 	sc, _ := c.src.(*sim.Cluster)
-	return &maskRig{t: t, srv: srv, server: s, clk: clk, c: c, sim: sc, enc: dec, reg: fr, clusters: reg,
+	return &maskRig{t: t, st: st, srv: srv, server: s, clk: clk, c: c, sim: sc, enc: dec, reg: fr, clusters: reg,
 		alice: rr.must("alice", localPassword), carol: rr.must("carol", localPassword), rita: rr.must("rita", localPassword)}
 }
 

@@ -16,6 +16,18 @@ export type PollStatus = 'idle' | 'ok' | 'waiting' | 'nodata' | 'notfound' | 'fa
 
 const running = new Set<Poll>();
 
+const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+// One listener for all the loads, there only while one runs: back on screen, a load that was waiting reads at once.
+function onVisible() {
+  if (hidden()) return;
+  for (const p of [...running]) p.wake();
+}
+function watch(on: boolean) {
+  if (typeof document === 'undefined') return;
+  document.removeEventListener('visibilitychange', onVisible);
+  if (on) document.addEventListener('visibilitychange', onVisible);
+}
+
 /** After a write: every view on screen reads again, without waiting for its turn. */
 export function reloadAll(): Promise<unknown> {
   for (const p of [...running]) p.reload();
@@ -34,6 +46,8 @@ export class Poll {
   private load: ((signal: AbortSignal) => Promise<void>) | undefined;
   private live: boolean | (() => boolean) = false;
   private every = LIVE_MS;
+  private parked = false;
+  private run: (() => Promise<void>) | undefined;
 
   /** Forgets a failure that belongs to what was read before (a new object, a new window, a retry). */
   reset() {
@@ -48,9 +62,15 @@ export class Poll {
     this.live = live;
     this.every = every;
     running.add(this);
+    watch(true);
     const gen = this.gen;
     const again = () => (typeof live === 'function' ? live() : live);
     const once = async () => {
+      // Nobody looks: no call. The return to the screen starts it again (wake).
+      if (hidden()) {
+        this.parked = true;
+        return;
+      }
       const ctrl = new AbortController();
       this.ctrl = ctrl;
       let timedOut = false;
@@ -83,7 +103,15 @@ export class Poll {
         clearTimeout(limit);
       }
     };
+    this.run = once;
     this.settled = once();
+  }
+
+  /** Back on screen: reads at once if the load was waiting for it. */
+  wake() {
+    if (!this.parked || !this.run) return;
+    this.parked = false;
+    this.settled = this.run();
   }
 
   reload() {
@@ -92,6 +120,8 @@ export class Poll {
 
   stop() {
     running.delete(this);
+    if (running.size === 0) watch(false);
+    this.parked = false;
     this.gen++;
     clearTimeout(this.timer);
     this.ctrl?.abort();

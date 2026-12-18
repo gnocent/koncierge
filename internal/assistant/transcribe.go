@@ -15,6 +15,7 @@ import (
 
 	"koncierge/internal/api"
 	"koncierge/internal/config"
+	"koncierge/internal/netsafe"
 )
 
 const (
@@ -38,7 +39,7 @@ type transcriber struct {
 // (2 MiB at most), the text said in {"text": "..."}. It never touches the
 // cluster nor the chat model; the audit keeps the size and the duration only.
 func serveTranscribe(s *api.Server, cfg config.AssistantTranscription) http.HandlerFunc {
-	t := &transcriber{cfg: cfg, http: &http.Client{}, budget: transcribeBudget}
+	t := &transcriber{cfg: cfg, http: &http.Client{CheckRedirect: netsafe.SameOrigin}, budget: transcribeBudget}
 	return func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		audio, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDictation))
@@ -111,6 +112,9 @@ func (t *transcriber) transcribe(ctx context.Context, audio []byte, lang string)
 		return "", fmt.Errorf("the transcription endpoint is unreachable: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return "", errors.New("the transcription endpoint redirected: a redirection to another origin is refused")
+	}
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		return "", fmt.Errorf("the transcription endpoint answered %d: %s", resp.StatusCode, clip(string(raw), 300))

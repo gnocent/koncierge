@@ -925,6 +925,16 @@ func (s *Service) touch(ctx context.Context, what, key, user string, now time.Ti
 // determined (unreadable sessions): the request must be refused, never
 // served as in mode none.
 func (s *Service) Resolve(ctx context.Context, r *http.Request) (User, error) {
+	return s.resolve(ctx, r, true)
+}
+
+// Check is Resolve for a request that is still open: the same answer, but the session is not touched, so that a
+// flow that looks again from time to time (a live tail) does not keep the session alive by itself.
+func (s *Service) Check(ctx context.Context, r *http.Request) (User, error) {
+	return s.resolve(ctx, r, false)
+}
+
+func (s *Service) resolve(ctx context.Context, r *http.Request, touch bool) (User, error) {
 	if s.cfg.Mode == ModeNone {
 		return Anonymous(), nil
 	}
@@ -968,7 +978,7 @@ func (s *Service) Resolve(ctx context.Context, r *http.Request) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	if now.Sub(time.UnixMilli(se.LastSeenMs)) >= touchInterval {
+	if touch && now.Sub(time.UnixMilli(se.LastSeenMs)) >= touchInterval {
 		s.touch(ctx, "session", h, me.Name, now, func() error { return s.st.TouchSession(ctx, h, now.UnixMilli()) })
 	}
 	me.CSRF = se.CSRF

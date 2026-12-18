@@ -54,6 +54,10 @@ A change that takes a right from the account Koncierge signs in with is refused.
 - States: Pending, Running, Executed, Failed, Refused, Withdrawn, Expired (24 h without a decision).
 - A SCRAM request keeps only the derivative, erased as soon as the request leaves Pending. A cluster with a single operator lets requests expire; with `auth.mode: none` none can be approved.
 
+## Redirects
+
+Clients that carry credentials (Kafka Connect, Schema Registry, Elasticsearch, MCP servers, alert comments, transcription, the assistant's model, Prometheus reading) follow a redirect only to the same origin (http to https on the same host is allowed, never https to http), 5 hops at most.
+
 ## See also
 
 - [YAML and database](yaml-and-database.md)

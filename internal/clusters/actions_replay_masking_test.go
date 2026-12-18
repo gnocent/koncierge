@@ -19,6 +19,7 @@ import (
 	"koncierge/internal/auth"
 	"koncierge/internal/clock"
 	"koncierge/internal/config"
+	"koncierge/internal/masking"
 	"koncierge/internal/source"
 	"koncierge/internal/store"
 )
@@ -62,7 +63,8 @@ auth:
   mode: local
 masking:
   rules:
-    - {name: pii-email, topics: [t], fields: [value.customer.email], method: email, category: pii}
+    - {name: pii-email, topics: [t, "dst-*"], fields: [value.customer.email], method: email, category: pii}
+    - {name: pii-other, topics: ["hashed-*"], fields: [value.customer.email], method: all, category: pii}
   exempt:
     users: [carol, carol2]
 clusters:
@@ -122,6 +124,20 @@ func (m *maskedReplayRig) target() string {
 	m.t.Helper()
 	m.targets++
 	name := fmt.Sprintf("dst-%d", m.targets)
+	if err := m.c.src.TopicCreate(m.ctx, name, 3, 1, nil); err != nil {
+		m.t.Fatal(err)
+	}
+	m.c.coll.CollectTopology(m.ctx)
+	m.c.coll.CollectOffsets(m.ctx)
+	m.clk.Advance(15 * time.Second)
+	return name
+}
+
+// bare creates a topic that no rule aims at; hashed one that masks the same field by another method (all instead of email).
+func (m *maskedReplayRig) bare(prefix string) string {
+	m.t.Helper()
+	m.targets++
+	name := fmt.Sprintf("%s-%d", prefix, m.targets)
 	if err := m.c.src.TopicCreate(m.ctx, name, 3, 1, nil); err != nil {
 		m.t.Fatal(err)
 	}
@@ -293,5 +309,40 @@ func TestAMaskedAccountFiltersOnTheMaskedValueAndCopiesTheMessagesAsTheyAre(t *t
 	// The job tells that its filters were judged masked.
 	if _, out := m.alice.do("GET", fmt.Sprintf("/api/v1/clusters/demo/replays/%d", job.ID), nil); !strings.Contains(out, `"masked":true`) {
 		t.Errorf("job: %s", out)
+	}
+}
+
+// A masked account does not replay into a topic that does not mask what the source masks: the copy
+// is not masked, so the target would show the clear value. The same masking by another method does
+// not cover it either. Nothing is written. An exempted account is not concerned.
+func TestAMaskedAccountDoesNotReplayIntoATargetThatIsNotMaskedTheSame(t *testing.T) {
+	m := newMaskedReplayRig(t)
+	for _, prefix := range []string{"plain", "hashed"} {
+		dst := m.bare(prefix)
+		p, _ := m.plan(m.alice, dst, replayMaskedEmail)
+		if !p.blockedBy("replay_target_not_masked") {
+			t.Errorf("%s: not blocked: %+v", prefix, p)
+		}
+		if status, job, _ := m.replay(m.alice, dst, replayMaskedEmail); status == 200 || job.ID != 0 {
+			t.Errorf("%s: a replay was started: %d %+v", prefix, status, job)
+		}
+		if got := m.copied(dst); len(got) != 0 {
+			t.Errorf("%s: %d messages copied", prefix, len(got))
+		}
+		if p, _ := m.plan(m.carol, dst, "alice@x.org"); p.blockedBy("replay_target_not_masked") {
+			t.Errorf("%s: an exempted account is blocked: %+v", prefix, p)
+		}
+	}
+}
+
+// The names of headers have no case: a target that masks headers.Trace covers a source that masks headers.trace.
+func TestUncoveredFieldsComparesHeaderNamesWithoutCase(t *testing.T) {
+	rule := func(name, field, method string) config.MaskRule {
+		return config.MaskRule{Name: name, Topics: []string{"*"}, Fields: []string{field}, Method: method, Category: "pii"}
+	}
+	src := masking.New([]config.MaskRule{rule("s", "headers.trace", "all"), rule("v", "value.a", "all")}).For("t")
+	dst := masking.New([]config.MaskRule{rule("d", "headers.Trace", "all")}).For("t")
+	if got := uncoveredFields(src, dst); len(got) != 1 || got[0] != "value.a" {
+		t.Errorf("uncovered: %v", got)
 	}
 }

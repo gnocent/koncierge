@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ type Limiter struct {
 	free     int
 	window   time.Duration
 	maxBlock time.Duration
+	maxKeys  int // hard cap on the keys kept
 
 	mu   sync.Mutex
 	keys map[string]*attempts
@@ -27,10 +29,13 @@ type attempts struct {
 	until    time.Time
 }
 
+// maxLimiterKeys bounds the memory of a limiter under a spraying attack.
+const maxLimiterKeys = 100000
+
 // NewLimiter returns a limiter with the defaults: 5 free failures in 15
 // minutes, blocks from 2 s doubling up to 15 minutes.
 func NewLimiter(clk clock.Clock) *Limiter {
-	return &Limiter{clock: clk, free: 5, window: 15 * time.Minute, maxBlock: 15 * time.Minute, keys: map[string]*attempts{}}
+	return &Limiter{clock: clk, free: 5, window: 15 * time.Minute, maxBlock: 15 * time.Minute, maxKeys: maxLimiterKeys, keys: map[string]*attempts{}}
 }
 
 // Allowed reports whether every key may try now; when not, it returns how
@@ -63,8 +68,57 @@ func (l *Limiter) Reserve(keys ...string) (bool, time.Duration) {
 	if wait := l.wait(now, keys); wait > 0 {
 		return false, wait
 	}
+	l.makeRoom(now, keys)
 	l.fail(now, keys)
 	return true, 0
+}
+
+// makeRoom keeps the table under the cap before the keys of the attempt come in:
+// it purges the keys out of their window, then evicts down to 90 % of the cap the
+// keys that do not block anyone (the oldest by first), and only then the blocked
+// ones. The keys of the attempt are never evicted. A new key is never refused: that
+// would block every first login during an attack; evicting gives the attacker back
+// only a few tries per key sown, and a blocked key is the last to go.
+func (l *Limiter) makeRoom(now time.Time, keys []string) {
+	adding := len(keys)
+	if len(l.keys)+adding <= l.maxKeys {
+		return
+	}
+	for k, a := range l.keys {
+		if now.Sub(a.first) > l.window && now.After(a.until) {
+			delete(l.keys, k)
+		}
+	}
+	// Down to 90 % of the cap, so the sort below runs once per tenth of the
+	// cap sown, not on every attempt once the table is full.
+	excess := len(l.keys) + adding - l.maxKeys*9/10
+	if excess <= 0 {
+		return
+	}
+	type aged struct {
+		k       string
+		first   time.Time
+		blocked bool
+	}
+	all := make([]aged, 0, len(l.keys))
+	for k, a := range l.keys {
+		if slices.Contains(keys, k) {
+			continue
+		}
+		all = append(all, aged{k, a.first, now.Before(a.until)})
+	}
+	slices.SortFunc(all, func(x, y aged) int {
+		if x.blocked != y.blocked {
+			if x.blocked {
+				return 1
+			}
+			return -1
+		}
+		return x.first.Compare(y.first)
+	})
+	for _, e := range all[:min(excess, len(all))] {
+		delete(l.keys, e.k)
+	}
 }
 
 // Release gives back an attempt counted by Reserve.

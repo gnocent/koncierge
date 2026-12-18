@@ -2,7 +2,7 @@
 
 Cette page répond à : comment compiler, tester et vérifier Koncierge ?
 
-Koncierge est un binaire Go (Go 1.27) avec une interface web Svelte dans `web/`, construite dans `web/dist` et embarquée dans le binaire. Les commandes tournent sous Linux.
+Koncierge est un binaire Go (Go 1.27.5) avec une interface web Svelte dans `web/`, construite dans `web/dist` et embarquée dans le binaire. Les commandes tournent sous Linux.
 
 ## Compiler
 
@@ -55,6 +55,6 @@ serait joué. Des passes dédiées existent pour la sécurité, l'écosystème, 
 
 ## Dépendances
 
-Lancez `govulncheck ./...` après chaque mise à jour d'une dépendance.
+Lancez `make vulncheck` (`govulncheck ./...`) après chaque mise à jour d'une dépendance. `make clean` garde `bin/release-*` et `bin/measures.tsv`.
 
 Voir aussi : [prérequis](2-install/requirements.md), [API REST](reference/rest-api.md), [limites](1-understand/limits.md).

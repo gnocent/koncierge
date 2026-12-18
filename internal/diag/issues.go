@@ -524,7 +524,7 @@ func causes(in Input, l *layout, explained map[string]bool) []Issue {
 
 // levels is the gravity of each object of a lost (or fenced) cause, over all its topics, before the cut of its items: the
 // lost brokers (and the rack or machine lost whole) are bad; a topic is bad when a partition is offline or under min.insync,
-// warn when it only left the ISR. A fenced broker is bad itself and colors none of its topics (a fact of the broker only).
+// warn when it only left the ISR. A fenced broker is bad itself and colors only the topics that have a partition offline or under min.insync (the rest is a fact of the broker only).
 func (c *cause) levels() []ObjLevel {
 	ids := make([]string, len(c.focus.Brokers))
 	for i, id := range c.focus.Brokers {
@@ -536,11 +536,12 @@ func (c *cause) levels() []ObjLevel {
 		out = append(out, ObjLevel{ObjRack, c.subject, LevelBad})
 	case KindMachineLost:
 		out = append(out, ObjLevel{ObjMachine, c.subject, LevelBad})
-	case KindBrokerFenced:
-		return out
 	}
 	for _, t := range slices.Sorted(maps.Keys(c.byTopic)) {
 		st := LevelWarn
+		if c.kind == KindBrokerFenced && !c.topicBad[t] {
+			continue // a fenced broker colors no topic by itself, only a partition left offline or under min.insync does
+		}
 		if c.topicBad[t] {
 			st = LevelBad
 		}
@@ -909,7 +910,7 @@ func retentionRisk(in Input) (Issue, bool) {
 		if g.Behind != nil {
 			age = g.Behind.Age()
 		}
-		isUrgent := active && (g.Lost || g.Retention-age < retentionUrgent)
+		isUrgent := active && (g.Lost || (g.Retention > 0 && g.Retention-age < retentionUrgent))
 		severe = severe || isUrgent
 		worst[g.Group] = max(worst[g.Group], age)
 	}

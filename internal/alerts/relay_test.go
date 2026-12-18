@@ -11,12 +11,19 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"koncierge/internal/config"
 )
 
 // relayServer is a relay that can say no to a recipient (rcpt, a reply line) or lose its answer after the content (cut).
 func relayServer(t *testing.T, rcpt string, cut bool) (addr string, got chan string) {
+	t.Helper()
+	return relayServerQuit(t, rcpt, cut, "221 bye")
+}
+
+// relayServerQuit is relayServer with the answer to the goodbye (a failure of it comes after the mail is taken).
+func relayServerQuit(t *testing.T, rcpt string, cut bool, quit string) (addr string, got chan string) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -58,7 +65,7 @@ func relayServer(t *testing.T, rcpt string, cut bool) (addr string, got chan str
 						in = true
 						w("354 go")
 					case strings.HasPrefix(up, "QUIT"):
-						w("221 bye")
+						w(quit)
 						return
 					default:
 						w("250 ok")
@@ -113,4 +120,46 @@ func TestRelayLostAnswerIsUnknown(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	<-got
+}
+
+// A relay that takes the mail and fails only the goodbye has sent it: one send, no new try.
+func TestRelayFailedGoodbyeCountsAsSent(t *testing.T) {
+	addr, got := relayServerQuit(t, "250 ok", false, "421 closing badly")
+	r := newRig(t)
+	r.cfg.Webhook = config.AlertWebhook{}
+	r.cfg.Mail = config.AlertMail{Addr: addr, From: "k@example", To: []string{"oncall@example"}}
+	r.e = New(r.cfg, r.st, r.clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.confirm(lost)
+	r.clk.Advance(2 * time.Hour)
+	r.e.Deliver(r.ctx)
+	if n := len(got); n != 1 {
+		t.Errorf("%d mails taken, want one", n)
+	}
+	if st, _ := r.st.ChannelStates(r.ctx, nil); len(st) != 0 {
+		t.Errorf("the channel is noted as failing: %+v", st)
+	}
+}
+
+// A mail of a notification without a start has no line "Since".
+func TestMessageWithoutStartHasNoSinceLine(t *testing.T) {
+	if m := string(message("k@example", []string{"a@example"}, Notification{Cluster: "c", Kind: "k", Severity: "warn"})); strings.Contains(m, "Since") {
+		t.Errorf("mail: %q", m)
+	}
+}
+
+// An answer 4xx of a webhook is final, except "request timeout" and "too many requests"; a 5xx is tried again.
+func TestWebhookAnswerIsFinalOrTriedAgain(t *testing.T) {
+	for code, tried := range map[int]bool{400: false, 404: false, 408: true, 429: true, 503: true} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			r := newRig(t)
+			r.code = code
+			r.confirm(lost)
+			r.code = 200
+			r.clk.Advance(2 * time.Hour)
+			r.e.Deliver(r.ctx)
+			if got := r.phases() != ""; got != tried {
+				t.Errorf("after %d, told later: %v, want %v", code, got, tried)
+			}
+		})
+	}
 }

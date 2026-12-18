@@ -137,3 +137,24 @@ func TestAFencedBrokerWithoutReplicasIsTold(t *testing.T) {
 		}
 	}
 }
+
+// An offline partition never leaves its topic green, whichever cause is kept for it: a fenced broker colors no topic by
+// itself, but the partition it leaves without a leader does.
+func TestAnOfflinePartitionColorsItsTopicWhateverTheCause(t *testing.T) {
+	cases := map[string]struct {
+		replicas []int32
+		fenced   []source.Fenced
+	}{
+		"fenced then lost": {brk(3, 4), []source.Fenced{isolated(3)}},
+		"all fenced":       {brk(3, 5), []source.Fenced{isolated(3), isolated(5)}},
+	}
+	for name, c := range cases {
+		topo := &source.Topology{Brokers: []source.Broker{{ID: 1, Rack: "a"}}, Fenced: c.fenced}
+		topo.Topics = []source.Topic{{Name: "t", MinISR: 1, Partitions: []source.Partition{{ID: 0, Leader: -1, Replicas: c.replicas, ISR: []int32{}}}}}
+		topo.Sort()
+		in := Input{Topology: topo}
+		if lv := LevelsOf(in, Issues(in), nil); lv.Topics["t"].State != LevelBad {
+			t.Errorf("%s: topic t is %+v", name, lv.Topics["t"])
+		}
+	}
+}

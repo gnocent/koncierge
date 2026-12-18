@@ -1,6 +1,8 @@
 package diag
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -155,13 +157,15 @@ func LevelsOf(in Input, issues []Issue, groupStates map[string]string) Levels {
 			put(lv.Machines, m, rolled(b))
 		}
 	}
+	// The cause of the cluster does not depend on the order of the maps: the worst level wins; on a tie the first of
+	// loose, brokers, topics, groups, racks, machines, then by name (ids in order), as `worse` keeps the first.
 	lv.Cluster = loose
-	for _, m := range lv.Brokers {
-		lv.Cluster = worse(lv.Cluster, rolled(m))
+	for _, id := range slices.Sorted(maps.Keys(lv.Brokers)) {
+		lv.Cluster = worse(lv.Cluster, rolled(lv.Brokers[id]))
 	}
 	for _, ms := range []map[string]Level{lv.Topics, lv.Groups, lv.Racks, lv.Machines} {
-		for _, m := range ms {
-			lv.Cluster = worse(lv.Cluster, rolled(m))
+		for _, name := range slices.Sorted(maps.Keys(ms)) {
+			lv.Cluster = worse(lv.Cluster, rolled(ms[name]))
 		}
 	}
 	return lv

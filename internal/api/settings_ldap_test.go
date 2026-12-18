@@ -230,17 +230,18 @@ func TestTheTestOfADirectoryStopsWhereItFails(t *testing.T) {
 	for name, tc := range map[string]struct {
 		text, proof, stage string
 		found, bound       bool
+		class              string
 	}{
-		"wrong password of the account": {good, proof(ldaptest.AlicePassword, "bob", "wrong"), auth.StageUserPassword, true, false},
-		"no such account":               {good, proof(ldaptest.AlicePassword, "mallory", "whatever"), auth.StageUserNotFound, false, false},
-		"directory out of reach":        {s.section("ldaps://127.0.0.1:1", ldaptest.OperatorGroupDN), bobProof, auth.StageConnect, false, false},
-		"service account refused":       {s.sectionWith(s.directory.URL, "bad.pw", []string{ldaptest.OperatorGroupDN}, ""), bobProof, auth.StageServiceBind, false, false},
-		"no group gives a role":         {s.section(s.directory.URL, ldaptest.UnusedGroupDN), proof(ldaptest.AlicePassword, "alice", ldaptest.AlicePassword), auth.StageNoRole, true, true},
+		"wrong password of the account": {good, proof(ldaptest.AlicePassword, "bob", "wrong"), auth.StageUserPassword, true, false, ""},
+		"no such account":               {good, proof(ldaptest.AlicePassword, "mallory", "whatever"), auth.StageUserNotFound, false, false, ""},
+		"directory out of reach":        {s.section("ldaps://127.0.0.1:1", ldaptest.OperatorGroupDN), bobProof, auth.StageConnect, false, false, "refused"},
+		"service account refused":       {s.sectionWith(s.directory.URL, "bad.pw", []string{ldaptest.OperatorGroupDN}, ""), bobProof, auth.StageServiceBind, false, false, "ldap_49"},
+		"no group gives a role":         {s.section(s.directory.URL, ldaptest.UnusedGroupDN), proof(ldaptest.AlicePassword, "alice", ldaptest.AlicePassword), auth.StageNoRole, true, true, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := s.testRoute(tc.text, tc.proof)
 			a := readTest(t, rec)
-			if rec.Code != 200 || a.OK || a.Stage != tc.stage || a.Found != tc.found || a.Bound != tc.bound || a.Error == "" {
+			if rec.Code != 200 || a.OK || a.Stage != tc.stage || a.Found != tc.found || a.Bound != tc.bound || a.ErrorClass != tc.class {
 				t.Fatalf("test route: %d %s", rec.Code, rec.Body.String())
 			}
 			// The same candidate in a save: refused with what the test saw, nothing written.
@@ -576,5 +577,68 @@ func TestTheTestOfTheDirectoryReadsTheSecretsOfTheDirectoryOnly(t *testing.T) {
 	rec = s.testRoute(s.sectionWith(s.directory.URL, "gone-too.pw", []string{ldaptest.OperatorGroupDN}, ""), bobProof)
 	if rec.Code != 422 || read(t, rec).Code != "invalid_settings" {
 		t.Errorf("its own file is gone: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A candidate bind file that is the secret of another key is refused, by the test and by the save, before the
+// directory is reached; the file in force and a new file that no key names are allowed. The audit of the test
+// has the scheme and host of the address and the name of the file, not the address and the path.
+func TestTheBindFileOfTheCandidateIsNotTheSecretOfAnotherKey(t *testing.T) {
+	s := newLDAPServer(t, ldapSetup{supers: []string{"alice"}})
+	s.cookie, s.csrf, _ = s.login("alice", ldaptest.AlicePassword)
+	if err := writeFile(filepath.Join(s.secrets, "kafka.pw"), "kafka-secret\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(s.secrets, "new.pw"), ldaptest.ServicePass+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	// The configuration in force names kafka.pw for the password of a cluster.
+	s.version("boss", store.SettingUI, s.section(s.directory.URL, ldaptest.OperatorGroupDN)+"clusters:\n  - id: b\n    bootstrap: ['b:9092']\n    sasl: {mechanism: PLAIN, username: u, password_file: "+s.secrets+"/kafka.pw}\n", "")
+	foreign := s.sectionWith(s.directory.URL, "kafka.pw", []string{ldaptest.OperatorGroupDN}, "")
+	rec := s.testRoute(foreign, aliceProof)
+	if f := read(t, rec); rec.Code != 422 || f.Code != "ldap_bind_file_foreign" || f.Error == "" || len(s.audits("settings.ldap_test")) != 0 {
+		t.Fatalf("test: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = s.save("auth.ldap", foreign, s.current().ID, aliceProof+`,"confirm_weaker":true`)
+	if f := read(t, rec); rec.Code != 422 || f.Code != "ldap_bind_file_foreign" || s.current().ID != 2 {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body.String())
+	}
+	// The file in force, and a new one that nothing names, are allowed.
+	for name, text := range map[string]string{"in force": s.section(s.directory.URL, ldaptest.OperatorGroupDN), "new file": s.sectionWith(s.directory.URL, "new.pw", []string{ldaptest.OperatorGroupDN}, "")} {
+		if rec := s.testRoute(text, aliceProof); rec.Code != 200 || !readTest(t, rec).OK {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	lines := s.audits("settings.ldap_test")
+	if len(lines) != 2 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	d := string(lines[0].Details) + string(lines[1].Details)
+	if !strings.Contains(d, `"bind_file":"ldap.pw"`) || !strings.Contains(d, `"bind_file":"new.pw"`) || !strings.Contains(d, `"url":"ldaps://127.0.0.1"`) || strings.Contains(d, s.secrets) || strings.Contains(d, "ldaps://127.0.0.1:") {
+		t.Errorf("the audit: %s", d)
+	}
+}
+
+// The rule on the bind file compares files, not strings: the secret of a cluster named through a link, as a
+// Kubernetes volume does (kafka.pw is a link to ..data/kafka.pw), is refused when the candidate names the
+// other path of the same file.
+func TestTheBindFileIsRefusedWhenItIsTheSameFileUnderAnotherPath(t *testing.T) {
+	s := newLDAPServer(t, ldapSetup{supers: []string{"alice"}})
+	s.cookie, s.csrf, _ = s.login("alice", ldaptest.AlicePassword)
+	if err := os.Mkdir(filepath.Join(s.secrets, "..data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(s.secrets, "..data", "kafka.pw"), "kafka-secret\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..data", "kafka.pw"), filepath.Join(s.secrets, "kafka.pw")); err != nil {
+		t.Fatal(err)
+	}
+	s.version("boss", store.SettingUI, s.section(s.directory.URL, ldaptest.OperatorGroupDN)+"clusters:\n  - id: b\n    bootstrap: ['b:9092']\n    sasl: {mechanism: PLAIN, username: u, password_file: "+s.secrets+"/kafka.pw}\n", "")
+	for _, name := range []string{"..data/kafka.pw", "./kafka.pw", "../" + filepath.Base(s.secrets) + "/kafka.pw"} {
+		rec := s.testRoute(s.sectionWith(s.directory.URL, name, []string{ldaptest.OperatorGroupDN}, ""), aliceProof)
+		if f := read(t, rec); rec.Code != 422 || f.Code != "ldap_bind_file_foreign" {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
 	}
 }

@@ -48,7 +48,7 @@ What could send a secret elsewhere (a new address, a weaker transport, a new sec
 
 ## The directory and the rescue account
 
-A change of `auth.ldap` is taken only with a successful test (bind, search, sign-in of a real person, groups). If the directory is wrong, the local account `admin` signs in with `KONCIERGE_BOOTSTRAP_PASSWORD`, only when the server was restarted with that variable set.
+A change of `auth.ldap` is taken only with a successful test (bind, search, sign-in of a real person, groups). If the directory is wrong, the local account `admin` signs in with `KONCIERGE_BOOTSTRAP_PASSWORD`, only when the server was restarted with that variable set. The bind password file of the candidate must be the one of the running configuration or a file no other key refers to (otherwise `ldap_bind_file_foreign`), so that no other secret goes to a candidate host. The answer gives the step and an error class (`timeout`, `refused`, `dns`, `tls`, `ldap_<code>`, `other`); the raw error goes to the server log, and the audit keeps the host and the file name.
 
 ## Repair mode
 

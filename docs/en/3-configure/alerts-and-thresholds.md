@@ -25,7 +25,8 @@ alerts:
 - `type` of a webhook channel: `generic` (default), `teams`, `mattermost` or `template` (your own JSON body, 16 KiB at most). `max_per_hour` holds the surplus in one digest; severe alerts and approval requests always go through. `reminder` (5m to 24h) repeats the alerts nobody has taken.
 - `min_duration`, `notify` and the rules apply when saved; the `webhook` and `mail` connections, `exclude` and `certificates` apply at the next restart.
 - The webhook is authenticated by secret headers: `header_files` maps a header name to a file that holds its value (`Authorization: /run/secrets/chat-token` above), so no secret is written in the YAML. Use an `https` URL: TLS protects the content. The body is not signed.
-- A notification that fails is tried again for about a day, then given up after 30 tries; the abandon is written in the journal (`alert.failed`, with the number of tries).
+- A notification that fails is tried again for about a day, then given up after 30 tries; the abandon is written in the journal (`alert.failed`, with the number of tries). A mail the server accepted whose session end (QUIT) alone fails counts as sent and is never sent again; a 4xx answer of a webhook other than 408 and 429 is not retried.
+- A webhook with headers follows no redirect. It refuses link-local and cloud metadata addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254), even reached by a DNS name; behind an environment proxy, only an IP address written in the URL is checked. Private networks and loopback stay allowed.
 - Secrets (SMTP password, header values) are read from files, never written in the YAML.
 
 ## Linked alerts

@@ -201,6 +201,9 @@ func (in Input) verdictOf(g *source.Group, rows []GroupLag, st stuck, isStuck bo
 		}
 	}
 
+	// The worst verdict decides, whatever the order the findings were met in (stable: the order of the proofs is kept).
+	slices.SortStableFunc(fs, func(a, b finding) int { return VerdictRank(a.name) - VerdictRank(b.name) })
+
 	var out Verdict
 	switch {
 	case in.Lags == nil:
@@ -241,7 +244,7 @@ func (in Input) quiet(g *source.Group, rows []GroupLag, lag int64, reading, judg
 		// The problem group_no_position is raised for it (a topic that is written to, and no position on it for longer
 		// than the grace): its lag cannot be counted there, so the group is not told healthy while its page lists the
 		// problem, whether it has positions on other topics or none.
-		return Verdict{Name: VerdictUnknown, Proofs: []Proof{proof("no_position", "Members are connected and the group has committed no position on a topic that is written to, for longer than the grace: there is no lag to compare, and whether it reads cannot be told.")}}
+		return Verdict{Name: VerdictUnknown, Proofs: []Proof{proof("position_unread", "Members are connected and the group has committed no position on a topic that is written to, for longer than the grace: there is no lag to compare, and whether it reads cannot be told.")}}
 	case len(rows) == 0:
 		return Verdict{Name: VerdictHealthy, Proofs: []Proof{proof("no_position", "Members are connected and the group has committed no position: there is no lag to compare.")}}
 	case lag == 0:

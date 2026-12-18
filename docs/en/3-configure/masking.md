@@ -20,7 +20,7 @@ masking:
 ## Rules
 
 - `name` is unique. `topics`: names, `*` for any run of characters. `category` is a free label.
-- `fields`: `key`, `value`, `value.<path>` (dots; `*` for a whole segment; arrays are crossed element by element) or `headers.<name>`.
+- `fields`: `key`, `value`, `value.<path>` (dots; `*` for a whole segment; arrays are crossed element by element) or `headers.<name>` (the header name is compared without regard to case).
 - When rules overlap: an exact topic beats a pattern, then the longest pattern, then the first; the longest path wins.
 
 ## Methods
@@ -47,7 +47,7 @@ After decoding (JSON, Avro, Protobuf, JSON Schema), wherever message content lea
 
 - Filters of a non-exempt account judge the masked value: searching the clear text of a masked field finds nothing.
 - A value that cannot be decoded, under a rule that aims inside it, is masked whole.
-- A replay copies the original bytes: the mask protects the reading only.
+- A replay copies the original bytes: the mask protects the reading only. An account that reads a masked topic (or an approval whose author or approver does) may copy those messages only to a target topic covered by the same masking rules (same field, same method; `none` does not count); otherwise the plan is blocked (`replay_target_not_masked`). An exempt account copies freely.
 - The audit records each reading and export with the fields masked.
 
 ## Limits

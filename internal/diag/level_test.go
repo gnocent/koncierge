@@ -94,3 +94,20 @@ func TestLevelsOf(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { tc.check(t, LevelsOf(levelInput(), tc.issues, tc.groups)) })
 	}
 }
+
+// Two objects of the same gravity: the cause of the cluster is the same on every call (brokers before topics, then
+// the name in order), whatever the order of the maps.
+func TestLevelsOfClusterCauseIsStable(t *testing.T) {
+	issues := []Issue{
+		{Kind: "late_b", Severity: Warn, Focus: Focus{Topics: []string{"b"}}},
+		{Kind: "late_a", Severity: Warn, Focus: Focus{Topics: []string{"a"}}},
+		{Kind: "late_g", Severity: Warn, Focus: Focus{Groups: []string{"g"}}},
+		{Kind: "late_m", Severity: Warn, Focus: Focus{Machine: "m1"}},
+	}
+	for i := range 50 {
+		lv := LevelsOf(levelInput(), issues, nil)
+		if lv.Cluster.Cause != "late_a" {
+			t.Fatalf("call %d: cause %q, want late_a", i, lv.Cluster.Cause)
+		}
+	}
+}

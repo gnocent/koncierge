@@ -347,3 +347,25 @@ func TestFlowMemberHost(t *testing.T) {
 		t.Errorf("a group node has no host: %+v", n)
 	}
 }
+
+// A pair whose lag was not read counts neither green nor red; a node with no readable pair has no state, never "ok".
+func TestAnUnreadablePairIsNeitherGreenNorRed(t *testing.T) {
+	topo := &source.Topology{Topics: []source.Topic{{Name: "sales.orders.a", Partitions: make([]source.Partition, 1)}}}
+	in := Input{Topology: topo}
+	for i := 0; i < 2; i++ {
+		name := fmt.Sprintf("sales-%03d", i)
+		topo.Groups = append(topo.Groups, source.Group{Name: name, Members: []source.Member{{ID: "m"}}})
+		in.Lags = append(in.Lags, GroupLag{Group: name, Topic: "sales.orders.a", Lag: 10, Rate: 10})
+	}
+	in.Lags[1].Unreadable = "unreadable"
+	topo.Sort()
+	fl := BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{})
+	if g := node(fl.Groups, "gf:sales"); g == nil || g.Pairs != 1 || g.State != StateOK {
+		t.Fatalf("one readable pair: %+v", g)
+	}
+	in.Lags[0].Unreadable = "unreadable"
+	fl = BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{})
+	if g := node(fl.Groups, "gf:sales"); g == nil || g.Pairs != 0 || g.State != "" {
+		t.Fatalf("no readable pair: %+v", g)
+	}
+}

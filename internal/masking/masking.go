@@ -138,9 +138,14 @@ func (m *Masker) For(topic string) *Plan {
 		}
 		for j, f := range r.fields {
 			c := cand{r: r, pattern: pat, exact: exact, field: j, fieldAt: f}
-			old, has := best[f]
+			// Header names are one key whatever their case.
+			k := f
+			if strings.HasPrefix(f, "headers.") {
+				k = strings.ToLower(f)
+			}
+			old, has := best[k]
 			if !has || c.exact && !old.exact || c.exact == old.exact && len(c.pattern) > len(old.pattern) {
-				best[f] = c
+				best[k] = c
 			}
 		}
 	}
@@ -177,7 +182,7 @@ func (m *Masker) For(topic string) *Plan {
 			if p.headers == nil {
 				p.headers = map[string]*rule{}
 			}
-			p.headers[strings.TrimPrefix(c.fieldAt, "headers.")] = r
+			p.headers[strings.ToLower(strings.TrimPrefix(c.fieldAt, "headers."))] = r
 		}
 	}
 	if p.value != nil {
@@ -319,14 +324,15 @@ func (p *Plan) MaskValue(raw []byte, decoded any, ok bool) Result {
 	return maskSide("value", p.value, p.valueSub, raw, decoded, ok)
 }
 
-// MaskHeader masks the value of the header name. out is v itself when nothing is
+// MaskHeader masks the value of the header name (case ignored: the plan keeps
+// the names in lower case, but the field is named as the message has it). out is v itself when nothing is
 // changed. hit says that a rule aims at that header, even the method none; f
 // tells which.
 func (p *Plan) MaskHeader(name string, v []byte) (out []byte, f Field, hit bool) {
 	if p == nil || v == nil {
 		return v, Field{}, false
 	}
-	r := p.headers[name]
+	r := p.headers[strings.ToLower(name)]
 	if r == nil {
 		return v, Field{}, false
 	}

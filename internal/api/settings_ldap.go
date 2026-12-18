@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -37,10 +40,11 @@ import (
 // force here: the directory is applied when the server restarts.
 
 const (
-	codeLDAPTestFailed = "ldap_test_failed"         // 422: the test of the directory did not succeed
-	codeBadCurrent     = "current_password_invalid" // 403
-	codeThrottled      = "throttled"                // 429
-	codeDirectoryDown  = "directory_unavailable"    // 503: the directory in place cannot confirm the password
+	codeLDAPTestFailed  = "ldap_test_failed"         // 422: the test of the directory did not succeed
+	codeBadCurrent      = "current_password_invalid" // 403
+	codeThrottled       = "throttled"                // 429
+	codeLDAPBindForeign = "ldap_bind_file_foreign"   // 422: the file of the service account is the secret of another key
+	codeDirectoryDown   = "directory_unavailable"    // 503: the directory in place cannot confirm the password
 
 	// weakLDAPNoSuperAdmin is the kind of weakening that lifts codeLDAPNoSuper with confirm_weaker: a
 	// kind of the api, not of config.Weakenings, since it is known only after the test; the request confirms it
@@ -112,6 +116,12 @@ func (s *Server) runLDAPTest(w http.ResponseWriter, r *http.Request, v settingsV
 		writeProblem(w, http.StatusUnprocessableEntity, *problem)
 		return res, false
 	}
+	if key := s.foreignBindFile(v, c.BindPasswordFile); key != "" {
+		writeProblem(w, http.StatusUnprocessableEntity, settingsProblem{Code: codeLDAPBindForeign, Section: "auth.ldap", Fields: []string{"auth.ldap.bind_password_file"},
+			Error: "auth.ldap.bind_password_file names the file of " + key + ": the password of the service account is sent to the address of the directory, and the secrets of the other keys never are; " +
+				"write the password of the service account in a file of its own in server.secrets_dir and name that one"})
+		return res, false
+	}
 	res, err := s.auth.TestDirectory(r.Context(), r, c, proof.LDAPTest.Name, proof.LDAPTest.Password)
 	if err != nil {
 		writeProblem(w, http.StatusTooManyRequests, settingsProblem{Error: err.Error(), Code: codeThrottled})
@@ -119,8 +129,59 @@ func (s *Server) runLDAPTest(w http.ResponseWriter, r *http.Request, v settingsV
 	}
 	// The name is bounded and recorded like the name of a failed login is; the password never.
 	s.Audit(r, "settings.ldap_test", store.SettingsAuditTarget, map[string]any{
-		"via": via, "ok": res.OK, "stage": res.Stage, "account": res.Account, "found": res.Found, "groups": res.Groups, "role": res.Role, "super_admin": res.SuperAdmin})
+		"via": via, "url": schemeHost(c.URL), "bind_file": filepath.Base(c.BindPasswordFile), "ok": res.OK, "stage": res.Stage, "account": res.Account, "found": res.Found, "groups": res.Groups, "role": res.Role, "super_admin": res.SuperAdmin})
 	return res, true
+}
+
+// foreignBindFile answers the key of the configuration in force that names the same file as the candidate
+// bind file, "" when it is allowed: the file of auth.ldap in force (the test of what is saved), or a file that
+// no other key names (a first setup, a rotation to a new name). The configuration in force is the file and the
+// last version of the settings; one that does not read is not a reason to let the secrets go: the file alone is used.
+func (s *Server) foreignBindFile(v settingsView, bindFile string) string {
+	if bindFile == "" {
+		return ""
+	}
+	cur, _, err := config.Compose(v.file, v.prev, config.Options{})
+	if err != nil {
+		var err2 error
+		if cur, _, err2 = config.Compose(v.file, "", config.Options{}); err2 != nil {
+			// The configuration in force is unknown: no file is known to be free.
+			return "the configuration in force (it does not read)"
+		}
+	}
+	cand, err := os.Stat(bindFile)
+	if err != nil {
+		// The file was read a moment ago (directoryOf): gone or changed since, it cannot be checked, and the
+		// password read is not sent.
+		return "an unknown key (the file changed while it was checked)"
+	}
+	same := func(path string) bool {
+		fi, err := os.Stat(path) // follows links: ..data/ of Kubernetes included
+		return err == nil && os.SameFile(cand, fi)
+	}
+	refs := config.FileRefs(cur)
+	for _, p := range refs["auth.ldap.bind_password_file"] {
+		if same(p) {
+			return ""
+		}
+	}
+	var keys []string
+	for key, paths := range refs {
+		if slices.ContainsFunc(paths, same) {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return strings.Join(keys, ", ")
+}
+
+// schemeHost reduces an address to its scheme and host (no port, path, user or query), for the audit.
+func schemeHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Hostname()
 }
 
 // ldapGate is the last check of a write that changes auth.ldap, after the document was validated

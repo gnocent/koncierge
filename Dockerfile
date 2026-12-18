@@ -1,8 +1,10 @@
 # Pinned build image (Go and Alpine versions): bump it together with go.mod.
 # The web interface is already built in web/dist, which the binary embeds.
-FROM golang:1.27.4-alpine3.23 AS build
+FROM golang:1.27.5-alpine3.24 AS build
 ARG VERSION=dev
 WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X koncierge/internal/buildinfo.Version=${VERSION}" -o /koncierge ./cmd/koncierge
 RUN mkdir -p /out/var/lib/koncierge

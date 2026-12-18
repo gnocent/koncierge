@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -101,6 +102,9 @@ func (l *llm) ask(ctx context.Context, msgs []message, tools []*Tool, onText fun
 		return message{}, usage{}, fmt.Errorf("the LLM endpoint is unreachable: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return message{}, usage{}, errors.New("the LLM endpoint redirected: a redirection to another origin is refused")
+	}
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		return message{}, usage{}, fmt.Errorf("the LLM endpoint answered %d: %s", resp.StatusCode, clip(string(raw), 300))
@@ -142,6 +146,32 @@ func readWhole(body io.Reader) (message, usage, error) {
 	return out.Choices[0].Message, out.Usage, nil
 }
 
+// maxStreamBytes caps the body read from a stream (a variable so a test can lower it).
+var maxStreamBytes int64 = 16 << 20
+
+var errStreamTooBig = errors.New("the LLM endpoint answered too much")
+
+// capReader fails with errStreamTooBig once more than max bytes have been read.
+type capReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (c *capReader) Read(p []byte) (int, error) {
+	if c.left < 0 {
+		return 0, errStreamTooBig
+	}
+	if int64(len(p)) > c.left+1 {
+		p = p[:c.left+1]
+	}
+	n, err := c.r.Read(p)
+	c.left -= int64(n)
+	if c.left < 0 {
+		return n, errStreamTooBig
+	}
+	return n, err
+}
+
 // readStream reads server-sent events: pieces of text, and calls of tools
 // whose arguments come in pieces too, by index.
 func readStream(body io.Reader, onText func(string)) (message, usage, error) {
@@ -150,7 +180,7 @@ func readStream(body io.Reader, onText func(string)) (message, usage, error) {
 	var text strings.Builder
 	calls := map[int]*toolCall{} // the call being made at each index
 	var order []*toolCall        // the calls, as they started
-	sc := bufio.NewScanner(body)
+	sc := bufio.NewScanner(&capReader{r: body, left: maxStreamBytes})
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -215,7 +245,9 @@ func readStream(body io.Reader, onText func(string)) (message, usage, error) {
 			}
 		}
 	}
-	if err := sc.Err(); err != nil {
+	if err := sc.Err(); errors.Is(err, errStreamTooBig) {
+		return m, u, err
+	} else if err != nil {
 		return m, u, fmt.Errorf("the LLM endpoint broke off: %w", err)
 	}
 	m.Content = text.String()

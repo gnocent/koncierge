@@ -25,7 +25,7 @@ func checkSubject(subject string) error {
 	switch {
 	case subject == "":
 		return api.BadRequest("subject is required")
-	case len(subject) > subjectMax || strings.TrimSpace(subject) != subject || strings.IndexFunc(subject, unicode.IsControl) >= 0:
+	case len(subject) > subjectMax || subject == "." || subject == ".." || strings.TrimSpace(subject) != subject || strings.IndexFunc(subject, unicode.IsControl) >= 0:
 		return api.BadRequest("subject is a name of at most 255 characters, without control characters or spaces at its ends")
 	}
 	return nil

@@ -158,6 +158,7 @@ func (h *handlers) rawDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.Header().Set("Content-Disposition", `attachment; filename="`+rawFileName(topic, partition, offset, part, name)+`"`)
 	_, _ = w.Write(b)

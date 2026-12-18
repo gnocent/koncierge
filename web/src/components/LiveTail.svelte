@@ -24,6 +24,8 @@
   // The display is held: the reading goes on, what arrives is counted and not drawn.
   let frozen = $state(false);
   let held = $state(0);
+  // Messages that could not be read (not JSON): skipped, the flow goes on.
+  let unreadable = $state(0);
   let ended = $state('');
   let opened = $state<string | null>(null);
 
@@ -40,6 +42,7 @@
     try {
       const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/event-stream' } });
       const closed = res.status === 503 && (await res.json().catch(() => null))?.code === MASKING_UNAVAILABLE;
+      if (res.status === 429) return t('tail.busy');
       if (!res.ok) return closed ? t('masking.closed') : t('tail.lost');
       void res.body?.cancel();
     } catch {
@@ -51,7 +54,7 @@
   function start() {
     stop();
     rows = [];
-    read = skipped = passed = held = 0;
+    read = skipped = passed = held = unreadable = 0;
     frozen = false;
     ended = '';
     running = true;
@@ -60,19 +63,37 @@
     let opened = false;
     stream.onopen = () => (opened = connected = true);
     stream.onmessage = (e) => {
+      let m: Message;
+      try {
+        m = JSON.parse(e.data) as Message;
+      } catch {
+        unreadable++;
+        return;
+      }
       if (frozen) held++;
-      else rows = [JSON.parse(e.data) as Message, ...rows].slice(0, KEPT);
+      else rows = [m, ...rows].slice(0, KEPT);
     };
     stream.addEventListener('stats', (e) => {
-      const s = JSON.parse((e as MessageEvent).data) as { read: number; passed?: number; skipped: number };
+      let s: { read: number; passed?: number; skipped: number };
+      try {
+        s = JSON.parse((e as MessageEvent).data);
+      } catch {
+        unreadable++;
+        return;
+      }
       read = s.read;
       passed = s.passed ?? s.read;
       skipped = s.skipped;
     });
     stream.addEventListener('end', (e) => {
-      const s = JSON.parse((e as MessageEvent).data) as { reason: string; error?: string };
+      let s: { reason: string; error?: string };
+      try {
+        s = JSON.parse((e as MessageEvent).data);
+      } catch {
+        s = { reason: 'error' };
+      }
       // The masking changed: what the tail showed was masked by the rules of before, and it does not go on under the rules of after.
-      ended = s.reason === 'time' ? t('tail.over') : s.reason === 'masking_changed' ? t('tail.masking') : t('common.error', { msg: s.error ?? '' });
+      ended = s.reason === 'time' ? t('tail.over') : s.reason === 'masking_changed' ? t('tail.masking') : s.reason === 'session_ended' ? t('tail.session') : t('common.error', { msg: s.error ?? '' });
       stop();
     });
     // Closed by the server or the network: left open, it would start over.
@@ -109,6 +130,7 @@
   {#if running || read}
     <span class="muted small" data-testid="tail-stats">{t('tail.stats', { read: num(read), skipped: num(skipped) })}{passed !== read ? ` · ${t('tail.passed', { n: num(passed) })}` : ''}</span>
   {/if}
+  {#if unreadable > 0}<span class="muted small" data-testid="tail-unreadable">{t('tail.unreadable', { n: num(unreadable) })}</span>{/if}
   {#if frozen}<span class="muted small" data-testid="tail-frozen">{t('tail.frozen', { n: num(held) })}</span>{/if}
   {#if ended}<span class="muted small" data-testid="tail-ended">{ended}</span>{/if}
 </div>

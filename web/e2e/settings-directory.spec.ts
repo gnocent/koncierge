@@ -109,7 +109,9 @@ test('a test of the directory says where it stopped and what it saw, and keeps n
   await expect(result).toHaveAttribute('data-stage', 'connect');
   await expect(result).toHaveAttribute('data-ok', 'false');
   await expect(result).toContainText('Connexion à l’annuaire impossible');
-  await expect(result.getByTestId('settings-ldap-error')).toContainText('directory unavailable');
+  // A class of error with a sentence that says what to check, not the raw text of the directory (0.44: the raw text no longer leaves the server).
+  await expect(result.getByTestId('settings-ldap-error')).toHaveAttribute('data-class', /^(refused|dns|timeout|other)$/);
+  await expect(result.getByTestId('settings-ldap-error')).not.toContainText('directory unavailable');
   for (const [fact, text] of [['found', 'non'], ['bound', 'non'], ['groups', '0'], ['role', 'aucun'], ['would_login', 'non']]) {
     await expect(result.locator(`[data-fact="${fact}"]`)).toContainText(text);
   }

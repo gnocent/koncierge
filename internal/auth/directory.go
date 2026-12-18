@@ -2,10 +2,17 @@ package auth
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
-	"time"
+	"syscall"
+
+	"github.com/go-ldap/ldap/v3"
 
 	"koncierge/internal/config"
 	"koncierge/internal/store"
@@ -34,7 +41,9 @@ type DirectoryTest struct {
 	OK bool `json:"ok"`
 	// Stage says where it stopped when OK is false: one of the Stage constants.
 	Stage string `json:"stage,omitempty"`
-	Error string `json:"error,omitempty"`
+	// ErrorClass says why the directory did not answer, in a word that tells nothing of its text (see
+	// classifyDirectoryError); empty when the directory answered. The text itself goes to the log.
+	ErrorClass string `json:"error_class,omitempty"`
 	// Found: the search found one entry; Bound: the person's own bind was accepted.
 	Found   bool   `json:"found"`
 	Bound   bool   `json:"bound"`
@@ -45,8 +54,39 @@ type DirectoryTest struct {
 	Role       string `json:"role"`
 	WouldLogin bool   `json:"would_login"`
 	// SuperAdmin: the account is named in auth.super_admins.
-	SuperAdmin bool  `json:"super_admin"`
-	Ms         int64 `json:"ms"`
+	SuperAdmin bool `json:"super_admin"`
+}
+
+// classifyDirectoryError names the kind of failure of a directory: timeout, refused (nobody listens),
+// dns (the name is not found), tls (the certificate or the handshake), ldap_<code> (the directory
+// answered with that result code) and other.
+func classifyDirectoryError(err error) string {
+	var le *ldap.Error
+	var dns *net.DNSError
+	var cert x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	var certInvalid x509.CertificateInvalidError
+	var tlsRecord tls.RecordHeaderError
+	var tlsVerify *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &le) && le.ResultCode != ldap.ErrorNetwork && le.ResultCode != ldap.ErrorUnexpectedResponse && le.ResultCode != ldap.ErrorEmptyPassword:
+		return "ldap_" + strconv.Itoa(int(le.ResultCode))
+	case errors.As(err, &dns):
+		return "dns"
+	case errors.As(err, &cert), errors.As(err, &hostErr), errors.As(err, &certInvalid), errors.As(err, &tlsRecord), errors.As(err, &tlsVerify),
+		strings.Contains(err.Error(), "tls:"):
+		return "tls"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "refused"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded), isTimeout(err):
+		return "timeout"
+	}
+	return "other"
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // TestDirectory authenticates a real account against a candidate directory (c, secrets read): the
@@ -59,21 +99,19 @@ func (s *Service) TestDirectory(ctx context.Context, r *http.Request, c config.L
 	out := DirectoryTest{Role: RoleName(RoleNone), Account: shortName(name)}
 	if name == "" || password == "" {
 		// An empty password would be an unauthenticated bind: never sent.
-		out.Stage, out.Error = StageUserPassword, "a name and a password are needed"
+		out.Stage = StageUserPassword
 		return out, nil
 	}
 	if c.URL == "" || c.BindDN == "" {
-		out.Stage, out.Error = StageNotConfigured, "the candidate has no directory: auth.ldap.url and auth.ldap.bind_dn are needed"
+		out.Stage = StageNotConfigured
 		return out, nil
 	}
 	at, err := s.reserve(r, name)
 	if err != nil {
 		return out, err
 	}
-	start := time.Now()
 	var seen ldapSeen
 	res, err := ldapQuery(c, strings.ToLower(name), password, queryLogin, &seen)
-	out.Ms = time.Since(start).Milliseconds()
 	out.Found, out.Bound, out.Groups = seen.Found, seen.UserBound, seen.Groups
 	if seen.Found {
 		out.Account = res.Name
@@ -86,19 +124,19 @@ func (s *Service) TestDirectory(ctx context.Context, r *http.Request, c config.L
 		out.WouldLogin = res.Role != RoleNone || hasRole(roles)
 		out.SuperAdmin = s.namedSuper(res.Name, SourceLDAP)
 		if out.OK = out.WouldLogin; !out.OK {
-			out.Stage, out.Error = StageNoRole, "the account is found and its password is right, but no group gives it a role: it would not be let in"
+			out.Stage = StageNoRole
 		}
 	case errors.Is(err, ErrInvalid):
 		// A wrong password, or no such person: a failure, counted.
 		at.failure(ctx, "settings: directory test")
-		out.Stage, out.Error = StageUserNotFound, "no account was found for that name, or the filter finds several"
+		out.Stage = StageUserNotFound
 		if seen.Found {
-			out.Stage, out.Error = StageUserPassword, "the account is found and its password is refused"
+			out.Stage = StageUserPassword
 		}
 	default:
 		// The directory did not answer, or failed: no password was checked.
 		at.release()
-		out.Error = err.Error()
+		out.ErrorClass = classifyDirectoryError(err)
 		switch {
 		case !seen.Connected:
 			out.Stage = StageConnect
@@ -107,6 +145,8 @@ func (s *Service) TestDirectory(ctx context.Context, r *http.Request, c config.L
 		default:
 			out.Stage = StageDirectory
 		}
+		// The text of the directory is for whoever runs the server, never for the page.
+		s.log.Warn("settings: the directory test did not get an answer", "stage", out.Stage, "class", out.ErrorClass, "err", err)
 	}
 	return out, nil
 }

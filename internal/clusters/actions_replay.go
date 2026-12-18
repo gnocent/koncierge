@@ -18,6 +18,7 @@ import (
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
 	"koncierge/internal/kafkaclient"
+	"koncierge/internal/masking"
 	"koncierge/internal/offsets"
 	"koncierge/internal/replay"
 	"koncierge/internal/source"
@@ -112,14 +113,40 @@ type replayView struct {
 	Masked bool `json:"masked,omitempty"`
 }
 
+// foldField lower-cases the name of a header field: header names have no case.
+func foldField(f string) string {
+	if strings.HasPrefix(f, "headers.") {
+		return strings.ToLower(f)
+	}
+	return f
+}
+
+// uncoveredFields lists the fields that the source masks and that the target does not mask by the
+// same method (a rule on value does not cover value.email).
+func uncoveredFields(src, dst *masking.Plan) []string {
+	have := map[[2]string]bool{}
+	for _, a := range dst.Rules() {
+		have[[2]string{foldField(a.Field), a.Method}] = true
+	}
+	var out []string
+	for _, a := range src.Rules() {
+		if a.Method != "none" && !have[[2]string{foldField(a.Field), a.Method}] && !slices.Contains(out, a.Field) {
+			out = append(out, a.Field)
+		}
+	}
+	return out
+}
+
 // maxReplayRate is the most messages per second that a replay may be asked for.
 const maxReplayRate = 100_000
 
 func clamp(n, low, high int64) int64 { return min(max(n, low), high) }
 
 // planReplay plans a replay. mv is the masking of the topic for the one who acts, nil when
-// the filters see the messages in the clear: the count, and then the job, judge them masked.
-func planReplay(ctx context.Context, c *Cluster, topo *source.Topology, b actionBody, mv *maskView) (*prepared, error) {
+// the filters see the messages in the clear: the count, and then the job, judge them masked. tmask is
+// the masking of the target topic: the copy is not masked, so a target that does not hide what the
+// source hides would give the clear value to whoever reads the target.
+func planReplay(ctx context.Context, c *Cluster, topo *source.Topology, b actionBody, mv *maskView, tmask *masking.Plan) (*prepared, error) {
 	tp, err := existing(topo, b.Topic)
 	if err != nil {
 		return nil, err
@@ -164,6 +191,15 @@ func planReplay(ctx context.Context, c *Cluster, topo *source.Topology, b action
 	}
 	if tp.Internal {
 		block("replay_source_internal", b.Topic)
+	}
+	if mv != nil {
+		if bare := uncoveredFields(mv.plan, tmask); len(bare) > 0 {
+			block("replay_target_not_masked", strings.Join(bare, ", "))
+		}
+	}
+	// Writing to another cluster is writing messages there: the door of message.produce is the one to open.
+	if b.to != nil && !dst.Cfg.Actions.Produce {
+		block("produce_actions_disabled", dst.Cfg.ID)
 	}
 	// A partition that has no leader holds the replay up for good.
 	if target != nil {

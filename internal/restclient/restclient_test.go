@@ -94,3 +94,25 @@ func TestABrokenWriteIsUnknownAndACancelledOneIsNot(t *testing.T) {
 type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A redirection to another origin is not followed: it is a failure that says so.
+func TestARedirectionToAnotherOriginIsRefused(t *testing.T) {
+	var other atomic.Int32
+	away := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { other.Add(1) }))
+	defer away.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, away.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	c, err := restclient.New(options(srv.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = c.Do(context.Background(), http.MethodGet, "/x", nil)
+	if err == nil || !strings.Contains(err.Error(), "redirection not followed") {
+		t.Fatalf("error: %v", err)
+	}
+	if other.Load() != 0 {
+		t.Errorf("the other origin received %d request(s)", other.Load())
+	}
+}

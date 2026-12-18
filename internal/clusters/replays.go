@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 
 	"koncierge/internal/api"
@@ -54,6 +55,16 @@ func (r *Registry) openCluster(id string) (*Cluster, error) {
 	return c, nil
 }
 
+// openProducing is openCluster for a cluster that is written to: the door of message.produce must be open too
+// (it can be closed again after the replay was planned).
+func (r *Registry) openProducing(id string) (*Cluster, error) {
+	c, err := r.openCluster(id)
+	if err == nil && !c.Cfg.Actions.Produce {
+		return nil, errors.New("it is closed to producing messages")
+	}
+	return c, err
+}
+
 // clusterChanged says that the cluster of that id answers for another Kafka cluster id than the one its history
 // keeps. One that is not open says nothing: the replay fails on it as ever.
 func (r *Registry) clusterChanged(id string) error {
@@ -75,7 +86,7 @@ func (r *Registry) awaiting(id string) bool {
 // replayTarget is the source of that cluster, found at each lot: what is wrong with it is told, and the
 // lot fails with it, never a panic.
 func (r *Registry) replayTarget(id string) (source.Source, error) {
-	c, err := r.openCluster(id)
+	c, err := r.openProducing(id)
 	if err != nil {
 		return nil, err
 	}
@@ -207,21 +218,37 @@ func (h *handlers) resumeBlock(r *http.Request, c *Cluster, id int64) (string, e
 		return "", nil
 	case err != nil:
 		return "", err
-	case job.TargetCluster == "" || job.TargetCluster == c.Cfg.ID:
-		return "", nil
+	}
+	return h.resumeWhy(c.Cfg.ID, job, func(id string) bool { return h.s.User(r).RoleOn(id) == auth.RoleOperator }), nil
+}
+
+// resumeWhy is the part of resumeBlock that judges the job: operates says whether the caller operates a cluster.
+func (h *handlers) resumeWhy(from string, job store.ReplayJob, operates func(string) bool) string {
+	// A masked job copies what Kafka holds: the target must still hide what the source hides, the rules
+	// being those of the configuration now.
+	if job.Spec.Masked {
+		m := h.reg.maskerNow()
+		if bare := uncoveredFields(m.For(job.Source), m.For(job.Target)); len(bare) > 0 {
+			return "the target " + job.Target + " does not mask " + strings.Join(bare, ", ") + " as the source does: the replay cannot go on"
+		}
+	}
+	if job.TargetCluster == "" || job.TargetCluster == from {
+		return ""
 	}
 	to, found := h.reg.Get(job.TargetCluster)
 	switch {
-	case h.s.User(r).RoleOn(job.TargetCluster) != auth.RoleOperator:
-		return "resuming needs the operator role on " + job.TargetCluster + ", which the replay writes to", nil
+	case !operates(job.TargetCluster):
+		return "resuming needs the operator role on " + job.TargetCluster + ", which the replay writes to"
 	case !found:
-		return "the cluster " + job.TargetCluster + ", which the replay writes to, is no longer in the configuration", nil
+		return "the cluster " + job.TargetCluster + ", which the replay writes to, is no longer in the configuration"
 	case to.err != nil || to.coll == nil:
-		return "the cluster " + job.TargetCluster + ", which the replay writes to, is not started", nil
+		return "the cluster " + job.TargetCluster + ", which the replay writes to, is not started"
 	case !to.Cfg.Actions.Enabled:
-		return "the cluster " + job.TargetCluster + ", which the replay writes to, is closed to actions", nil
+		return "the cluster " + job.TargetCluster + ", which the replay writes to, is closed to actions"
+	case !to.Cfg.Actions.Produce:
+		return "the cluster " + job.TargetCluster + ", which the replay writes to, is closed to producing messages"
 	}
-	return "", nil
+	return ""
 }
 
 // replayCommand runs what an operator asks of a replay. A pause and a resume need

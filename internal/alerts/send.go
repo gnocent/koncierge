@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"koncierge/internal/netsafe"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -26,6 +27,16 @@ const RelayTimeout = sendTimeout
 // errPermanent marks a failure that no new try can mend: the notification is
 // dropped, and the journal says why.
 var errPermanent = errors.New("not sent, and not tried again")
+
+// permanentFailure says that no new try can mend a failure: an explicit one, or an answer 4xx of a webhook that is not
+// "request timeout" or "too many requests" (the request itself is wrong: a new try gets the same answer).
+func permanentFailure(err error) bool {
+	var status *statusError
+	if errors.As(err, &status) && status.Code >= 400 && status.Code < 500 {
+		return status.Code != http.StatusRequestTimeout && status.Code != http.StatusTooManyRequests
+	}
+	return errors.Is(err, errPermanent)
+}
 
 // localhost says whether net/smtp takes a password in clear text for host.
 func localhost(host string) bool {
@@ -57,12 +68,18 @@ func withoutAddress(err error) error {
 	return err
 }
 
+// webhookTransport dials through netsafe.Control: no webhook reaches a link-local or metadata address.
+var webhookTransport = netsafe.Transport()
+
 // noFollow is the client of a webhook that carries headers read from files: a secret never follows a
 // redirection (Go would keep it for a same-domain target), the 3xx is a failure of status.
-var noFollow = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var noFollow = &http.Client{Transport: webhookTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// sameOrigin is the client of a webhook without headers: it follows a redirection to the same origin only.
+var sameOrigin = &http.Client{Transport: webhookTransport, CheckRedirect: netsafe.SameOrigin}
 
 // postWebhook posts a notification as JSON to a webhook: the global one, or that of a team, with the
-// headers read from its header_files (none: the default client, which follows redirections as always).
+// headers read from its header_files (none: the client that follows a redirection to the same origin only).
 func postWebhook(ctx context.Context, target string, headers map[string]string, n Notification) error {
 	body, err := genericBody(n)
 	if err != nil {
@@ -79,8 +96,11 @@ func postBody(ctx context.Context, target string, headers map[string]string, bod
 	if err != nil {
 		return withoutAddress(err)
 	}
+	if err := netsafe.CheckURL(req.URL); err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
-	client := http.DefaultClient
+	client := sameOrigin
 	if len(headers) > 0 {
 		for k, v := range headers {
 			req.Header.Set(k, v)
@@ -205,7 +225,9 @@ func message(from string, to []string, n Notification) []byte {
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
 	// The body, as the lines of Text; its line breaks are those of mail.
 	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(n.body(), "\r\n", "\n"), "\n", "\r\n"))
-	fmt.Fprintf(&b, "\r\n\r\nSince %s\r\n", time.UnixMilli(n.Since).UTC().Format(time.RFC3339))
+	if n.Since > 0 { // no line for a notification that has no start: the epoch is not a date to tell
+		fmt.Fprintf(&b, "\r\n\r\nSince %s\r\n", time.UnixMilli(n.Since).UTC().Format(time.RFC3339))
+	}
 	if n.Link != "" { // the last line
 		fmt.Fprintf(&b, "%s\r\n", n.Link)
 	}

@@ -1064,7 +1064,9 @@ components:
             the clear the masked fields of the source: the filters are judged, in the count and in the job, on the masked key and value, while
             the messages copied stay what Kafka holds. The plan is destructive: the name of the target is typed
             again. It is blocked when the target does not exist (target_unknown) or is internal (replay_target_internal), when the
-            source is internal (replay_source_internal), when a partition of the target has no leader (replay_target_offline), when a
+            source is internal (replay_source_internal), when a partition of the target has no leader (replay_target_offline), when the caller
+            reads the source masked and the target does not mask the same fields by the same methods (replay_target_not_masked, the
+            fields as detail), when the target is on another cluster that does not set actions.produce (produce_actions_disabled), when a
             replay is running or in pause on the cluster (replay_running, the job as detail), on a partition that does not exist
             (unknown_partition), on a log whose bounds were not read (offsets_unread), when the filters let more than
             `actions.guardrails.max_replay_messages` through, 100,000 by default, strict or not (replay_too_large, the bound as

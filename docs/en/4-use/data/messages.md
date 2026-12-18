@@ -13,6 +13,8 @@ Three views, switched without reading again: **List** (JSON), **Table** (columns
 first; groups of fields fold into one column) and **Raw** (the bytes as Kafka gave them). Raw is greyed when a masking rule aims
 at the topic. A strip of the log shows the partitions and lets you click a position.
 
+The live tail allows 32 streams in all and 4 per person (with no authentication, everybody shares the limit of 4); beyond, the answer is 429. The rights of an open stream are checked again every 30 seconds. The raw download of a message is never cached (`Cache-Control: private, no-store`).
+
 Messages are decoded by the Schema Registry (Avro, Protobuf, JSON Schema) and go through the masking rules.
 
 ## What you can do

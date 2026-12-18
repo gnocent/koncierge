@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 )
 
@@ -76,9 +77,9 @@ type Resources struct {
 
 // ReadResources measures the resources at the date now (ms).
 func ReadResources(now int64, src StorageSource) Resources {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	r := Resources{At: now, HeapBytes: m.HeapAlloc, SysBytes: m.Sys, Goroutines: runtime.NumGoroutine(), ProjectionDays: -1}
+	samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/total:bytes"}}
+	metrics.Read(samples)
+	r := Resources{At: now, HeapBytes: samples[0].Value.Uint64(), SysBytes: samples[1].Value.Uint64(), Goroutines: runtime.NumGoroutine(), ProjectionDays: -1}
 	if src.DataDir != "" {
 		r.VolumeTotal, r.VolumeFree, r.VolumeKnown = volumeOf(src.DataDir)
 		r.MetaBytes = sizeWithWAL(filepath.Join(src.DataDir, "meta.db"))

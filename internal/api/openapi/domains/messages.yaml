@@ -63,6 +63,15 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+        "429":
+          description: >-
+            `throttled`: this server already holds 32 live tails, or the caller 4. A tail ends by itself after 10
+            minutes; one that is closed frees its place. An open tail looks again at the session and at the right
+            to read every 30 seconds, and ends with `reason: session_ended` when either is gone.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
           description: >-
             `masking_unavailable`: the masking rules are not in force, so nothing that shows or writes messages

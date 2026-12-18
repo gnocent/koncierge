@@ -17,7 +17,7 @@ LDFLAGS = -s -w -X koncierge/internal/buildinfo.Version=$(VERSION)
 KONCIERGE_TEST_SLOW ?= 1
 export KONCIERGE_TEST_SLOW
 
-.PHONY: check verif fmt vet test race build web web-check recette banc-up banc-stop tidy clean catalogue
+.PHONY: check verif fmt vet test race build web web-check recette banc-up banc-stop tidy clean catalogue vulncheck
 
 check: fmt vet test build
 
@@ -79,4 +79,7 @@ tidy:
 	$(GO) mod tidy
 
 clean:
-	rm -rf bin
+	find bin -mindepth 1 -maxdepth 1 ! -name 'release-*' ! -name measures.tsv -exec rm -rf {} + 2>/dev/null || true
+
+vulncheck:
+	govulncheck ./...

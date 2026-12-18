@@ -132,3 +132,64 @@ func TestAnExemptedApproverDoesNotReadTheClearValueForAMaskedAuthor(t *testing.T
 		t.Errorf("%d messages copied", len(got))
 	}
 }
+
+// The approval of a replay is judged on the masking of the target too: a masked author's request
+// toward a topic that does not mask what the source masks is refused at approval, whoever approves,
+// and nothing is written; an exempted author may copy there.
+func TestAnApprovedReplayOfAMaskedAuthorIsRefusedTowardAnUncoveredTarget(t *testing.T) {
+	m := newMaskedReplayRigOf(t, ", approval: [messages]")
+
+	dst := m.bare("plain")
+	body, _ := json.Marshal(actionBody{Kind: actTopicReplay, Topic: "t", Target: dst, Value: replayMaskedEmail})
+	forged, err := m.st.AddApproval(m.ctx, store.Approval{Cluster: "demo", Kind: actTopicReplay, Target: "t", Request: body, Destructive: true, Confirm: dst, Author: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := m.detail(m.carol, forged.ID)
+	if !d.PreviewNow.blockedBy("replay_target_not_masked") || d.CanApprove {
+		t.Errorf("the request toward an uncovered target can be approved: %+v", d.PreviewNow)
+	}
+	if status, out := m.carol.do("POST", fmt.Sprintf("/api/v1/clusters/demo/approvals/%d/approve", forged.ID),
+		map[string]string{"fingerprint": d.PreviewNow.Fingerprint, "confirm": dst}); status != 409 || !strings.Contains(out, "plan_blocked") {
+		t.Errorf("approve: %d %s", status, out)
+	}
+	if got := m.copied(dst); len(got) != 0 {
+		t.Errorf("%d messages copied", len(got))
+	}
+
+	// An exempted author, approved by another exempted operator: the copy is allowed.
+	dst = m.bare("plain")
+	status, id := m.submitReplay(m.carol, dst, "alice@x.org")
+	if status != 202 {
+		t.Fatalf("submit: %d", status)
+	}
+	if status, out := m.approve(m.carol2, id, dst); status != 200 {
+		t.Fatalf("approve: %d %s", status, out)
+	}
+	if got := m.copied(dst); len(got) != 15 {
+		t.Errorf("%d messages copied", len(got))
+	}
+}
+
+// An exempted author's request, approved by a masked operator, is judged for the masking of the target
+// as the approver reads: toward a topic that does not mask what the source masks it is refused, and
+// nothing is written.
+func TestAnExemptedAuthorsReplayApprovedByAMaskedApproverIsRefusedTowardAnUncoveredTarget(t *testing.T) {
+	m := newMaskedReplayRigOf(t, ", approval: [messages]")
+	dst := m.bare("plain")
+	status, id := m.submitReplay(m.carol, dst, "alice@x.org")
+	if status != 202 {
+		t.Fatalf("submit: %d", status)
+	}
+	d := m.detail(m.alice, id)
+	if !d.PreviewNow.blockedBy("replay_target_not_masked") || d.CanApprove {
+		t.Errorf("the masked approver can approve a copy toward an uncovered target: %+v", d.PreviewNow)
+	}
+	if status, out := m.alice.do("POST", fmt.Sprintf("/api/v1/clusters/demo/approvals/%d/approve", id),
+		map[string]string{"fingerprint": d.PreviewNow.Fingerprint, "confirm": dst}); status != 409 || !strings.Contains(out, "plan_blocked") {
+		t.Errorf("approve: %d %s", status, out)
+	}
+	if got := m.copied(dst); len(got) != 0 {
+		t.Errorf("%d messages copied", len(got))
+	}
+}

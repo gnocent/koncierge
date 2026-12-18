@@ -43,6 +43,9 @@ func TestRawDownload(t *testing.T) {
 		want  []byte
 	}{{"&part=value", value}, {"&part=key", key}, {"&part=header&name=content-hash", hdr}} {
 		status, body, h := m.rawDownload(m.carol, "hot-events", first, tc.query)
+		if h.Get("Cache-Control") != "private, no-store" {
+			t.Errorf("%s: Cache-Control %q", tc.query, h.Get("Cache-Control"))
+		}
 		if status != 200 || !bytes.Equal(body, tc.want) || h.Get("Content-Type") != "application/octet-stream" || !strings.Contains(h.Get("Content-Disposition"), "attachment") {
 			t.Errorf("%s: %d, %d bytes (want %d), %v", tc.query, status, len(body), len(tc.want), h)
 		}

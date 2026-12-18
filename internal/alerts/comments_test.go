@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"koncierge/internal/config"
 	"koncierge/internal/diag"
 	"koncierge/internal/store"
 )
@@ -364,4 +365,23 @@ func (r *rig) phaseSet() string {
 	got := strings.Fields(r.phases())
 	slices.Sort(got)
 	return strings.Join(got, " ")
+}
+
+// A comment is sent to the channels as the alert is now: a severity told since the job was queued opens a channel for it.
+func TestCommentGoesByTheSeverityToldNow(t *testing.T) {
+	r := newRig(t)
+	r.setNotify(config.AlertNotify{Channels: []config.NotifyChannel{{Channel: "webhook", MinSeverity: "severe"}}})
+	r.confirm(lost)
+	if got := r.phases(); got != "machine_lost:kafka-b:start" {
+		t.Fatalf("start: %q", got)
+	}
+	stale := r.alert(lost.ID) // the alert as it was read when the comment was queued: before it escalated
+	stale.Severity, stale.Told.Severity = diag.Warn, ""
+	f := &fakeCommenter{}
+	r.e.SetCommenter(f, 20)
+	r.e.writeComment(r.ctx, r.e.comments, stale)
+	r.e.Deliver(r.ctx)
+	if got := r.phases(); got != "machine_lost:kafka-b:start machine_lost:kafka-b:comment" {
+		t.Errorf("phases: %q", got)
+	}
 }

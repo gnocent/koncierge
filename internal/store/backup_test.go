@@ -464,3 +464,70 @@ func TestBackupMeasuresOnTheFirstExistingDirectory(t *testing.T) {
 		t.Fatal("directories created for a refused backup")
 	}
 }
+
+func perm(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Mode().Perm()
+}
+
+// TestPrivateModes: the data directory, the clusters and the backups are 0700, meta.db and the copies 0600, also
+// on directories and files that existed wider.
+func TestPrivateModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no unix modes")
+	}
+	e := newBackupEnv(t)
+	check := func(path string, want os.FileMode) {
+		t.Helper()
+		if got := perm(t, path); got != want {
+			t.Errorf("%s: mode %o, want %o", path, got, want)
+		}
+	}
+	check(e.dir, 0o700)
+	check(filepath.Join(e.dir, "clusters", "c1"), 0o700)
+	check(filepath.Join(e.dir, "meta.db"), 0o600)
+
+	target := filepath.Join(t.TempDir(), "bk")
+	if _, err := Backup(e.ctx, e.dir, target, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(target, 0o700)
+	check(filepath.Join(target, "meta.db"), 0o600)
+	check(filepath.Join(target, "clusters", "c1"), 0o700)
+	check(filepath.Join(target, "clusters", "c1", "marks.db"), 0o600)
+
+	// Pre-existing, wider: reopened, tightened.
+	e.st.Close()
+	e.h.Close()
+	meta := filepath.Join(e.dir, "meta.db")
+	for _, p := range []string{e.dir, filepath.Join(e.dir, "clusters", "c1")} {
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(meta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := Open(e.ctx, e.dir, e.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	h, err := OpenHistory(e.ctx, e.dir, "c1", e.clk, testRetention)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	check(e.dir, 0o700)
+	check(filepath.Join(e.dir, "clusters", "c1"), 0o700)
+	check(meta, 0o600)
+	for _, s := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(meta + s); err == nil {
+			check(meta+s, 0o600)
+		}
+	}
+}

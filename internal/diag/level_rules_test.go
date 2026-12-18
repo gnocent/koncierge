@@ -129,7 +129,11 @@ func TestLevelsOfALostBrokerKeepEveryTopic(t *testing.T) {
 }
 
 func TestLevelsOfAFencedBrokerAreItsOwn(t *testing.T) {
-	in := Input{Topology: fencedTopology(isolated(3))}
+	// Only a follower out of the ISR: no partition offline or under min.insync, so no topic is colored.
+	topo := &source.Topology{Brokers: []source.Broker{{ID: 1, Rack: "a"}, {ID: 2, Rack: "b"}}, Fenced: []source.Fenced{isolated(3)}}
+	topo.Topics = []source.Topic{{Name: "t", MinISR: 2, Partitions: []source.Partition{{ID: 0, Leader: 1, Replicas: brk(1, 2, 3), ISR: brk(1, 2)}}}}
+	topo.Sort()
+	in := Input{Topology: topo}
 	iss := byKind(Issues(in), KindBrokerFenced)
 	if iss == nil || iss.Severity != Warn || levelOfObj(iss, ObjBroker, "3") != LevelBad {
 		t.Fatalf("fenced: %+v", iss)

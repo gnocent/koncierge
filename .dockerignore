@@ -15,7 +15,7 @@ plans
 recette
 reports
 web/node_modules
-web/test-results
+web/test-results*
 web/e2e
 web/src
 *.md
@@ -23,3 +23,7 @@ web/src
 koncierge.yaml
 koncierge.example.yaml
 koncierge.reference.yaml
+video-demo
+maquettes
+docs
+marche

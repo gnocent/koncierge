@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"koncierge/internal/netsafe"
 )
 
 // DefaultTimeout bounds one call when the endpoint gives none.
@@ -155,10 +157,7 @@ func (f *Fetcher) Do(ctx context.Context, e Endpoint, rq Request, read func(body
 			if via[0].Method != http.MethodGet {
 				return http.ErrUseLastResponse
 			}
-			if len(via) >= 5 {
-				return errors.New("stopped after 5 redirects")
-			}
-			return nil
+			return netsafe.SameOrigin(req, via)
 		},
 	}
 	resp, err := client.Do(req)
@@ -170,6 +169,9 @@ func (f *Fetcher) Do(ctx context.Context, e Endpoint, rq Request, read func(body
 		e.TLSSeen(resp.TLS)
 	}
 	if resp.StatusCode != http.StatusOK {
+		if method == http.MethodGet && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
+			return fmt.Errorf("HTTP %d: redirection not followed", resp.StatusCode)
+		}
 		return &StatusError{Code: resp.StatusCode}
 	}
 	return explain(ctx, read(resp.Body), timeout)

@@ -54,6 +54,6 @@ asks it from the command line and exits with 0 or 1. The state of a cluster is i
 
 Pass the original `Host` header (nginx: `proxy_set_header Host $host;`): Koncierge compares the `Origin` of every state-changing request
 with it, and otherwise refuses them all, login included. The session cookie gets `Secure` from the HTTPS origin the browser announces
-(`X-Forwarded-Proto` is not read). The login throttle counts per client address, which behind a proxy is the proxy's.
+(`X-Forwarded-Proto` is not read). The login throttle counts per client address, which behind a proxy is the proxy's; it keeps 100,000 keys in memory at most, the oldest evicted (a first sign-in is never refused).
 
 See also: [backup and restore](backup-restore.md), [full disk](full-disk.md), [first run](first-run.md).

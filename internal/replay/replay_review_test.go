@@ -358,3 +358,31 @@ func TestAMuteLeaderOrNoConnectionIsWaitedFor(t *testing.T) {
 		})
 	}
 }
+
+// cancelingLog cancels the context of the step while it produces, as a stop does, and succeeds.
+type cancelingLog struct {
+	*log
+	cancel context.CancelFunc
+}
+
+func (c *cancelingLog) ProduceBatch(ctx context.Context, topic string, recs []source.Record) error {
+	err := c.log.ProduceBatch(ctx, topic, recs)
+	c.cancel()
+	return err
+}
+
+// What Kafka acknowledged is written down even if the stop cancelled the context of the step:
+// otherwise the lot would be produced again at the restart.
+func TestTheProgressIsWrittenEvenIfTheStepWasCancelled(t *testing.T) {
+	inner := &log{records: messages(10)}
+	f := start(t, inner, store.ReplayItem{From: 0, Until: 10, Messages: 10}, store.ReplaySpec{}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.runner.src = &cancelingLog{log: inner, cancel: cancel}
+	if _, err := f.runner.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.item(); got.Next != 10 || got.DoneMessages != 10 {
+		t.Fatalf("progress lost: %+v", got)
+	}
+}

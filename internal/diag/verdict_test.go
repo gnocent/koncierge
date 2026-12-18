@@ -490,3 +490,11 @@ func TestVerdictRank(t *testing.T) {
 		t.Errorf("rank of nothing: %d", VerdictRank(""))
 	}
 }
+
+// A group that assigns its partitions itself, whose advances are not seen yet and whose lag is concentrated on one
+// partition: the verdict is the hot partition (worse than unknown), with the proof of the unknown kept.
+func TestVerdictUnknownDoesNotPassHotPartition(t *testing.T) {
+	in := manualGroup(10000, &Activity{State: ActivityUnknown, Hot: Hot{Topic: "orders", Lag: 9000, Total: 10000, Counted: 3}})
+	v := verdictOf(t, in)
+	want(t, v, VerdictHotPartition, "hot_partition", "no_advance_seen")
+}

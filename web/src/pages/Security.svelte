@@ -186,30 +186,30 @@
       poll.start(async (signal) => {
         const c = where.cluster;
         const o = await api.security(c, signal);
-        let a: SecurityPage<ACL> | null = null;
-        let fl: SecurityFlow | null = null;
-        let u: SecurityPage<SCRAMUser> | null = null;
-        let qs: SecurityPage<Quota> | null = null;
-        let w: SecurityAccess | null = null;
-        let rw: SecurityAccess | null = null;
-        let rb: SecurityPage<ACL> | null = null;
-        if (where.tab === 'acls' && where.drawn) fl = await api.securityFlow(c, { principal: where.principal, type: where.type, name: where.name, match: where.covers ? 'resource' : undefined, operation: where.operation, permission: where.permission, team: where.team }, signal);
-        if (where.tab === 'acls')
-          a = await api.securityACLs(c, { principal: where.principal, type: where.type, name: where.name, match: where.covers ? 'resource' : undefined, operation: where.operation, permission: where.permission, team: where.team, limit: LIMIT, offset: where.offset }, signal);
-        else if (where.tab === 'users') u = await api.securityUsers(c, { q: where.q, mechanism: where.mechanism, team: where.team, no_acl: where.noAcl && o.acls.state === 'ok' ? true : undefined, limit: LIMIT, offset: where.offset }, signal);
-        else if (where.tab === 'quotas') qs = await api.securityQuotas(c, { type: where.entity, q: where.q, team: where.team, limit: LIMIT, offset: where.offset }, signal);
-        if (where.ribbon) rb = await api.securityACLs(c, { ...JSON.parse(where.ribbon), limit: 100, offset: 0 }, signal);
-        if (where.resource) rw = await api.securityAccess(c, { resource: where.resource }, signal);
-        if (where.who) w = await api.securityAccess(c, { principal: where.who }, signal);
-        // Two short reads for the band, served by the same caches as the lists.
-        const [none, all] = await Promise.all([
+        const flowQ = { principal: where.principal, type: where.type, name: where.name, match: where.covers ? ('resource' as const) : undefined, operation: where.operation, permission: where.permission, team: where.team };
+        // The quotas of the band (`limit: 10_000`) are read on their own part, and once for the band elsewhere; the others are read together.
+        const wantAll = o.quotas.state === 'ok' && o.quotas.count > 0 && (where.tab === 'quotas' || allQuotas === null);
+        const [fl, a, u, qs, rb, rw, w, none, all] = await Promise.all([
+          where.tab === 'acls' && where.drawn ? api.securityFlow(c, flowQ, signal) : null,
+          where.tab === 'acls' ? api.securityACLs(c, { ...flowQ, limit: LIMIT, offset: where.offset }, signal) : null,
+          where.tab === 'users' ? api.securityUsers(c, { q: where.q, mechanism: where.mechanism, team: where.team, no_acl: where.noAcl && o.acls.state === 'ok' ? true : undefined, limit: LIMIT, offset: where.offset }, signal) : null,
+          where.tab === 'quotas' ? api.securityQuotas(c, { type: where.entity, q: where.q, team: where.team, limit: LIMIT, offset: where.offset }, signal) : null,
+          where.ribbon ? api.securityACLs(c, { ...JSON.parse(where.ribbon), limit: 100, offset: 0 }, signal) : null,
+          where.resource ? api.securityAccess(c, { resource: where.resource }, signal) : null,
+          where.who ? api.securityAccess(c, { principal: where.who }, signal) : null,
+          // Two short reads for the band, served by the same caches as the lists.
           o.acls.state === 'ok' && o.users.state === 'ok' ? api.securityUsers(c, { no_acl: true, limit: 1, offset: 0 }, signal) : null,
-          o.quotas.state === 'ok' && o.quotas.count > 0 ? api.securityQuotas(c, { limit: 10_000, offset: 0 }, signal) : null,
+          wantAll ? api.securityQuotas(c, { limit: 10_000, offset: 0 }, signal) : null,
         ]);
         if (signal.aborted) return;
         withoutAcl = none && none.state === 'ok' ? none.total : null;
-        allQuotas = all && all.state === 'ok' ? all.items : null;
-        defaults = all && all.state === 'ok' ? quotaDefaults(all.items) : o.quotas.state === 'ok' && !o.quotas.count ? 0 : null;
+        if (wantAll) {
+          allQuotas = all && all.state === 'ok' ? all.items : null;
+          defaults = all && all.state === 'ok' ? quotaDefaults(all.items) : null;
+        } else if (o.quotas.state === 'ok' && !o.quotas.count) {
+          allQuotas = null;
+          defaults = 0;
+        }
         overview = o;
         if (a) acls = a;
         if (fl) flow = fl;

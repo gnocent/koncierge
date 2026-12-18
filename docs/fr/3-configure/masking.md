@@ -20,7 +20,7 @@ masking:
 ## Règles
 
 - `name` est unique. `topics` : des noms, `*` pour toute suite de caractères. `category` est une étiquette libre.
-- `fields` : `key`, `value`, `value.<chemin>` (points ; `*` pour un segment entier ; les tableaux sont traversés élément par élément) ou `headers.<nom>`.
+- `fields` : `key`, `value`, `value.<chemin>` (points ; `*` pour un segment entier ; les tableaux sont traversés élément par élément) ou `headers.<nom>` (le nom d'en-tête est comparé sans tenir compte de la casse).
 - Quand des règles se recouvrent : un topic exact l'emporte sur un motif, puis le motif le plus long, puis le premier ; le chemin le plus long gagne.
 
 ## Méthodes
@@ -47,7 +47,7 @@ Après le décodage (JSON, Avro, Protobuf, JSON Schema), partout où le contenu 
 
 - Les filtres d'un compte non exempté jugent la valeur masquée : chercher le texte en clair d'un champ masqué ne trouve rien.
 - Une valeur qui ne peut pas être décodée, sous une règle qui vise à l'intérieur, est masquée en entier.
-- Un rejeu copie les octets d'origine : le masque protège la lecture seulement.
+- Un rejeu copie les octets d'origine : le masque protège la lecture seulement. Un compte qui lit un topic masqué (ou une approbation dont l'auteur ou l'approbateur lit masqué) ne peut copier ces messages que vers un topic cible couvert par les mêmes règles de masquage (même champ, même méthode ; `none` ne compte pas) ; sinon le plan est bloqué (`replay_target_not_masked`). Un compte exempté copie librement.
 - L'audit enregistre chaque lecture et chaque export avec les champs masqués.
 
 ## Limites

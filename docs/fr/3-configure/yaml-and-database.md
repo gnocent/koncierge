@@ -48,7 +48,7 @@ Ce qui pourrait envoyer un secret ailleurs (une nouvelle adresse, un transport p
 
 ## L'annuaire et le compte de secours
 
-Un changement de `auth.ldap` n'est pris qu'avec un test réussi (bind, recherche, connexion d'une vraie personne, groupes). Si l'annuaire est faux, le compte local `admin` se connecte avec `KONCIERGE_BOOTSTRAP_PASSWORD`, seulement quand le serveur a été redémarré avec cette variable.
+Un changement de `auth.ldap` n'est pris qu'avec un test réussi (bind, recherche, connexion d'une vraie personne, groupes). Si l'annuaire est faux, le compte local `admin` se connecte avec `KONCIERGE_BOOTSTRAP_PASSWORD`, seulement quand le serveur a été redémarré avec cette variable. Le fichier du mot de passe de liaison du candidat doit être celui de la configuration en cours ou un fichier qu'aucune autre clé ne référence (sinon `ldap_bind_file_foreign`), pour qu'aucun autre secret ne parte vers un hôte candidat. La réponse donne l'étape et une classe d'erreur (`timeout`, `refused`, `dns`, `tls`, `ldap_<code>`, `other`) ; l'erreur brute va au journal du serveur, et l'audit garde l'hôte et le nom du fichier.
 
 ## Mode réparation
 

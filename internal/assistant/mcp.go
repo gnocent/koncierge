@@ -15,6 +15,7 @@ import (
 	"koncierge/internal/auth"
 	"koncierge/internal/buildinfo"
 	"koncierge/internal/config"
+	"koncierge/internal/netsafe"
 )
 
 // The MCP server: JSON-RPC 2.0 over the Streamable HTTP transport, tools
@@ -79,7 +80,7 @@ type rpcResponse struct {
 // panel on /api/v1/assistant/chat, the MCP server on /mcp.
 func Register(s *api.Server, c *Catalogue, cfg config.Assistant) {
 	if cfg.Panel() {
-		client := &http.Client{}
+		client := &http.Client{CheckRedirect: netsafe.SameOrigin}
 		var models []*llm
 		for _, m := range cfg.Choices() {
 			models = append(models, &llm{url: m.URL, model: m.Name, label: m.Label, key: m.APIKey, budget: m.Timeout, http: client})

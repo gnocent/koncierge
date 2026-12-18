@@ -2,7 +2,7 @@
 
 This page answers: how do I build, test and check Koncierge?
 
-Koncierge is a Go binary (Go 1.27) with a Svelte web interface in `web/`, built into `web/dist` and embedded in the binary. Commands run under Linux.
+Koncierge is a Go binary (Go 1.27.5) with a Svelte web interface in `web/`, built into `web/dist` and embedded in the binary. Commands run under Linux.
 
 ## Build
 
@@ -55,6 +55,6 @@ play. Dedicated passes exist for security, the ecosystem, approvals and masking,
 
 ## Dependencies
 
-Run `govulncheck ./...` after each upgrade of a dependency.
+Run `make vulncheck` (`govulncheck ./...`) after each upgrade of a dependency. `make clean` keeps `bin/release-*` and `bin/measures.tsv`.
 
 See also: [requirements](2-install/requirements.md), [REST API](reference/rest-api.md), [limits](1-understand/limits.md).

@@ -54,6 +54,6 @@ le demande en ligne de commande et sort avec 0 ou 1. L'état d'un cluster est da
 
 Transmettez l'en-tête `Host` d'origine (nginx : `proxy_set_header Host $host;`) : Koncierge y compare l'`Origin` de chaque requête qui modifie l'état,
 et sinon les refuse toutes, la connexion comprise. Le cookie de session reçoit `Secure` d'après l'origine HTTPS annoncée par le navigateur
-(`X-Forwarded-Proto` n'est pas lu). Le frein sur les connexions compte par adresse de client, qui derrière un proxy est celle du proxy.
+(`X-Forwarded-Proto` n'est pas lu). Le frein sur les connexions compte par adresse de client, qui derrière un proxy est celle du proxy ; il garde 100 000 clés au plus en mémoire, les plus anciennes évincées (une première connexion n'est jamais refusée).
 
 Voir aussi : [sauvegarde et restauration](backup-restore.md), [disque plein](full-disk.md), [premier démarrage](first-run.md).

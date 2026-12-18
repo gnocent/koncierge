@@ -188,3 +188,29 @@ func TestRefusalsHoldWhenActivityCannotBeWritten(t *testing.T) {
 		t.Errorf("expired token: %v", err)
 	}
 }
+
+// Check looks at a request again as Resolve does, but does not touch the session: a flow that checks from time to time
+// does not keep it alive; Resolve moves the last activity.
+func TestCheckDoesNotTouchTheSession(t *testing.T) {
+	ctx := context.Background()
+	svc, st, clk := newTestService(t, authConfig(ModeLocal))
+	addLocal(t, st, "alice", RoleOperator, "a-long-enough-pw")
+	rec := httptest.NewRecorder()
+	if _, err := svc.Login(ctx, rec, loginFrom("10.0.0.1"), "alice", "a-long-enough-pw"); err != nil {
+		t.Fatal(err)
+	}
+	r := withSession(rec, "GET", "/api/v1/summary")
+	clk.Advance(2 * touchInterval)
+	if u, err := svc.Check(ctx, r); err != nil || u.Name != "alice" {
+		t.Fatalf("check: %+v %v", u, err)
+	}
+	if se, _ := st.SessionByHash(ctx, SessionHash(r)); se.LastSeenMs != t0.UnixMilli() {
+		t.Errorf("Check moved the last activity to %d", se.LastSeenMs)
+	}
+	if _, err := svc.Resolve(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if se, _ := st.SessionByHash(ctx, SessionHash(r)); se.LastSeenMs != clk.Now().UnixMilli() {
+		t.Errorf("Resolve left the last activity at %d", se.LastSeenMs)
+	}
+}

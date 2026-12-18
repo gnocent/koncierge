@@ -220,7 +220,7 @@ func (h *handlers) prepare(ctx context.Context, c *Cluster, b actionBody) (*prep
 		if !b.unmasked {
 			mv = maskViewOf(h.reg.maskerNow().For(b.Topic))
 		}
-		p, err = planReplay(ctx, c, topo, b, mv)
+		p, err = planReplay(ctx, c, topo, b, mv, h.reg.maskerNow().For(b.Target))
 	case actProduce:
 		p, err = planProduce(ctx, c, topo, b, !h.reg.maskerNow().For(b.Topic).Empty())
 	case actOffsetsReset, actOffsetsAlign, actOffsetsDelete, actOffsetsClean, actOffsetsRestore, actOffsetsTransfer, actOffsetsSkip:

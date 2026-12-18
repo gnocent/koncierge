@@ -21,7 +21,7 @@ replays, target topics), **Progress** (by partition, for one replay) and **Table
 - Pause, resume or cancel a job (what was written stays).
 - Jump to the source, the messages of the target, the journal or the consumers.
 
-Replays need a cluster open to actions, and may need a second operator ([Approvals](approvals.md)).
+Replays need a cluster open to actions, and may need a second operator ([Approvals](approvals.md)). A replay to another cluster also needs `actions.produce: true` on the target cluster (otherwise `produce_actions_disabled`). A masked source can only go to a target covered by the same [masking](../../3-configure/masking.md) rules.
 
 ## See also
 

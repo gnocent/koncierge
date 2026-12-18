@@ -8,6 +8,7 @@ package rules
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -232,6 +233,12 @@ func compile(s Spec, shipped bool) (*Rule, error) {
 	}
 	if s.Value == nil {
 		return fail("value", "value_required", "value is required")
+	}
+	if bad(*s.Value) {
+		return fail("value", "bad_number", "value: expected a finite number, not NaN or infinity")
+	}
+	if s.Floor != nil && bad(*s.Floor) {
+		return fail("floor", "bad_number", "floor: expected a finite number, not NaN or infinity")
 	}
 	if s.For < 0 {
 		return fail("for", "negative_for", "%s: cannot be negative", s.For)
@@ -467,3 +474,6 @@ func (r *Rule) Describe() string {
 	}
 	return s
 }
+
+// bad is a value that is not a finite number: it compares false with everything, or always.
+func bad(v float64) bool { return math.IsNaN(v) || math.IsInf(v, 0) }

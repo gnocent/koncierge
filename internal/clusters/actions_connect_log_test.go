@@ -42,6 +42,8 @@ func TestConnectorLogPreviewReadsTheLevelsAndBlocks(t *testing.T) {
 	}
 	for name, b := range map[string]actionBody{
 		"no logger":      logBody("", "DEBUG", 5),
+		"dot logger":     logBody(".", "DEBUG", 5),
+		"dot dot logger": logBody(" .. ", "DEBUG", 5),
 		"bad level":      logBody("a.b", "LOUD", 5),
 		"bad minutes":    logBody("a.b", "DEBUG", 7),
 		"no minutes":     logBody("a.b", "DEBUG", 0),
