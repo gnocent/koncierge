@@ -10,7 +10,7 @@
   import FleetLines from './FleetLines.svelte';
   import type { FleetBlock, FleetItem } from '../../lib/api';
   import { clusters } from '../../lib/clusters.svelte';
-  import { isUnseen } from '../../lib/fleet';
+  import { clusterLevel, isUnseen } from '../../lib/fleet';
   import { mainCause } from '../../lib/fleetCause';
   import { causePicto } from '../../lib/fleetHorizon';
   import { layoutMiniature } from '../../lib/fleetMiniature';
@@ -25,7 +25,7 @@
   const s = $derived(c.summary);
   const env = $derived(c.environment || 'none');
   const seen = $derived(c.state === 'ok');
-  const down = $derived(c.state === 'unreachable' || c.state === 'never');
+  const down = $derived(isUnseen(c));
   const old = $derived(!seen);
   const memoStale = $derived(!!c.failing_since && c.state !== 'failed');
   const open = $derived(fleetView.opened === c.id);
@@ -40,7 +40,7 @@
   const from = $derived(Math.round(nowMs / 1000) - 48 * 1800);
   const topRate = $derived(Math.max(0, ...(block?.rates?.produced ?? []).map((v) => v ?? 0), ...(block?.rates?.read ?? []).map((v) => v ?? 0)));
   const levels = ['severe', 'warn', 'info', 'upcoming'] as const;
-  const quiet = $derived(c.counts.severe + c.counts.warn + c.counts.info + c.counts.upcoming === 0);
+  const quiet = $derived(c.counts.severe + c.counts.warn + c.counts.upcoming === 0);
   const cause = $derived(seen ? mainCause(block?.lines) : undefined);
   const stCol = $derived(fill === undefined ? 'var(--accent)' : fill >= 90 ? 'var(--bad)' : fill >= 75 ? 'var(--warn)' : 'var(--ok)');
   // The drawing takes the width of the box that holds it.
@@ -52,7 +52,7 @@
 
 <!-- A click on the tile, outside its links and its buttons, opens its detail as the line does. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<article class="tile" class:open class:down class:unseen={isUnseen(c)} data-testid="fleet-topo-tile" data-cluster={c.id} data-state={c.state} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
+<article class="tile" class:open class:down class:unseen={isUnseen(c)} data-testid="fleet-topo-tile" data-cluster={c.id} data-state={c.state} data-level={clusterLevel(c).niveau} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
   <header>
     <div class="who">
       <button type="button" class="name" aria-expanded={open} onclick={toggle} data-testid="fleet-topo-name">{c.name}</button>
@@ -175,10 +175,11 @@
     border-radius: 0 var(--r1) var(--r1) 0;
     background: transparent;
   }
-  .tile:has([data-level='warn']:not(.zero))::before {
+  /* The bar says the level served for the cluster, not a recount of its lines. */
+  .tile[data-level='warn']::before {
     background: var(--warn);
   }
-  .tile:has([data-level='severe']:not(.zero), .cause)::before {
+  .tile[data-level='bad']::before {
     background: var(--bad);
   }
   .tile:hover,

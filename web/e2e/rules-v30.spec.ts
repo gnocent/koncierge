@@ -282,7 +282,7 @@ test.describe('éditeur, champs', () => {
     await page.getByTestId('rule-name').fill('chute-orders');
     await expect(page.getByTestId('rule-sentence')).toContainText('a chuté de plus de 50 % par rapport à hier');
     await expect(page.getByTestId('rule-sentence')).toContainText('sur tous les clusters');
-    await expect(page.getByTestId('rule-sentence')).toContainText('en grave');
+    await expect(page.getByTestId('rule-sentence')).toContainText('gravité à traiter');
     await page.getByTestId('rule-written-toggle').click();
     await expect(page.getByTestId('rule-written')).toHaveText(
       ['- name: chute-orders', '  metric: topic.produced', '  vs: 1d', '  op: "<"', '  value: -50', '  floor: 10', '  for: 90m', '  severity: severe', '  match: "^orders\\\\."', '  except: "-test$"', '  off_in: [development]'].join('\n'),

@@ -35,7 +35,7 @@ export function activityOf(g: { members: number } & ManualJudgement): 'active' |
 export function gravity(r: GroupTopic | undefined, stopped: boolean): string {
   if (!r) return t('gravity.none');
   if (r.lost) return t('gravity.lost');
-  if (r.health === 'bad' && stopped && r.lag > 0) return t('gravity.stopped');
+  if ((r.health === 'bad' || r.health === 'warn') && stopped && r.lag > 0) return t('gravity.stopped');
   if (r.growing && r.lag > 0) return t('gravity.growing');
   if (r.health === 'bad' && r.delay === undefined) return t('gravity.idle');
   if (r.health === 'bad') return t('gravity.far');

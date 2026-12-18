@@ -73,10 +73,10 @@ test.describe('critères C4b : bandeau', () => {
       await expect(tile).toHaveAttribute('data-niveau', /ok|warn|bad|mute/);
       await expect(page.getByTestId(`connect-ind-${id}-detail`)).not.toHaveText('');
     }
-    await expect(page.getByTestId('connect-ind-total').locator('.valeur')).toHaveText(String(list.counts.ALL));
-    await expect(page.getByTestId('connect-ind-failed').locator('.valeur')).toHaveText(String(list.counts.FAILED));
+    await expect(page.getByTestId('connect-ind-total').locator('.fig')).toHaveText(String(list.counts.ALL));
+    await expect(page.getByTestId('connect-ind-failed').locator('.fig')).toHaveText(String(list.counts.FAILED));
     await expect(page.getByTestId('connect-ind-failed')).toHaveAttribute('data-niveau', 'bad');
-    await expect(page.getByTestId('connect-ind-clusters').locator('.valeur')).toHaveText('1');
+    await expect(page.getByTestId('connect-ind-clusters').locator('.fig')).toHaveText('1');
   });
 
   test('a click sets the state and keeps the other filters', async ({ page }) => {
@@ -110,15 +110,16 @@ test.describe('critères C4b : bandeau', () => {
     await page.goto(LIST);
     await expect(page.getByTestId('connect-band')).toBeVisible();
     const ids = ['clusters', 'total', 'failed', 'paused', 'running', 'other'];
-    const boxes: { x: number; right: number }[] = [];
+    const boxes: { x: number; right: number; y: number }[] = [];
     for (const id of ids) {
       const tile = (await page.getByTestId(`connect-ind-${id}`).boundingBox())!;
-      const v = (await page.getByTestId(`connect-ind-${id}`).locator('.valeur').boundingBox())!;
+      const v = (await page.getByTestId(`connect-ind-${id}`).locator('.fig').boundingBox())!;
       expect(v.x + v.width, `${id}: the figure stays in its tile`).toBeLessThanOrEqual(tile.x + tile.width + 0.5);
       expect(v.x, id).toBeGreaterThanOrEqual(tile.x);
-      boxes.push({ x: tile.x, right: tile.x + tile.width });
+      boxes.push({ x: tile.x, right: tile.x + tile.width, y: tile.y });
     }
-    for (let i = 1; i < boxes.length; i++) expect(boxes[i].x, `tile ${i} starts after tile ${i - 1}`).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
+    // The template Band (criterion 6 of the plan 0.42) may make two even rows at 1280 px: only the tiles of a same row follow one another.
+    for (let i = 1; i < boxes.length; i++) if (Math.abs(boxes[i].y - boxes[i - 1].y) < 1) expect(boxes[i].x, `tile ${i} starts after tile ${i - 1}`).toBeGreaterThanOrEqual(boxes[i - 1].right - 0.5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

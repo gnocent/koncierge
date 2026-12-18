@@ -85,7 +85,7 @@ func TestTheWorstTopicOfAGroupNode(t *testing.T) {
 	if got := worst(in, "billing"); got != "orders.eu.events" {
 		t.Errorf("longer delay: %s", got)
 	}
-	in.Lags[3] = GroupLag{Group: "billing", Topic: "orders.eu.refunds", Lag: 2}
+	in.Lags[3] = GroupLag{Group: "billing", Topic: "orders.eu.refunds", Lag: 2, Projected: true}
 	if got := worst(in, "billing"); got != "orders.eu.refunds" {
 		t.Errorf("stopped is the longest: %s", got)
 	}

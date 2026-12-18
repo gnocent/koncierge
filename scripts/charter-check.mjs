@@ -51,9 +51,20 @@ const declaration = new RegExp(`(?<![\\w-])${PROP}\\s*:\\s*([^;{}]*)`, 'g');
 const blank = (s) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
 const lineAt = (text, at) => text.slice(0, at).split('\n').length;
 
+/** Level colours (0.42): the tokens --ok/--warn/--bad/--mute only, no fallback, no legacy name, no hard-coded level hex. */
+const levelRules = [
+  [/var\(\s*--(danger|warn-bg|red|grey)\b/g, (m) => `var(--${m[1]})`],
+  [/var\(\s*--(ok|warn|bad)[\w-]*\s*,\s*#/g, (m) => m[0]],
+  [/#(d43b3b|c0392b|b42318|f0a93b|d97706|2e9468|ef5f5f|3fb384|e8a933)\b/gi, (m) => m[0]],
+];
+const levelExempt = new Set(['src/app.css', 'src/lib/heat-palette.css']);
+
 /** The deviations of one file: [{ line, rule, text }]. `path` is relative to web/. */
 export function deviations(path, source) {
   const out = [];
+  if (!levelExempt.has(path)) {
+    for (const [re, text] of levelRules) for (const m of blank(source).matchAll(re)) out.push({ line: lineAt(source, m.index), rule: 'level', text: text(m) });
+  }
   const css = (text, base) => {
     for (const m of blank(text).matchAll(declaration)) {
       const rule = judge(m[1], m[2]);
@@ -128,6 +139,14 @@ const readingCases = [
   ['tabs', 'src/a.svelte', '<div class="row tabs" role="tablist"></div>', ['tabs', 'tabs']],
   ['style: directive of another property is not read as its prefix', 'src/a.svelte', '<b style:font-weight="700" style:gap-x="3px"></b>', []],
   ['style: directive with a deviation', 'src/a.svelte', '<b style:font-size="9px"></b>', ['size']],
+  ['level: --danger', 'src/a.svelte', '<style>\n.a { color: var(--danger, #b42318); }\n</style>', ['level', 'level']],
+  ['level: --warn-bg', 'src/a.svelte', '<style>\n.a { background: var(--warn-bg); }\n</style>', ['level']],
+  ['level: --red', 'src/a.svelte', '<style>\n.a { color: var(--red); }\n</style>', ['level']],
+  ['level: --grey', 'src/a.svelte', '<style>\n.a { fill: var(--grey); }\n</style>', ['level']],
+  ['level: fallback on a level token', 'src/a.svelte', '<style>\n.a { fill: var(--bad, #c0392b); }\n</style>', ['level', 'level']],
+  ['level: hard-coded hex', 'src/a.svelte', '<circle fill="#d43b3b" />', ['level']],
+  ['level: exempt in app.css', 'src/app.css', ':root { --x: #d43b3b; --y: var(--grey); }', []],
+  ['level: tokens are fine', 'src/a.svelte', '<style>\n.a { color: var(--bad-ink); fill: var(--mute); background: var(--mute-hatch); }\n</style>', []],
   ['tabs allowed in the frame', 'src/components/frame/Tabs.svelte', '<div class="tabs"></div>', []],
 ];
 

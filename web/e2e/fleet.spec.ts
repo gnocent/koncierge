@@ -245,7 +245,7 @@ test('the counts of the fleet are beside the title, and the pastilles say their 
   const sum = page.getByTestId('fleet-syn-band');
   await expect(sum).toBeVisible();
   await expect(sum.getByTestId('fleet-summary-sentence')).toContainText(/\d+ clusters?/); // the band has no counter of clusters: its sentence says them
-  for (const [id, label] of [['severe', /^élevés?$/], ['warn', /^moyens?$/], ['info', /^faibles?$/]] as const) {
+  for (const [id, label] of [['severe', /^à traiter$/], ['warn', /^à surveiller$/], ['info', /^pour info$/]] as const) {
     await expect(sum.getByTestId(`fleet-sum-${id}`).locator('.valeur')).toHaveText(/^\d+$/);
     await expect(sum.getByTestId(`fleet-sum-${id}`).locator('.libelle')).toHaveText(label);
   }
@@ -256,7 +256,7 @@ test('the counts of the fleet are beside the title, and the pastilles say their 
   // read in one shot: the bodies of the rows out of view come and go (H1.28), so a list of handles goes stale
   const texts = await page.locator('[data-testid^="fleet-pill-"][data-n]').allTextContents();
   expect(texts.length).toBeGreaterThan(0);
-  for (const t of texts) expect(t).toMatch(/\d+ (élevés?|moyens?|faibles?|à venir)/);
+  for (const t of texts) expect(t).toMatch(/\d+ (à traiter|à surveiller|pour info|à venir)/);
   await expect(page.locator('[data-testid^="fleet-pill-"][data-n="0"]')).toHaveCount(0);
 });
 
@@ -291,7 +291,7 @@ test('perdu: the last figures known are said so, with the time', async ({ page }
 test('the bubbles say how the clusters and the actions are ordered, and that an undeclared environment is last', async ({ page }) => {
   const sort = page.getByTestId('fleet-bar').locator('[role="note"]');
   await expect(sort).toHaveAttribute('aria-label', /non déclaré est rangé en dernier|non déclaré.*dernier/);
-  await expect(sort).toHaveAttribute('aria-label', /injoignable compte comme un élevé/);
+  await expect(sort).toHaveAttribute('aria-label', /injoignable compte comme un à traiter/);
   const actions = page.getByTestId('fleet-actions').locator('[role="note"]');
   await expect(actions).toHaveAttribute('aria-label', /non déclaré est rangé en dernier/);
 });

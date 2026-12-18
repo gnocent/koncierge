@@ -21,7 +21,7 @@ func TestAnAbandonedGroupLeavesTheColorOfItsFamily(t *testing.T) {
 		return ""
 	}
 	in := flowInput()
-	if got := stateOf(in, "orders.eu"); got != StateBad {
+	if got := stateOf(in, "orders.eu"); got != StateWarn {
 		t.Fatalf("a group stopped with lag: %q", got)
 	}
 	in.Lags[1].Abandoned = true // analytics
@@ -40,7 +40,7 @@ func TestAnAbandonedGroupLeavesTheColorOfItsFamily(t *testing.T) {
 			t.Errorf("analytics among the readers: %+v", r)
 		}
 	}
-	// Alone, a family has no color; one group stopped and recent among abandoned ones still makes it red.
+	// Alone, a family has no color; one group stopped and recent among abandoned ones still colors it (to watch).
 	in.Lags[2].Abandoned, in.Lags[3].Abandoned = true, true
 	if got := stateOf(in, "orders.eu"); got != "" {
 		t.Errorf("every pair abandoned: %q", got)
@@ -50,7 +50,7 @@ func TestAnAbandonedGroupLeavesTheColorOfItsFamily(t *testing.T) {
 	for i := 4; i < 7; i++ {
 		in.Lags[i].Abandoned = true
 	}
-	if got := stateOf(in, "orders.eu"); got != StateBad {
+	if got := stateOf(in, "orders.eu"); got != StateWarn {
 		t.Errorf("the others abandoned and one pair stopped recently: %q", got)
 	}
 }

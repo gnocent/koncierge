@@ -147,11 +147,11 @@ test('an unavailable indicator shows a dash and says why in its bubble', async (
   for (const id of ['lag', 'rate']) {
     const tile = off.getByTestId(`bricks-ind-${id}`);
     await expect(tile).toHaveAttribute('data-indisponible', 'true');
-    await expect(tile.locator('.valeur')).toHaveText('—');
-    await expect(tile.locator('.mot, .tendance, .serie')).toHaveCount(0);
+    await expect(tile.locator('.fig')).toHaveText('—');
+    await expect(tile.locator('.mot, .tendance, .draw')).toHaveCount(0);
   }
   await expect(off.getByTestId('bricks-ind-topics')).not.toHaveAttribute('data-indisponible', 'true');
-  await expect(off.getByTestId('bricks-ind-topics').locator('.valeur')).toHaveText('1 284');
+  await expect(off.getByTestId('bricks-ind-topics').locator('.fig')).toHaveText('1 284');
 });
 
 // v35 F: at 1280 px no label of the strip of indicators is cut (neither sideways nor by a clamp of lines).
@@ -161,10 +161,10 @@ test.describe('labels of the strip whole at 1280 px', () => {
     test(`no label cut on ${path}`, async ({ page }) => {
       await login(page);
       await page.goto(path);
-      const strip = page.locator('nav.indicateurs').first();
+      const strip = page.locator('[data-testid="group-summary-band"], .band.indicateurs').first();
       await expect(strip).toBeVisible({ timeout: 30_000 });
-      await expect(strip.locator('.ind').first()).toBeVisible();
-      const cut = await strip.locator('.libelle').evaluateAll((ls) =>
+      await expect(strip.locator('.tile').first()).toBeVisible();
+      const cut = await strip.locator('.name').evaluateAll((ls) =>
         (ls as HTMLElement[]).filter((l) => l.scrollWidth > l.clientWidth || l.scrollHeight > l.clientHeight + 1).map((l) => l.textContent),
       );
       expect(cut, 'labels cut').toEqual([]);

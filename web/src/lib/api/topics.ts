@@ -2,6 +2,7 @@
 import { enc, get, put } from './http';
 import type { CriticalMark, Dated, ListQuery, Page } from './common';
 import type { FlowState, TopicUsual } from './flow';
+import type { ObjectLevel } from './home';
 import type { Behind, CatchUp, ManualJudgement } from './groups';
 
 /** A partition as the captures saw it from `from` to `to`. */
@@ -37,6 +38,8 @@ export interface TopicReader extends ManualJudgement {
 }
 
 export interface TopicRow {
+  /** The level of the topic, judged on its own facts (the list and the summary of the detail). */
+  level?: ObjectLevel;
   name: string;
   internal: boolean;
   partitions: number;

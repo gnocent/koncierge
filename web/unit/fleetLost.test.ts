@@ -35,3 +35,22 @@ test('the « now » horizon splits the high points from the clusters that cannot
   assert.deepEqual(nowCounts([l('disk_full'), l('broker_lost'), l('cluster_unreachable')]), { severe: 2, lost: 1 });
   assert.deepEqual(nowCounts([l('cluster_never'), l('cluster_failed')]), { severe: 0, lost: 2 });
 });
+
+test('V6: a reading cluster is neither lost nor read, and is mute', async () => {
+  const { clusterLevel } = await import('../src/lib/level.ts');
+  const c = { state: 'reading', level: { state: 'mute', cause: 'reading' } } as unknown as FleetItem;
+  assert.equal(isLostState(c.state), false);
+  assert.notEqual(c.state, 'ok');
+  assert.equal(clusterLevel(c).niveau, 'mute');
+  assert.equal(clusterLevel({ state: 'ok' } as unknown as FleetItem).niveau, 'mute');
+});
+
+test('V6: info problems alone leave the fleet calm and are counted apart; an unreachable cluster asks for action', () => {
+  const calm = fleet([item('a', 'ok')], { info: 3, clusters: 1 });
+  const p = fleetPhrase(calm, tr);
+  assert.equal(p.calm, 'tout est sous contrôle');
+  assert.equal(p.watch, undefined);
+  assert.equal(p.info, '3 pour info');
+  const down = fleet([item('a', 'ok'), item('u', 'unreachable')], { unreachable: 1 });
+  assert.equal(fleetPhrase(down, tr).now, '1 demande une action maintenant');
+});

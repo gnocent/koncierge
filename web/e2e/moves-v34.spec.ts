@@ -159,7 +159,8 @@ test('the indicators: the jobs add up; a balance of the leaders has no cap; the 
 
 // v34 P4a r4: the strip, in the page. The list is the real one with a posed job (as in r2); the links are read by their `href`.
 const target = async (page: Page, id: string) => {
-  const href = await page.getByTestId(`moves-ind-${id}`).getAttribute('href');
+  // 0.42: the tile carries the testid, its link is the arrow `a.go` stretched over it.
+  const href = await page.getByTestId(`moves-ind-${id}`).locator('a.go').getAttribute('href');
   const u = new URL(href!, 'http://x');
   return { path: u.pathname, hash: u.hash, q: Object.fromEntries(u.searchParams) };
 };
@@ -878,7 +879,7 @@ test('strip: beside the sheet at 1280 px, each tile reads its lines whole', asyn
   await page.setViewportSize({ width: 1280, height: 900 });
   await showRead(page, 'atelier', [{ id: ID, progress: withLoads() }]);
   const over = await page.getByTestId('moves-indicators').evaluate((nav) =>
-    [...nav.querySelectorAll('a')].flatMap((a) => [...a.querySelectorAll('.ligne, .libelle')].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => `${a.dataset.testid}: ${e.textContent}`)),
+    [...nav.querySelectorAll('.tile')].flatMap((a) => [...a.querySelectorAll('.ligne, .name')].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => `${a.dataset.testid}: ${e.textContent}`)),
   );
   expect(over).toEqual([]);
   await expect(page.getByTestId('moves-ind-running')).toContainText('Réassignations en cours');
@@ -1292,8 +1293,8 @@ test('criteria: the flow (S-5) is clickable, a node leads to its broker', async 
 test('criteria: no bare value in the band, the timeline, the table and the list', async ({ page }) => {
   await showWhole(page, 1440, 900);
   // Band: each indicator says what it counts and carries a mark (level, gauge, icon, detail or curve).
-  const bareBand = await page.getByTestId('moves-indicators').locator('a.ind').evaluateAll((els) =>
-    els.filter((e) => !(e.querySelector('.libelle')?.textContent ?? '').trim() || !e.querySelector('svg, [data-testid$="-gauge"], [data-testid$="-icon"], [data-testid$="-detail"], [data-testid$="-serie"]')).map((e) => e.getAttribute('data-testid')),
+  const bareBand = await page.getByTestId('moves-indicators').locator('.tile').evaluateAll((els) =>
+    els.filter((e) => !(e.querySelector('.name')?.textContent ?? '').trim() || !e.querySelector('svg, [data-testid$="-gauge"], [data-testid$="-icon"], [data-testid$="-detail"], [data-testid$="-serie"]')).map((e) => e.getAttribute('data-testid')),
   );
   expect(bareBand).toEqual([]);
   // Timeline: each job has its bar and its state in words.

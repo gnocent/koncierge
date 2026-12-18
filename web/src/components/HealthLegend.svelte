@@ -25,7 +25,7 @@
     margin-right: 0.25rem;
   }
   .hatch {
-    background: repeating-linear-gradient(45deg, var(--grey) 0 2px, var(--surface-2) 2px 4px);
+    background: repeating-linear-gradient(45deg, var(--mute) 0 2px, var(--surface-2) 2px 4px);
   }
   .empty {
     background: var(--surface-2);

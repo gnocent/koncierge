@@ -42,7 +42,8 @@ test('the flow of the bench reads as the oracle says', async ({ page }) => {
   await expect(silent).not.toContainText('orders');
 
   await expect(node(page, 'gf:clickstream')).toHaveAttribute('data-state', 'bad');
-  await expect(node(page, 'gf:analytics')).toHaveAttribute('data-state', 'bad');
+  // A stopped group with a lag and no threat from the retention is to watch (v0.42, choice A).
+  await expect(node(page, 'gf:analytics')).toHaveAttribute('data-state', 'warn');
   // The node draws what fits: that the group is stopped is told in its card.
   await node(page, 'gf:analytics').locator('.name').first().hover();
   await expect(page.getByTestId('flow-node-tip')).toContainText('arrêté');
@@ -485,7 +486,8 @@ test('the page of a group shows its state, its members and its lag by partition'
   await expect(page.getByTestId('group-member')).toHaveCount(2);
   await expect(page.getByTestId('group-partition')).toHaveCount(6);
   await page.goto(`/c/demo/g/analytics?at=${behind(s)}&view=messages`);
-  await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'bad');
+  // Stopped with a lag, the retention far: to watch (v0.42, choice A).
+  await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'warn');
   const widths = await page.locator('[data-testid="group-partition"] .track i').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
   expect(Math.max(...widths)).toBeGreaterThan(20);
   // « Ouvrir dans Flux » is a shortcut of the tab Description (where the flow of the group lives), not a button of the head.

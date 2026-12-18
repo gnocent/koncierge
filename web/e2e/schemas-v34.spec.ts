@@ -216,10 +216,10 @@ test.describe('the criteria of the schemas list', () => {
     const body = await (await read).json();
     expect(body.summary).toBeTruthy();
     const listed = body.listed ?? body.total;
-    await expect(page.getByTestId('schemas-ind-subjects').locator('.valeur')).toHaveText(/\d/);
-    expect(digits(await page.getByTestId('schemas-ind-subjects').locator('.valeur').textContent())).toBe(listed);
-    expect(digits(await page.getByTestId('schemas-ind-versions').locator('.valeur').textContent())).toBe(body.summary.versions);
-    expect(digits(await page.getByTestId('schemas-ind-changed').locator('.valeur').textContent())).toBe(body.summary.changed);
+    await expect(page.getByTestId('schemas-ind-subjects').locator('.fig')).toHaveText(/\d/);
+    expect(digits(await page.getByTestId('schemas-ind-subjects').locator('.fig').textContent())).toBe(listed);
+    expect(digits(await page.getByTestId('schemas-ind-versions').locator('.fig').textContent())).toBe(body.summary.versions);
+    expect(digits(await page.getByTestId('schemas-ind-changed').locator('.fig').textContent())).toBe(body.summary.changed);
     // the columns are those of the filtered answer, capped at 500
     await expect(page.getByTestId('schemas-col')).toHaveCount(Math.min(body.total, SCHEMA_BLOCKS_MAX));
     // and the band does not move when the filter is taken off

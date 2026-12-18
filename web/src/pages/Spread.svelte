@@ -41,7 +41,7 @@
   } = $props();
 
   const reading = new Reading();
-  const health = new BrokerHealth(() => reading.map);
+  const health = new BrokerHealth(() => reading.map, () => clusters.diskTarget());
   $effect(() => register(reading.poll));
   $effect(() => {
     const [c, d] = [cluster, at];

@@ -286,7 +286,7 @@ test('the consumers of a topic, what is wrong first, each leading to the crossin
   await expect(rows).toHaveCount(2);
   // analytics stopped comes before billing up to date.
   await expect(rows.nth(0)).toHaveAttribute('data-testid', 'consumer-analytics');
-  await expect(rows.nth(0)).toHaveAttribute('data-health', 'bad');
+  await expect(rows.nth(0)).toHaveAttribute('data-health', 'warn');
   await expect(rows.nth(0)).toContainText('arrêté');
   await expect(rows.nth(1)).toHaveAttribute('data-testid', 'consumer-billing');
   await expect(rows.nth(1)).toHaveAttribute('data-health', 'ok');

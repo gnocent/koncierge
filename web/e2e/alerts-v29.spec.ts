@@ -25,17 +25,17 @@ test.describe('en cours', () => {
     const running = page.getByTestId('summary-alerts-running');
     await expect(running).toContainText('En cours');
     const total = await page.getByTestId('alert').count();
-    await expect(running.locator('.valeur')).toHaveText(String(total));
+    await expect(running.locator('.fig')).toHaveText(String(total));
     // Nobody has opened a detail yet: all are not seen, none is taken.
-    await expect(page.getByTestId('summary-alerts-not-seen').locator('.valeur')).toHaveText(String(total));
-    await expect(page.getByTestId('summary-alerts-taken').locator('.valeur')).toHaveText('0');
+    await expect(page.getByTestId('summary-alerts-not-seen').locator('.fig')).toHaveText(String(total));
+    await expect(page.getByTestId('summary-alerts-taken').locator('.fig')).toHaveText('0');
     // Each indicator leads to what it counts: the alerts at its status, the history, the rules (the silences), the channels.
-    await expect(page.getByTestId('summary-alerts-not-seen')).toHaveAttribute('href', '/c/banc/alerts?status=not_seen');
-    await expect(page.getByTestId('summary-alerts-taken')).toHaveAttribute('href', '/c/banc/alerts?status=taken');
-    await expect(page.getByTestId('summary-alerts-alone')).toHaveAttribute('href', '/c/banc/alerts?view=history');
-    await expect(page.getByTestId('summary-alerts-silenced')).toHaveAttribute('href', '/c/banc/alerts?view=rules');
-    await expect(page.getByTestId('summary-alerts-failing')).toHaveAttribute('href', '/c/banc/alerts?view=channels');
-    await page.getByTestId('summary-alerts-taken').click();
+    await expect(page.getByTestId('summary-alerts-not-seen').locator('a.go')).toHaveAttribute('href', '/c/banc/alerts?status=not_seen');
+    await expect(page.getByTestId('summary-alerts-taken').locator('a.go')).toHaveAttribute('href', '/c/banc/alerts?status=taken');
+    await expect(page.getByTestId('summary-alerts-alone').locator('a.go')).toHaveAttribute('href', '/c/banc/alerts?view=history');
+    await expect(page.getByTestId('summary-alerts-silenced').locator('a.go')).toHaveAttribute('href', '/c/banc/alerts?view=rules');
+    await expect(page.getByTestId('summary-alerts-failing').locator('a.go')).toHaveAttribute('href', '/c/banc/alerts?view=channels');
+    await page.getByTestId('summary-alerts-taken').locator('a.go').click();
     // The filter is in the drawer of the line « Filtrer »: opened, its block is pressed.
     await page.getByTestId('filter-drawer-open').click();
     await expect(page.getByTestId('alerts-filter-taken')).toHaveAttribute('aria-pressed', 'true');
@@ -157,7 +157,7 @@ test.describe('statuts', () => {
     await expect(card).toHaveAttribute('data-status', 'taken', { timeout: 15_000 });
     await expect(sheet.locator('[data-step="taken"]')).toContainText('admin · « Broker redémarré, ça rattrape »');
     await expect(sheet.getByTestId('alert-next')).toContainText('arrêtés : prise en charge par admin');
-    await expect(page.getByTestId('summary-alerts-taken').locator('.valeur')).not.toHaveText('0');
+    await expect(page.getByTestId('summary-alerts-taken').locator('.fig')).not.toHaveText('0');
   });
 
   test('a reader opens a detail, which notes the view, and has no button to take', async ({ page }) => {
@@ -322,7 +322,7 @@ test.describe('canaux', () => {
     await expect(mail.getByTestId('channel-result')).toContainText('Essai réussi');
     // An administrator who is not a super one reads the settings and does not write them.
     await expect(panel.getByTestId('alert-channels-readonly')).toBeVisible();
-    await expect(hook.getByTestId('channel-min-read')).toHaveText('grave');
+    await expect(hook.getByTestId('channel-min-read')).toHaveText('à traiter');
     await expect(hook.getByTestId('channel-every-read')).toHaveText('15 min');
   });
 

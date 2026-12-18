@@ -41,8 +41,7 @@
   import LagFigures from './group/LagFigures.svelte';
   import FilBand from './group/FilBand.svelte';
   import { groupBand, identityOf } from '../lib/groupFilBand';
-  import Indicators, { type Indicateur } from '../components/frame/Indicators.svelte';
-  import { groupFigures, groupIndicators } from '../lib/groupSummary';
+  import { groupFigures } from '../lib/groupSummary';
   import Icon from '../components/Icon.svelte';
   import StreamMention from '../components/StreamMention.svelte';
   import GroupDeleteAction from '../components/GroupDeleteAction.svelte';
@@ -95,7 +94,8 @@
   import { t, tn, type Key } from '../lib/i18n';
   import { DELAY_BAD, DELAY_WARN, delayRange, delayText, gravity, isStopped, rank, roundDelay, roundUp } from '../lib/lag';
   import { lagCause } from '../lib/shareGroup';
-  import { hasAdvances, proofText, verdictSource, verdictTone, verdictWord } from '../lib/verdict';
+  import { levelOf } from '../lib/level';
+  import { hasAdvances, proofText, verdictSource, groupTone, verdictWord } from '../lib/verdict';
   import { Poll } from '../lib/poll.svelte';
   import { tip } from '../lib/tip';
   import { crossing, enc, href, router } from '../lib/router.svelte';
@@ -353,11 +353,12 @@
   });
 
   const node = $derived(flow?.groups?.find((g) => g.name === name));
+  // The one level of the group on this page: the one the server served (the pill, the head, the catch-up, the slope), never the flow's.
+  const level = $derived(levelOf(group?.summary).niveau);
   // The six figures of the band of the summary, from what the page holds; each links to the pane that tells it.
   const bandView: Record<string, { view: string; sub?: string }> = { lag: { view: 'topics' }, delay: { view: 'topics', sub: 'time' }, read: { view: 'topics', sub: 'curves' }, produced: { view: 'description' }, members: { view: 'members' }, balance: { view: 'members', sub: 'balance' }, orphans: { view: 'members' } };
   const figures = $derived.by(() => (group && !share ? groupFigures(group, flow, name, beyondGroup, balanceOn) : null));
   const bandHref = (key: string) => keep(`${base}/g/${enc(name)}`, bandView[key]);
-  const band = $derived.by<Indicateur[] | null>(() => (group && figures ? groupIndicators(figures, bandHref) : null));
   // What its rate is computed over: the window of the flow live, the slices of 5 minutes at a date.
   const readOver: RateWindow = $derived(at === undefined ? 'flux' : 'slice');
   const members = $derived(group?.group.members ?? []);
@@ -381,7 +382,7 @@
   // The verdict, the one word of the head of the page, with its proofs and where they were read.
   const verdict = $derived(group?.summary.verdict);
   // With the thread the alerts rise above it: which of them exist (a healthy verdict stays where it is).
-  const upVerdict = $derived(!!verdict && verdictTone(verdict.name) !== 'ok');
+  const upVerdict = $derived(!!verdict && groupTone(group?.summary) !== 'ok');
   const upBlocked = $derived(at === undefined ? (group?.summary.blocked ?? []) : []);
   const upManual = $derived(manual && (activity === 'active' || activity === undefined));
   const hasAlerts = $derived(!!group && (!!group.coord_lost || upBlocked.length > 0 || upVerdict || upManual || !!group.summary.rebalances?.over));
@@ -394,7 +395,7 @@
   const catchup = $derived.by(() => {
     const view = catchView(group?.summary.catchup, readOver, beyondGroup);
     if (!view) return undefined;
-    const health = node?.state ?? '';
+    const health = level === 'mute' ? '' : level;
     let [word, note, tone] = [view.word, view.note, health];
     if (view.state === 'stopped' && verdict?.name === 'stuck') [word, note] = [t('group.catchup.stuck'), ''];
     if (view.state === 'stopped' && verdict?.name === 'unknown') [word, note, tone] = [t('group.unknownWord'), '', ''];
@@ -407,7 +408,7 @@
   // (live, a group to deal with). The date of the reading counts the « depuis », never the clock of the screen. Up to date, nothing to say.
   const slope = $derived(group && group.summary.catchup ? trendView(group.summary.catchup, group.at, true) : undefined);
   // The colour is the health of the group, as for the catch-up and the crossing: only a lag that rises is coloured, and not without the flow to say the health.
-  const slopeTone = $derived(slope?.kind === 'rising' && (node?.state === 'bad' || node?.state === 'warn') ? node.state : '');
+  const slopeTone = $derived(slope?.kind === 'rising' && (level === 'bad' || level === 'warn') ? level : '');
   // The hour the lag is empty at: the date of the reading plus the time the catch-up says (« ≈ 52 min · vers 11:02 »), as in the list.
   const drain = $derived(group ? drainView(group.summary.catchup, group.at) : undefined);
   const coincides = $derived(coincidesView(group?.summary.lag_context, group?.summary.catchup?.topic));
@@ -427,7 +428,7 @@
   // The blocks themselves (`group-verdict`, `group-blocked`, `group-reprocess`) stay in the content of the summary.
   const etat = $derived.by<Etat | undefined>(() => {
     if (!group || !verdict) return undefined;
-    const tone = verdictTone(verdict.name);
+    const tone = groupTone(group.summary);
     const conseils: NonNullable<Etat['conseils']> = (verdict.proofs ?? []).map((p) => ({ texte: proofText(p, group!.at), texteTestid: 'group-advice-proof' }));
     if (verdict.name === 'retention' && shown !== 'retention') conseils.push({ texte: t('group.advice.retention'), texteTestid: 'group-advice-retention', href: keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'retention' }), lien: t('retention.link'), testid: 'group-advice-retention-link' });
     // The tile Équilibre says « déséquilibré »: a piece of advice, not an alert (the level of the verdict stays), in the words and the figures of the tile.
@@ -910,7 +911,7 @@
   <p class="muted loading">{poll.status === 'waiting' ? t('panel.firstReading') : t('common.loading')}</p>
 {:else}
   <div class="row head">
-    <span class="pill {beyondGroup ? 'warn' : (node?.state ?? 'none')}" data-testid="group-state" data-state={node?.state ?? 'none'} use:tip={stateTip(group.summary.state, leaderName)}><i></i>{stateWord(group.summary.state)}</span>
+    <span class="pill {beyondGroup ? 'warn' : level === 'mute' ? 'none' : level}" data-testid="group-state" data-state={level === 'mute' ? 'none' : level} use:tip={stateTip(group.summary.state, leaderName)}><i></i>{stateWord(group.summary.state)}</span>
     <GroupType type={group.summary.type} protocol={group.summary.protocol} />
     {#if manual}
       <span class="badge" data-testid="group-manual">{t('group.manual')}</span>
@@ -968,7 +969,7 @@
   {/snippet}
   {#snippet verdictBlock()}
   {#if verdict && group}
-    <div class="verdict {verdictTone(verdict.name)}" role="group" aria-label={t('verdict.label')} data-testid="group-verdict" data-verdict={verdict.name}>
+    <div class="verdict {groupTone(group.summary)}" role="group" aria-label={t('verdict.label')} data-testid="group-verdict" data-verdict={verdict.name}>
       <span class="name" data-testid="group-verdict-name">{verdictWord(verdict.name)}</span>
       <div>
         <ul>
@@ -1006,10 +1007,10 @@
       {#if upManual}{@render manualBanners()}{/if}
     </div>
   {/if}
-  {#if filOn && group && figures && filBand}
+  {#if group && figures && filBand && (filOn || (!share && topic === undefined && view !== 'description' && view !== 'topics'))}
     <GroupIdentity identity={identityOf(group)} href={bandHref} />
-    <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} />
-  {:else if !share && topic === undefined && band && view !== 'description' && view !== 'topics'}<Indicators items={band} testid="group-summary-band" />{/if}
+    <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} cap={level} />
+  {/if}
 
   {#if filOn && group}<GroupFil {pins} onSpread={(s) => (balanceSerie = s)} {flow} {group} {name} {at} {cluster} {base} {keep} margin={filMargin} selected={router.query.get('lu') || null} />{/if}
 
@@ -1284,6 +1285,14 @@
   .bar {
     gap: var(--s2) var(--s3);
     margin-bottom: var(--s2);
+  }
+  /* A bar with neither count nor filter holds nothing: no row, no margin (the 64 px tiles of the band took the 10 px that Activité had to spare at 1440 x 900). */
+  .bar:not(:has(.count, input)) {
+    display: none;
+  }
+  /* The band is spaced by the smallest step of the charter: Activité holds in 1440 x 900 under the two rows of 64 px tiles. */
+  :global(div.band[data-testid='group-summary-band']) {
+    margin-bottom: var(--s1);
   }
   .who {
     display: inline-flex;

@@ -130,7 +130,7 @@
   .pn { font-size: var(--t1); }
   .tk { display: block; height: 0.7rem; background: var(--track, rgba(127, 127, 127, 0.15)); border-radius: 0; overflow: hidden; }
   .tk i { display: block; height: 100%; background: var(--accent, #3b82f6); }
-  .tk i.w { background: var(--warn, #d97706); }
+  .tk i.w { background: var(--warn); }
   .tk i.run, .tk i.hole { background-image: repeating-linear-gradient(45deg, var(--accent, #3b82f6) 0 4px, transparent 4px 8px); background-color: transparent; }
   .r { text-align: right; font-variant-numeric: tabular-nums; font-size: var(--t1); }
   @media (max-width: 600px) { .bars li { grid-template-columns: 5.5rem 1fr 7rem; } }

@@ -143,9 +143,9 @@
   }
   /* A partition nobody reads: hatched, as what is not known elsewhere. */
   .tile.hatch {
-    background: repeating-linear-gradient(135deg, var(--grey) 0 2px, var(--surface-2) 2px 5px);
+    background: repeating-linear-gradient(135deg, var(--mute) 0 2px, var(--surface-2) 2px 5px);
     border-style: dashed;
-    border-color: var(--grey);
+    border-color: var(--mute);
   }
   .tile[aria-pressed='true'] {
     outline: 2px solid var(--accent);

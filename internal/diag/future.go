@@ -118,5 +118,9 @@ func futureIssue(in Input) (Issue, bool) {
 			}
 		}
 	})
-	return Issue{ID: KindFutureTimestamp, Kind: KindFutureTimestamp, Severity: Warn, Focus: Focus{Topics: names(items)}, Counts: Counts{Partitions: nParts}, Items: items, Total: len(fut), Teams: teams}, true
+	all := make([]string, len(fut))
+	for i, f := range fut {
+		all[i] = f.Name
+	}
+	return Issue{ID: KindFutureTimestamp, Kind: KindFutureTimestamp, Severity: Warn, Levels: ObjLevels(ObjTopic, LevelWarn, all), Focus: Focus{Topics: names(items)}, Counts: Counts{Partitions: nParts}, Items: items, Total: len(fut), Teams: teams}, true
 }

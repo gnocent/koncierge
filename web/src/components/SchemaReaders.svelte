@@ -59,7 +59,7 @@
   .sr p { margin: var(--s1) 0; }
   .rl { list-style: none; margin: var(--s1) 0; padding: 0; display: grid; gap: var(--s1); }
   .dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--muted, #999); }
-  .dot.ok { background: var(--ok, #2a8); }
-  .dot.warn { background: var(--warn, #db3); }
-  .dot.bad { background: var(--bad, #c33); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--bad); }
 </style>

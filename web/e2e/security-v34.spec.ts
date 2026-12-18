@@ -219,14 +219,14 @@ test.describe('the band of Security', () => {
   test('five indicators, the authorizer and the super users in the v33 identifiers, each linking to its view', async ({ page }) => {
     await page.goto('/c/banc/security');
     const band = page.getByTestId('security-settings');
-    await expect(band.locator('a.ind')).toHaveCount(5);
+    await expect(band.locator('.tile')).toHaveCount(5);
     await expect(page.getByTestId('security-authorizer')).toContainText('StandardAuthorizer');
     await expect(page.getByTestId('security-supers')).toContainText('User:koncierge');
-    await expect(page.getByTestId('security-authorizer')).toHaveAttribute('href', /open=settings/);
+    await expect(page.getByTestId('security-authorizer').locator('a.go')).toHaveAttribute('href', /open=settings/);
     await expect(page.getByTestId('security-ind-acls')).toContainText(/refus/);
-    await expect(page.getByTestId('security-ind-acls')).toHaveAttribute('href', /\/security$/);
-    await expect(page.getByTestId('security-ind-accounts')).toHaveAttribute('href', /tab=users/);
-    await expect(page.getByTestId('security-ind-quotas')).toHaveAttribute('href', /tab=quotas/);
+    await expect(page.getByTestId('security-ind-acls').locator('a.go')).toHaveAttribute('href', /\/security$/);
+    await expect(page.getByTestId('security-ind-accounts').locator('a.go')).toHaveAttribute('href', /tab=users/);
+    await expect(page.getByTestId('security-ind-quotas').locator('a.go')).toHaveAttribute('href', /tab=quotas/);
     await expect(page.getByTestId('security-ind-quotas')).toContainText(/défauts?/);
     await page.getByTestId('security-ind-accounts').click();
     await expect(page).toHaveURL(/tab=users/);

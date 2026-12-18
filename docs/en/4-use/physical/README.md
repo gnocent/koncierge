@@ -15,7 +15,7 @@ Use it when the question is "where": where is the problem, what would a loss hit
 
 ## How the drawings read
 
-- The colour of a block is its state: healthy, to watch (under-replicated), to handle (offline or under `min.insync.replicas`).
+- The colour of a block is its level: healthy, to watch (under-replicated), to handle (offline or under `min.insync.replicas`), no measure (grey, hatched).
   A colour never carries a figure alone: the figure is always written or in the tooltip.
 - The rack is the `broker.rack` of the brokers: an availability zone, a datacenter or a physical rack.
 - Several brokers on one host are a first-class layout: the machine is a box, the brokers are cards in it.

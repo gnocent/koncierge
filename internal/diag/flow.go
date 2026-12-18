@@ -153,7 +153,7 @@ const (
 
 // judge turns a position into a state. The delay is the lag divided by the
 // speed of consumption, an estimate: nil when it cannot be told. A consumer
-// that stopped or falls behind is in trouble whatever its delay today; one
+// that falls behind is in trouble whatever its delay today; one that stopped or is blocked with a lag is to watch; one
 // not measured yet is given the benefit of the doubt: right after a start
 // nothing is measured, and the whole flow would turn red.
 func judge(g GroupLag, active bool) (*float64, string) {
@@ -169,7 +169,7 @@ func judge(g GroupLag, active bool) (*float64, string) {
 		return &zero, StateOK
 	}
 	if !active {
-		return nil, StateBad
+		return nil, stoppedState(g)
 	}
 	if g.RateUnknown {
 		// Not measured yet is given the benefit of the doubt, a lag that grows is not: the problem
@@ -187,7 +187,12 @@ func judge(g GroupLag, active bool) (*float64, string) {
 		if b := g.Behind; b != nil && !b.Open && b.Age() < delayWarn*1000 {
 			return nil, StateOK
 		}
-		return nil, StateBad
+		// An active group that reads nothing is to treat once its known delay passes delayBad (choice A), as a group that
+		// reads slowly does; before, to watch.
+		if b := g.Behind; b != nil && float64(b.Age()) >= delayBad*1000 {
+			return nil, StateBad
+		}
+		return nil, stoppedState(g)
 	}
 	d := float64(lag) / rate
 	switch {
@@ -197,6 +202,15 @@ func judge(g GroupLag, active bool) (*float64, string) {
 		return &d, StateWarn
 	}
 	return &d, StateOK
+}
+
+// stoppedState is the state of a group with a lag that reads nothing (stopped, or blocked): to watch, and to treat once the
+// retention is about to catch it (the problem retention_risk). Its delay cannot be estimated.
+func stoppedState(g GroupLag) string {
+	if AtRisk(g) {
+		return StateBad
+	}
+	return StateWarn
 }
 
 // GroupStates gives each group the worst state of its positions.

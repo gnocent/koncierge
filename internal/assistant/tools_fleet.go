@@ -3,6 +3,7 @@ package assistant
 import (
 	"encoding/json"
 	"fmt"
+	"koncierge/internal/diag"
 	"net/url"
 	"slices"
 	"sort"
@@ -276,8 +277,9 @@ type fleetRead struct {
 
 // fleetState is one cluster of the answer of /fleet.
 type fleetState struct {
-	State   string `json:"state"`
-	Partial bool   `json:"partial"`
+	Level   *diag.Level `json:"level"`
+	State   string      `json:"state"`
+	Partial bool        `json:"partial"`
 	Counts  struct {
 		Severe   int `json:"severe"`
 		Warn     int `json:"warn"`
@@ -477,6 +479,9 @@ func listClusters(x *exec, a args) (any, error) {
 		// State is ok, or unreachable, never, reading or failed: those are not problems, and none is counted as one.
 		State   string `json:"state,omitempty"`
 		Partial bool   `json:"partial,omitempty"`
+		// Level and Cause are the level of the cluster, as the fleet serves it (the worst of its objects).
+		Level string `json:"level,omitempty"`
+		Cause string `json:"cause,omitempty"`
 		// Levels counts the problems of an ok cluster by level, and the risks to come that are not among them: the only count.
 		Levels *levels `json:"levels,omitempty"`
 		// Risks are the problems with a deadline still ahead (not counted in the levels but in Upcoming).
@@ -507,6 +512,7 @@ func listClusters(x *exec, a args) (any, error) {
 		fs, known := fleet.state[c.ID]
 		if known {
 			o.State, o.Partial = fs.State, fs.Partial
+			o.Level, o.Cause = levelOf(fs.Level)
 			if fs.LastContact > 0 {
 				o.LastContact = x.date(fs.LastContact)
 			}

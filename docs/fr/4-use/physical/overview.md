@@ -4,7 +4,7 @@ Le premier écran de la Vue physique : à quoi ressemble le cluster maintenant,
 
 ## Ce qu'il montre
 
-Une bande de chiffres en haut : brokers en ligne, topics, consumer groups, débits produit et lu, stockage.
+Une bande de chiffres en haut : brokers en ligne, topics, consumer groups, débits produit et lu, stockage. C'est le bandeau unique du produit : des tuiles de 150 px au moins, qui se replient sur deux rangées égales à 1280 px quand la colonne de droite est ouverte ; un clic n'importe où sur une tuile mène où mène sa flèche.
 
 Quatre vues de la même synthèse, en bascule (icônes) :
 

@@ -7,7 +7,7 @@
   import type { FleetBlock as Body, FleetItem } from '../../lib/api';
   import { clusters } from '../../lib/clusters.svelte';
   import { fleetView } from '../../lib/fleetView.svelte';
-  import { isUnseen } from '../../lib/fleet';
+  import { clusterLevel, isUnseen } from '../../lib/fleet';
   import { dateTime } from '../../lib/format';
   import { failureLabel } from '../../lib/issues';
   import { href, enc, router } from '../../lib/router.svelte';
@@ -31,14 +31,14 @@
       ] as const
     ).filter((l) => l.n > 0),
   );
-  const quiet = $derived(c.counts.severe + c.counts.warn + c.counts.info === 0);
+  const quiet = $derived(c.counts.severe + c.counts.warn === 0);
   // The pass that makes the memo fails: what is shown is the state of its date, not of now, and it has no colour to mislead.
   const stale = $derived(!!c.failing_since && c.state !== 'failed');
 </script>
 
 <!-- A click in the block, outside its link and its buttons, opens its detail as the head does. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<article class="fleet-block" class:open class:unseen={isUnseen(c)} class:never={c.state === 'never'} data-testid={`fleet-block-${c.id}`} data-state={c.state} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
+<article class="fleet-block" class:open class:unseen={isUnseen(c)} class:never={c.state === 'never'} data-testid={`fleet-block-${c.id}`} data-state={c.state} data-level={clusterLevel(c).niveau} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
   <div class="head">
     <button type="button" class="card cluster rise" aria-expanded={open} onclick={toggle} data-testid={`fleet-detail-toggle-${c.id}`}>
       <span class="ico"><Icon name="cluster" size={22} /></span>

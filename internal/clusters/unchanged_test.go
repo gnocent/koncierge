@@ -42,6 +42,10 @@ func TestWithoutTheSectionsTheAPIDoesNotChange(t *testing.T) {
 	// that has been running for a while would have.
 	r.c.usualPassNow()
 	r.c.bgWG.Wait()
+	// The levels live are those of the last cycle of the alerts (none, the objects are mute): as in a server that runs, one has run.
+	if _, _, err := r.c.liveIssues(r.ctx); err != nil {
+		t.Fatal(err)
+	}
 	from, to := t0.UnixMilli(), r.clk.Now().UnixMilli()
 	mid := t0.Add(5 * time.Minute).UnixMilli()
 	paths := []string{

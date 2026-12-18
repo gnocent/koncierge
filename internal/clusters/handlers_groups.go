@@ -36,6 +36,8 @@ type groupOut struct {
 	Partitions int     `json:"partitions,omitempty"`
 	Rate       float64 `json:"rate,omitempty"`
 	Health     string  `json:"health,omitempty"`
+	// Level is the level of the group (diag.LevelsOf), beside its verdict and its health, which stay.
+	Level *diag.Level `json:"level,omitempty"`
 	// TopicsByLag are the topics it reads with the most lag, a list only.
 	TopicsByLag []topicLag `json:"topics_by_lag,omitempty"`
 	// Family is that of its name; Growing says that its lag grows on one of
@@ -304,6 +306,11 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 	if v.Live {
 		reprocessOf = c.coll.ReprocessReader()
 	}
+	lv, err := c.levelsOf(r.Context(), v, in, nil)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return groupRowsOut{}, false
+	}
 	items := make([]groupOut, 0, len(v.Topology.Groups))
 	for i := range v.Topology.Groups {
 		g := &v.Topology.Groups[i]
@@ -338,6 +345,7 @@ func (h *handlers) groupRows(w http.ResponseWriter, r *http.Request, c *Cluster,
 		}
 		verdict := verdicts[g.Name]
 		o.Verdict = &verdict
+		o.Level = levelOfGroup(lv, g.Name)
 		o.Usual = usual.group(g.Name)
 		if withActivity {
 			o.Activity = c.groupActivity(g.Name)

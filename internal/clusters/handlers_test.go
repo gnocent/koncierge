@@ -270,7 +270,7 @@ func TestGroupReadingsAndCrossing(t *testing.T) {
 		Readings []diag.GroupTopic `json:"readings"`
 	}
 	r.get("/api/v1/clusters/demo/groups/analytics", &group)
-	if len(group.Readings) != 1 || group.Readings[0].Topic != "orders" || group.Readings[0].Health != diag.StateBad || group.Readings[0].Lag != 1998 {
+	if len(group.Readings) != 1 || group.Readings[0].Topic != "orders" || group.Readings[0].Health != diag.StateWarn || group.Readings[0].Lag != 1998 {
 		t.Errorf("analytics: %+v", group.Readings)
 	}
 

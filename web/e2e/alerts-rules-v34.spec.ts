@@ -299,7 +299,7 @@ test.describe('canaux, cartes', () => {
     const card = page.getByTestId('alert-channel');
     await expect(card).toHaveCount(1);
     await expect(page.getByTestId('alert-channels-readonly')).toBeVisible();
-    await expect(card.getByTestId('channel-min-read')).toHaveText('grave');
+    await expect(card.getByTestId('channel-min-read')).toHaveText('à traiter');
     await expect(card.getByTestId('channel-every-read')).toHaveText('15 min');
     await expect(card.getByTestId('channel-sends-total')).toContainText('2 alertes');
     await expect(card.getByTestId('channel-try')).toHaveCount(0);

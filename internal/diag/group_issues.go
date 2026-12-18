@@ -28,17 +28,24 @@ func coordinatorLostIssue(in Input) (Issue, bool) {
 	var brokers []int32
 	severity := Warn
 	var since int64
+	var levels []ObjLevel // a group without a leader is bad on its own, the others warn
+	brokerState := map[int32]string{}
 	for _, l := range in.CoordLost {
 		it := Item{Name: l.Group, Cause: l.Cause, Since: l.Since}
+		state := LevelWarn
+		if l.Cause == CoordNoLeader {
+			severity, state = Severe, LevelBad
+		}
+		levels = append(levels, ObjLevel{ObjGroup, l.Group, state})
 		if l.Broker >= 0 {
 			b := l.Broker
 			it.Broker = &b
 			if !slices.Contains(brokers, b) {
 				brokers = append(brokers, b)
 			}
-		}
-		if l.Cause == CoordNoLeader {
-			severity = Severe
+			if brokerState[b] != LevelBad {
+				brokerState[b] = state
+			}
 		}
 		if since == 0 || l.Since < since {
 			since = l.Since
@@ -46,10 +53,13 @@ func coordinatorLostIssue(in Input) (Issue, bool) {
 		items = append(items, it)
 	}
 	slices.Sort(brokers)
+	for _, b := range brokers {
+		levels = append(levels, ObjLevel{ObjBroker, strconvID(b), brokerState[b]})
+	}
 	teams := in.ownersOf(KindGroupCoordinatorLost, nameSeq(items))
 	objects := in.objectsOf(items)
 	items, n := sortItems(items)
-	return Issue{ID: KindGroupCoordinatorLost, Kind: KindGroupCoordinatorLost, Severity: severity, Focus: Focus{Brokers: brokers, Groups: names(items)},
+	return Issue{ID: KindGroupCoordinatorLost, Kind: KindGroupCoordinatorLost, Severity: severity, Levels: levels, Focus: Focus{Brokers: brokers, Groups: names(items)},
 		Items: items, Total: n, Since: since, Teams: teams, Objects: objects}, true
 }
 

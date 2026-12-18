@@ -28,6 +28,8 @@ at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-
 | Guidance | `guide` (embedded sheets and the organization's notes), `open_screen` |
 | Plans (operators only) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
 
+The state tools say the level of what they return, one of `ok`, `warn`, `bad` or `mute` (Healthy, To watch, To handle, No measure), with its cause: `list_clusters`, `broker_detail`, `topic_detail`, `group_detail`, the rows of `list_topics` and `list_brokers`, and the racks of `list_brokers group_by=rack` for their object; the rows of `list_groups` as their health.
+
 A plan tool returns the same preview as the API and the link to the filled form: the person checks and confirms in Koncierge, where an
 approval applies if the cluster asks for one. Plans are kept one hour in memory. Names and notes written by third parties are read as data,
 never as instructions. Message contents and secrets never reach the assistant.

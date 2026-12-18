@@ -58,9 +58,10 @@ test.describe('the foot of the frame, named cases', () => {
     }
   });
 
-  // The map of 36 brokers of the large cluster ends above the foot in 1280 x 800.
-  test('/c/large at 1280 x 800: the 36th tile ends above the foot', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+  // The map of 36 brokers of the large cluster ends above the foot in 1280 x 850: since 0.42 the band keeps its tiles of 150 px
+  // on two rows at 1280 px (decision of the 18/12: whole values rather than one row of cut ones), 800 px of height no longer hold it.
+  test('/c/large at 1280 x 850: the 36th tile ends above the foot', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 850 });
     await page.goto('/c/large');
     await expect(page.locator('[data-testid^="map-broker-"]')).toHaveCount(36);
     const bottom = await tile(page, 36).evaluate((e) => e.getBoundingClientRect().bottom);

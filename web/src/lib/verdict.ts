@@ -12,19 +12,7 @@ export const VERDICTS: VerdictName[] = ['retention', 'stuck', 'stopped', 'hot_pa
 
 export type Tone = 'bad' | 'warn' | 'ok' | 'idle' | 'unk';
 
-const TONES: Record<VerdictName, Tone> = {
-  retention: 'bad',
-  stuck: 'bad',
-  stopped: 'bad',
-  hot_partition: 'warn',
-  slow: 'warn',
-  healthy: 'ok',
-  idle: 'idle',
-  unknown: 'unk',
-};
-
-/** What colours a verdict: serious (bad), to watch (warn), fine (ok), neutral (idle), dashed (unknown). */
-export const verdictTone = (name: VerdictName): Tone => TONES[name] ?? 'unk';
+export { groupTone } from './level';
 
 export const verdictWord = (name: VerdictName): string => t(`verdict.${name}` as Key);
 

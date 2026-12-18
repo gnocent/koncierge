@@ -48,6 +48,8 @@ type fleetItem struct {
 	// Totals are the counters of the last reading, or of the last capture when the cluster is not read now.
 	Totals  source.Counts `json:"totals"`
 	Summary FleetSummary  `json:"summary"`
+	// Level is the level of the cluster: the worst of its objects, served with it (see clusterLevel).
+	Level diag.Level `json:"level"`
 	// MemoAt is when the memo was made (Unix ms); FailingSince, when the pass that makes it began to fail without a success
 	// since: what the home screen shows is then the state of MemoAt, and says the reading fails.
 	MemoAt       int64 `json:"memo_at,omitempty"`
@@ -98,9 +100,13 @@ func entryOf(c *Cluster, role auth.Role) fleetEntry {
 	it := fleetItem{ID: c.Cfg.ID, Name: c.Cfg.Name, Sim: c.Cfg.Sim != "", Environment: c.Cfg.Environment,
 		Priority: config.EnvironmentRank(c.Cfg.Environment), Role: role, State: c.FleetState()}
 	it.FailingSince = c.failingSince.Load()
+	it.Level = clusterLevel(it.State, nil)
 	if m != nil && it.State != StateFailed {
 		it.Partial, it.Counts, it.Totals, it.Summary = m.Partial, m.Counts, m.Totals, m.Summary.served()
 		it.MemoAt = m.At
+		if it.State == m.State {
+			it.Level = m.Level
+		}
 		it.LastContact, it.AttemptAt, it.Error = m.LastContact, m.AttemptAt, m.Error
 		if it.State == StateOK {
 			it.Error = ""

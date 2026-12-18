@@ -84,7 +84,7 @@
   let homeReading = $state.raw<Reading | null>(null);
   const read = $derived(view === 'broker' ? reading : homeReading);
   // The figures of the cards of the brokers: the map, and the bytes that `/brokers` adds, read once a minute.
-  const health = new BrokerHealth(() => reading.map);
+  const health = new BrokerHealth(() => reading.map, () => clusters.diskTarget());
 
   const at = $derived(router.num('at'));
   const focusId = $derived(router.query.get('focus'));

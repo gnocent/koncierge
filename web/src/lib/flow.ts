@@ -263,7 +263,8 @@ export function placeFlow(flow: Flow, width: number, titleOf?: (stage: Stage) =>
         key: `${l.link.source}>${l.link.target}`,
         d: path(l) ?? '',
         width: Math.max(MIN_PX - 1, l.width ?? 0),
-        stopped: l.link.state === 'bad' && l.link.rate === 0,
+        // Stopped or blocked with a lag is « to watch » since the 0.42 (choice A), « to handle » when the retention threatens it: both are drawn stopped.
+        stopped: (l.link.state === 'bad' || l.link.state === 'warn') && l.link.rate === 0,
         rest: folded(l.link.source) && folded(l.link.target),
         mid: { x: ((s.x1 ?? 0) + (tg.x0 ?? 0)) / 2, y: ((l.y0 ?? 0) + (l.y1 ?? 0)) / 2 },
       };

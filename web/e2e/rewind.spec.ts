@@ -50,7 +50,7 @@ test('the rewinds and the position past the end are told in the journal, the res
   await expect(outside).toHaveCount(1);
   await expect(outside.getByTestId('events-sentence')).toHaveText('Positions reculées hors de Koncierge : 6 partitions de commandes.validees.v3, 1 200 000 messages à relire');
   await expect(outside.getByTestId('events-sentence')).toHaveClass(/flag/);
-  await expect(outside.locator('.severity')).toHaveText('alerte');
+  await expect(outside.locator('.severity')).toHaveText('à surveiller');
   await expect(outside.getByTestId('events-audit')).toHaveCount(0);
 
   // By Koncierge: who, and the way to its entry of the journal of the actions; not an anomaly.
@@ -58,7 +58,7 @@ test('the rewinds and the position past the end are told in the journal, the res
   await expect(mine).toHaveCount(1);
   await expect(mine.getByTestId('events-sentence')).toHaveText(/^Positions reculées par Koncierge \(audit de admin\) : 6 partitions de commandes\.validees\.v3, [\d\s]+ messages à relire$/);
   await expect(mine.getByTestId('events-sentence')).not.toHaveClass(/flag/);
-  await expect(mine.locator('.severity')).toHaveText('info');
+  await expect(mine.locator('.severity')).toHaveText('pour info');
 
   // Past the end: where it was committed, the end, the negative lag.
   const beyond = line('offset_beyond_end', 'audit-archivage');

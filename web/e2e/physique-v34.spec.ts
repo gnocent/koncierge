@@ -45,19 +45,21 @@ test.describe('the state of the home', () => {
 });
 
 test.describe('the state of a broker', () => {
-  const calm = { past: false, fenced: false, lost: false };
+  const calm = { past: false, fenced: false, lost: false, level: { state: 'ok' as const } };
   test('nothing to say: ok', () => {
     const s = brokerState(calm, say);
     expect([s.niveau, ids(s)]).toEqual(['ok', ['phys-broker-none']]);
   });
   test('each fact has the testid of its v33 banner', () => {
-    const s = brokerState({ ...calm, fenced: true, stale: { at: '09:00' }, mute: { since: '09:00', age: '12 min' } }, say);
+    const s = brokerState({ ...calm, level: { state: 'bad' }, fenced: true, stale: { at: '09:00' }, mute: { since: '09:00', age: '12 min' } }, say);
     expect([s.niveau, s.texte, ids(s)]).toEqual(['bad', 'phys.broker.state.fenced', ['broker-fenced', 'broker-stale', 'broker-mute-banner']]);
-    expect(brokerState({ ...calm, mute: { since: '09:00' } }, say).niveau).toBe('mute');
-    expect(brokerState({ ...calm, stale: { at: '09:00' } }, say).niveau).toBe('warn');
+    expect(brokerState({ ...calm, level: { state: 'mute' }, mute: { since: '09:00' } }, say).niveau).toBe('mute');
+    expect(brokerState({ ...calm, level: { state: 'warn' }, stale: { at: '09:00' } }, say).niveau).toBe('warn');
+    // The level served decides, not the facts: a disk at 96 % (bad, no banner) is bad.
+    expect(brokerState({ ...calm, level: { state: 'bad', cause: 'disk_full' } }, say).niveau).toBe('bad');
   });
   test('a lost broker is not said to be silent; on a past date neither is a silent one', () => {
-    const lost = brokerState({ ...calm, lost: true, mute: { since: '09:00' }, stale: { at: '09:00' } }, say);
+    const lost = brokerState({ ...calm, level: { state: 'bad' }, lost: true, mute: { since: '09:00' }, stale: { at: '09:00' } }, say);
     expect([lost.niveau, lost.texte, ids(lost)]).toEqual(['bad', 'phys.broker.state.lost', ['broker-lost']]);
     expect(ids(brokerState({ ...calm, past: true, mute: { since: '09:00' } }, say))).toEqual(['phys-broker-none']);
   });

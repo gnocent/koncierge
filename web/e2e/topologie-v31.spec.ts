@@ -370,7 +370,7 @@ test.describe('membres', () => {
       };
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto('/c/topologie/g/orders-enricher');
+    await page.goto('/c/topologie/g/orders-enricher?view=topics');
     await expect(page.getByTestId('group-verdict-holder')).toContainText('Elle est lue par orders-enricher-2 sur 10.10.1.22 (rack dc2)');
     await expect(page.getByTestId('group-verdict-holder-link')).toHaveAttribute('href', /sub=machines/);
   });

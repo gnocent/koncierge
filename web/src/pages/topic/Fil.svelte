@@ -15,6 +15,7 @@
   import type { FilReading } from '../../components/fil/context';
   import { resample, type Cells, type Win } from '../../lib/fil';
   import { bytes, bytesFit, duration, pct, rate, shortDate, shortTime } from '../../lib/format';
+  import { levelOf } from '../../lib/level';
   import { shortCount } from '../../lib/shortCount';
   import { prefs } from '../../lib/prefs.svelte';
   import { delayScale, zeroScale } from '../../lib/heat';
@@ -195,7 +196,7 @@
   const labels = $derived({ produced: t('topic.fil.produced'), read: t('topic.fil.read'), usual: t('topic.fil.usual'), lag: t('topic.fil.lag'), lagMax: t('topic.fil.lagMax'), noData: t('topic.fil.noData'), title: t('topic.fil.title'), usualLive: t('topic.fil.usualLive'), zoneLocal: t('topic.fil.zoneLocal'), zoneUtc: t('topic.fil.zoneUtc'), noReader: t('topic.fil.noReaderDraw') });
 </script>
 
-<FilBand {tools} {band} {topic} parts={parts ?? partitionsOf(null)} {base} {name} {keep} {at} {producedOver} {mute} {trend} {spark} />
+<FilBand {tools} {band} {topic} parts={parts ?? partitionsOf(null)} {base} {name} {keep} {at} {producedOver} {mute} {trend} {spark} cap={levelOf(topic.summary).niveau} />
 
 <section class="thread" data-testid="topic-fil">
   {#if reading}

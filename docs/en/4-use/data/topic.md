@@ -5,7 +5,7 @@ The page of one topic: seven panes. It opens on **Activity**.
 ## Panes
 
 - **Activity**: an identity line (partitions, replication factor, min ISR, retention, last message, readers), a band of five
-  tiles (Load, In and out, Lag, Size, Balance) and the thread: one shared time axis, a cursor that reads every lane at the
+  tiles (Load, In and out, Lag, Size, Balance; the band is the common one: a tile is never coloured graver than the topic when it is Healthy or To watch, and a click anywhere on it leads where its arrow leads) and the thread: one shared time axis, a cursor that reads every lane at the
   same hour, and four lanes. **Flow**: the produced rate on top, the rate read by the followed consumer group mirrored below,
   the lens of the lag between them and the band of the usual rate at that hour. **Readers**: one line per consumer group,
   tinted by its lag; click a line to follow it in the Flow; beyond six, the readers that are up to date fold away.

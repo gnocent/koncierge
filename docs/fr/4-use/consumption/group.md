@@ -7,7 +7,7 @@ La page d'un groupe ; la lecture d'un topic par le groupe s'ouvre dessous. Six v
 - **Activité** : d'abord les alertes (coordinateur perdu, partitions bloquées, verdict quand il n'est pas sain, gestion
   manuelle, bannière des rééquilibrages), une ligne d'identité (état, protocole, stratégie, membres et machines, topics lus,
   partitions, coordinateur), un bandeau de cinq tuiles (Charge, Entrant / sortant, Retard, Taille, Équilibre, chacune avec sa
-  mini-courbe) et le fil : un axe de temps commun et cinq couloirs. **Flux** : le produit dans les topics lus au-dessus de
+  mini-courbe ; c'est le bandeau commun : une tuile n'est jamais colorée plus grave que le groupe quand il est Sain ou À surveiller, et un clic n'importe où sur elle mène où mène sa flèche) et le fil : un axe de temps commun et cinq couloirs. **Flux** : le produit dans les topics lus au-dessus de
   l'axe, le lu par le groupe en miroir au-dessous, le retard entre les deux, et le ruban lu qui se divise vers les machines.
   **Topics lus** : une ligne par topic, teintée par son retard ; un clic isole le topic. **Membres** : une ligne par membre,
   groupés par machine, teinte = débit lu, avec l'écart du moment (« de X à Y msg/s (×n) »). **Partitions** : le retard converti

@@ -190,7 +190,7 @@ func TestFlowPhysical(t *testing.T) {
 			}
 			parts += n.Partitions
 		case n.Kind == NodeMember:
-			if n.Name != "analytics" || n.Group != "analytics" || n.State != StateBad || n.Partitions != 6 {
+			if n.Name != "analytics" || n.Group != "analytics" || n.State != StateWarn || n.Partitions != 6 {
 				t.Errorf("a stopped group stays: %+v", n)
 			}
 		default:

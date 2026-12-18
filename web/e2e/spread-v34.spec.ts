@@ -265,15 +265,15 @@ test.describe('the page of the gaps', () => {
     await page.goto('/c/jbod/spread?measure=replicas');
     const ids = ['produced', 'read', 'disk', 'leaders', 'cfg', 'ver'];
     for (const id of ids) await expect(page.getByTestId(`spread-ind-${id}`)).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator('[data-testid="spread-indicators"] > a')).toHaveCount(6);
+    await expect(page.locator('[data-testid="spread-indicators"] a.go')).toHaveCount(6);
     await expect(page.getByTestId('spread-ind-cfg')).toContainText('2');
-    await expect(page.getByTestId('spread-ind-cfg')).toHaveAttribute('href', /#spread-configs$/);
+    await expect(page.getByTestId('spread-ind-cfg').locator('a.go')).toHaveAttribute('href', /#spread-configs$/);
     await expect(page.getByTestId('spread-ind-ver')).toContainText('2');
-    await expect(page.getByTestId('spread-ind-leaders')).toHaveAttribute('href', /measure=leaders/);
-    await page.getByTestId('spread-ind-leaders').click();
+    await expect(page.getByTestId('spread-ind-leaders').locator('a.go')).toHaveAttribute('href', /measure=leaders/);
+    await page.getByTestId('spread-ind-leaders').locator('a.go').click();
     await expect(page).toHaveURL(/\/c\/jbod\/spread\?.*measure=leaders/);
     await expect(page.getByTestId('spread')).toHaveAttribute('data-measure', 'leaders');
-    await page.getByTestId('spread-ind-ver').click();
+    await page.getByTestId('spread-ind-ver').locator('a.go').click();
     await expect(page).toHaveURL(/\/c\/jbod\/versions/);
   });
 

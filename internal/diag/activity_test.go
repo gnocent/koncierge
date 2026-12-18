@@ -134,7 +134,7 @@ func TestAManualGroupIsReadOnlyWhenItsCommitsMove(t *testing.T) {
 			t.Errorf("an active manual group is judged on its rate, not as stopped: %+v", g)
 		}
 	}
-	if st := GroupStates(in); st["assign-app"] == StateBad || st["gone"] != StateBad {
+	if st := GroupStates(in); st["assign-app"] == StateBad || st["gone"] != StateWarn {
 		t.Errorf("states: %v", st)
 	}
 }

@@ -14,8 +14,8 @@ test('the card of the certificates puts the client certificate near its end firs
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Certificats : 1 expiré, 12 expirent sous 30 jours, le plus proche dans 6 jours');
   // Two are severe (the client certificate and the registry that has ended), eleven only warn.
-  await expect(card).toContainText('grave : 2');
-  await expect(card).toContainText('alerte : 11');
+  await expect(card).toContainText('à traiter : 2');
+  await expect(card).toContainText('à surveiller : 11');
   await card.click();
 
   const lines = page.getByTestId('issue-cert');
@@ -26,7 +26,7 @@ test('the card of the certificates puts the client certificate near its end firs
   await expect(lines.nth(0)).toHaveAttribute('data-expired', 'true');
   await expect(lines.nth(1)).toContainText('Certificat client de Koncierge (CN=koncierge-prod)');
   await expect(lines.nth(1)).toContainText(/expire le \d\d\/\d\d\/\d{4}, dans 6 jours/);
-  await expect(lines.nth(1).getByTestId('issue-cert-severe')).toHaveText('grave');
+  await expect(lines.nth(1).getByTestId('issue-cert-severe')).toHaveText('à traiter');
   // The eight brokers of one end make one line.
   await expect(lines.nth(2)).toContainText(/8 brokers, même échéance le \d\d\/\d\d\/\d{4}/);
   await expect(lines.nth(2)).toContainText('dans 20 jours');

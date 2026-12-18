@@ -73,6 +73,11 @@ type fleetMemo struct {
 	LagContexts map[string]*diag.LagContextOut
 	// Summary is the line of the block, for an ok cluster.
 	Summary FleetSummary
+	// Levels is the level of every object of the cluster, computed once per cycle with the problems (diag.LevelsOf); nil
+	// before the first reading of the topology. Not serialized: the views read it (levelsOf).
+	Levels *diag.Levels `json:"-"`
+	// Level is the level of the cluster itself (clusterLevel), computed once per cycle with Levels.
+	Level diag.Level `json:"-"`
 	// LastContact is the date of the last capture that read the cluster, Unix ms; 0 when there is none.
 	LastContact int64
 	// AttemptAt and Error are the last reading of the topology and why it failed, when it did.
@@ -191,6 +196,8 @@ func (c *Cluster) remember(ctx context.Context, items []diag.Issue, in *diag.Inp
 		m.Summary = c.summarize(topo, in)
 		if in != nil {
 			m.LagContexts = c.lagContextsOf(items, *in)
+			lv := diag.LevelsOf(*in, items, diag.GroupStates(*in))
+			m.Levels = &lv
 		}
 		m.Summary.LeadersOff = leadersOffOf(m.Issues, m.Totals.Partitions)
 		m.Operations = c.operationsOf(ctx, topo)
@@ -201,6 +208,7 @@ func (c *Cluster) remember(ctx context.Context, items []diag.Issue, in *diag.Inp
 	if m.State != StateOK { // the declared operation is the engine's alone: a cluster out of reach still has it
 		m.Operations = c.withDeclared(m.Operations)
 	}
+	m.Level = clusterLevel(m.State, m.Levels)
 	c.fleet.Store(m)
 	c.syncIntervals(ctx, m.State, m.Issues, m.At)
 }

@@ -36,12 +36,12 @@ func TestAStoppedGroupForDaysNoLongerColorsItsFamily(t *testing.T) {
 		return list.Items[0]
 	}
 	r.run(9)
-	if got := family(); got != diag.StateBad {
+	if got := family(); got != diag.StateWarn {
 		t.Fatalf("a group stopped a minute ago: %q", got)
 	}
 	r.clk.Advance(2 * 24 * time.Hour)
 	r.run(3)
-	if got := family(); got != diag.StateBad {
+	if got := family(); got != diag.StateWarn {
 		t.Errorf("stopped for 2 days, under the 3: %q", got)
 	}
 	r.clk.Advance(2 * 24 * time.Hour)
@@ -53,7 +53,7 @@ func TestAStoppedGroupForDaysNoLongerColorsItsFamily(t *testing.T) {
 		t.Errorf("it stays listed, with its lag and no color: %+v", a)
 	}
 	r.reg.SetAbandoned(0)
-	if got := family(); got != diag.StateBad {
+	if got := family(); got != diag.StateWarn {
 		t.Errorf("abandoned_days 0 sets none aside: %q", got)
 	}
 }

@@ -40,12 +40,12 @@ test.describe('critères C2 : écran Groupes', () => {
     await open(page, LIST, 'summary-band');
     const total = ((await (await page.request.get(`/api/v1/clusters/${CL}/groups?limit=1`)).json()) as { total: number }).total;
     for (const id of ['groups', 'read', 'lag', 'trouble', 'idle', 'members']) {
-      await expect(page.getByTestId(`summary-${id}`).locator('.valeur')).not.toHaveText('', { timeout: 30_000 });
-      await expect(page.getByTestId(`summary-${id}`)).toHaveAttribute('href', /tab=groups/);
+      await expect(page.getByTestId(`summary-${id}`).locator('.fig')).not.toHaveText('', { timeout: 30_000 });
+      await expect(page.getByTestId(`summary-${id}`).locator('a.go')).toHaveAttribute('href', /tab=groups/);
     }
-    await expect(page.getByTestId('summary-groups').locator('.valeur')).toHaveText(new RegExp(`^${total} consumer groups?$`), { timeout: 30_000 });
-    await expect(page.getByTestId('summary-trouble').locator('.valeur')).toHaveText(/^\d+ consumer groups?$/);
-    await expect(page.getByTestId('summary-members').locator('.valeur')).toHaveText(/^\d+ consumer groups?$/);
+    await expect(page.getByTestId('summary-groups').locator('.fig')).toHaveText(new RegExp(`^${total} consumer groups?$`), { timeout: 30_000 });
+    await expect(page.getByTestId('summary-trouble').locator('.fig')).toHaveText(/^\d+ consumer groups?$/);
+    await expect(page.getByTestId('summary-members').locator('.fig')).toHaveText(/^\d+ consumer groups?$/);
   });
 
   test('in the table, a column of the load that varies carries a mark, never a bare figure', async ({ page }) => {

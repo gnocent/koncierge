@@ -12,7 +12,8 @@
   import { periodColumns } from '../../lib/period';
   import { router } from '../../lib/router.svelte';
   import { isFaulty, isUnread } from '../../lib/topics/state';
-  import { placeMap, tileLevel, valueOf, type MapColor, type MapMeasure, type OthersTile, type Tile } from '../../lib/topics/map';
+  import { levelOf as served } from '../../lib/level';
+  import { placeMap, valueOf, type MapColor, type MapMeasure, type OthersTile, type Tile } from '../../lib/topics/map';
   import { packets, visibleKeys } from '../../lib/topics/series';
   import { padLevels } from './TopicCells.svelte';
   import TopicTile, { type TileSeries } from './TopicTile.svelte';
@@ -96,8 +97,9 @@
     return () => ctl.abort();
   });
 
-  const levelOf = (r: Row) => tileLevel(isFaulty(r), isUnread(r), mute);
-  const noteOf = (r: Row) => (isFaulty(r) ? { text: t('donnees.map.faulty'), niveau: 'bad' as const } : isUnread(r) ? { text: t('donnees.map.unread'), niveau: 'warn' as const } : undefined);
+  // The level is the one the server served for the topic; the note says why (a topic nobody reads is advice, not a level).
+  const levelOf = (r: Row) => (mute ? 'mute' : served(r).niveau);
+  const noteOf = (r: Row) => (isFaulty(r) ? { text: t('donnees.map.faulty'), niveau: levelOf(r) } : isUnread(r) ? { text: t('donnees.map.unread'), niveau: levelOf(r) } : undefined);
   // A rate says its gesture (v29): produced into the topic, or read by its groups.
   const phraseOf = (r: Row) => (measure === 'lag' ? t('donnees.map.lag', { n: num(r.lag ?? 0) }) : measure === 'read' && r.readers ? readWords(r.read ?? 0, r.readers) : producedWords(r.rate ?? 0));
   const retentionOf = (r: Row) => (r.retention_fill === undefined ? undefined : { fill: Math.round(r.retention_fill * 100), text: r.retention_kept_ms ? duration(r.retention_kept_ms) : `${Math.round(r.retention_fill * 100)} %` });

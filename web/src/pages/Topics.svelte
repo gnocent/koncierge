@@ -252,7 +252,7 @@
       id: b.key,
       valeur: b.value ?? '—',
       libelle: [b.label, b.sub?.replace(/^·\s*/, ''), b.detail].filter(Boolean).join(' · '),
-      niveau: b.key === 'under' && c ? (c.under_min_isr > 0 || c.offline > 0 ? 'bad' : c.under_replicated > 0 ? 'warn' : 'ok') : undefined,
+      niveau: b.key === 'under' && c ? (facts?.underWorst ?? 'mute') : undefined,
       href: bandHref(b.key),
       testid: `summary-${b.key}`,
     }));

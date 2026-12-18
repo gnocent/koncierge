@@ -332,11 +332,11 @@ test('the band holds six figures, each a link; the second reading is a day befor
   await page.goto('/c/banc/org?tab=teams&as=portfolios');
   const band = page.getByTestId('teams-band');
   await expect(band).toBeVisible();
-  for (const id of ['teams', 'topics', 'groups', 'principals', 'none', 'rate']) await expect(band.getByTestId(`teams-ind-${id}`)).toHaveAttribute('href', /.+/);
-  await expect(band.locator('a.ind')).toHaveCount(6);
-  await expect(band.getByTestId('teams-ind-teams')).toHaveAttribute('href', /as=portfolios/);
-  await expect(band.getByTestId('teams-ind-none')).toHaveAttribute('href', /team=-/);
-  await expect(band.getByTestId('teams-ind-principals')).toHaveAttribute('href', /\/security/);
+  for (const id of ['teams', 'topics', 'groups', 'principals', 'none', 'rate']) await expect(band.getByTestId(`teams-ind-${id}`).locator('a.go')).toHaveAttribute('href', /.+/);
+  await expect(band.locator('.tile')).toHaveCount(6);
+  await expect(band.getByTestId('teams-ind-teams').locator('a.go')).toHaveAttribute('href', /as=portfolios/);
+  await expect(band.getByTestId('teams-ind-none').locator('a.go')).toHaveAttribute('href', /team=-/);
+  await expect(band.getByTestId('teams-ind-principals').locator('a.go')).toHaveAttribute('href', /\/security/);
   await expect.poll(() => asked.length).toBeGreaterThan(1);
   expect(asked[0].at).toBeNull();
   expect(Number(asked[1].at)).toBe(answers[0] - DAY);
@@ -366,7 +366,7 @@ test('a past date: both readings are dated, the second a day before the first; a
   await expect.poll(() => asked.length).toBeGreaterThan(1);
   expect(asked[0]).toBe(first);
   expect(asked[1]).toBe(answers[0] - DAY);
-  await expect(page.getByTestId('teams-band').locator('[role="img"]')).toHaveCount(0);
+  await expect(page.getByTestId('teams-band').locator('.tendance')).toHaveCount(0);
 });
 
 test('with a second reading the topics, the groups and what no team owns carry an arrow, the principals none', async ({ page }) => {
@@ -385,8 +385,8 @@ test('with a second reading the topics, the groups and what no team owns carry a
   const band = page.getByTestId('teams-band');
   await expect(band.getByTestId('teams-ind-none').locator('[role="img"]')).toHaveCount(1);
   await expect(band.getByTestId('teams-ind-topics').locator('[role="img"]')).toHaveCount(1);
-  await expect(band.getByTestId('teams-ind-principals').locator('[role="img"]')).toHaveCount(0);
-  await expect(band.getByTestId('teams-ind-rate').locator('[role="img"]')).toHaveCount(0);
+  await expect(band.getByTestId('teams-ind-principals').locator('.tendance')).toHaveCount(0);
+  await expect(band.getByTestId('teams-ind-rate').locator('.tendance')).toHaveCount(0);
 });
 
 // The state and « Que faire ? »: the answers are those of the server, bent where a case needs it.

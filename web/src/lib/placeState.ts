@@ -1,7 +1,8 @@
-// The state of a rack or of a machine: the worst open problem that touches it. Pure (no clock, no format, no store).
-// The text comes through `say`; the keys `phys.place.state.<lost|bad|warn|ok|short>` are added to the i18n with the components (lot 2).
+// The state of a rack or of a machine: the level served by the server; the problems that touch it are listed, not judged here. Pure (no clock, no format, no store).
+// The text comes through `say`; the keys `phys.place.state.<lost|bad|warn|ok|mute|short>`.
 import type { Etat, Niveau } from './frame.svelte';
-import type { Issue } from './api/home';
+import type { Issue, ObjectLevel } from './api/home';
+import { levelOf } from './level.ts';
 import type { PlaceRef, PlaceBroker } from './placeFil.ts';
 import type { Say } from './physique/state.ts';
 
@@ -25,11 +26,10 @@ export function placeIssues(issues: Issue[], ref: PlaceRef, brokers: PlaceBroker
   return { own, others: issues.length - own.length };
 }
 
-/** Lost: bad. Else the worst severity among the problems of the object (severe: bad, warn: warn), else ok. */
-export function placeState(f: { scope: PlaceRef['scope']; lost: boolean; own: Issue[] }, say: Say): Etat {
-  const niveau: Niveau = f.lost ? 'bad' : f.own.some((i) => i.severity === 'severe') ? 'bad' : f.own.some((i) => i.severity === 'warn') ? 'warn' : 'ok';
-  const key = f.lost ? 'lost' : niveau;
-  const etat: Etat = { niveau, texte: say(`phys.place.state.${key}`, { scope: f.scope }) };
+/** The level is the one the server served for the object (never recomputed here); lost says so in the words. The problems only give their count. */
+export function placeState(f: { scope: PlaceRef['scope']; lost: boolean; own: Issue[]; level?: ObjectLevel }, say: Say): Etat {
+  const niveau: Niveau = f.lost ? 'bad' : levelOf({ level: f.level }).niveau;
+  const etat: Etat = { niveau, texte: say(f.lost ? 'phys.place.state.lost' : `phys.place.state.${niveau}`, { scope: f.scope }) };
   // A lost object says so in its pill: the count of its problems is in the column.
   if (f.own.length && !f.lost) etat.court = say('phys.place.state.short', {}, f.own.length);
   return etat;

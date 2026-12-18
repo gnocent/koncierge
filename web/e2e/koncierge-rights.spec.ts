@@ -68,7 +68,7 @@ test('on a restricted account one function is closed by a refusal met, one is de
   await expect(acl).toContainText('User:<compte de Koncierge>');
   await expect(page.getByTestId('rights-missing')).toContainText('Describe · Group *');
   // Counts of the functions, and what the brokers were asked about the groups.
-  await expect(page.getByTestId('rights-count-closed')).not.toHaveText(/^\s*0/);
+  await expect(page.getByTestId('rights-count-closed').locator('.fig')).not.toHaveText(/^\s*0/);
   await expect(page.getByTestId('rights-sample')).toContainText('consumer groups décrits');
 });
 
@@ -92,8 +92,8 @@ test('a simulated cluster cannot be asked: everything is unknown, nothing is mis
   await page.goto('/koncierge/rights?cluster=banc');
   await expect(page.getByTestId('rights-cannot')).toContainText('ne peuvent pas être interrogés');
   await expect(page.getByTestId('rights-fn-groups')).toHaveAttribute('data-state', 'unknown');
-  await expect(page.getByTestId('rights-count-closed')).toHaveText(/^\s*0/);
-  await expect(page.getByTestId('rights-count-degraded')).toHaveText(/^\s*0/);
+  await expect(page.getByTestId('rights-count-closed').locator('.fig')).toHaveText(/^\s*0/);
+  await expect(page.getByTestId('rights-count-degraded').locator('.fig')).toHaveText(/^\s*0/);
   await expect(page.getByTestId('rights-missing')).toHaveCount(0);
   await expect(page.locator('[data-state="missing"]')).toHaveCount(0);
 });
@@ -173,7 +173,7 @@ test('a gesture that the configuration closes is shut on purpose: counted apart,
   await waitRead(page, 'refuse');
   // `banc` has its gestures closed in the configuration (and cannot be asked): its gestures are shut, and nothing is missing.
   await page.goto('/koncierge/rights?cluster=banc');
-  await expect(page.getByTestId('rights-count-shut')).not.toHaveText(/^\s*0/);
+  await expect(page.getByTestId('rights-count-shut').locator('.fig')).not.toHaveText(/^\s*0/);
   const produce = page.getByTestId('rights-fn-messages-produce');
   await expect(produce).toHaveAttribute('data-state', 'shut');
   await expect(produce).toContainText('Fermée volontairement');

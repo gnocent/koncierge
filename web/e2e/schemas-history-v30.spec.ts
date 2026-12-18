@@ -429,7 +429,8 @@ test.describe('used by (step 27)', () => {
     const readers = page.getByTestId('schema-usage-reader');
     await expect(readers).toHaveCount(2);
     await expect(page.locator('[data-testid="schema-usage-reader"][data-group="billing"]')).toHaveAttribute('data-health', 'ok');
-    await expect(page.locator('[data-testid="schema-usage-reader"][data-group="analytics"]')).toHaveAttribute('data-health', 'bad');
+    // A stopped group with a lag and no threat from the retention is to watch (v0.42, choice A), as in flow.spec.ts.
+    await expect(page.locator('[data-testid="schema-usage-reader"][data-group="analytics"]')).toHaveAttribute('data-health', 'warn');
     await expect(page.getByTestId('schema-usage-noref')).toContainText('Aucun schéma ne le référence');
     await page.screenshot({ path: 'test-results/schemas-history/usage.png' });
   });

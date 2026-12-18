@@ -19,7 +19,7 @@ ruban est le débit, sa couleur dit ce qui ne va pas.
 
 ## Consommation
 
-Les consumer groups : retard en messages et en temps, état (sain, bloqué, arrêté, rattrapé par la rétention…) avec ses preuves,
+Les consumer groups : retard en messages et en temps, un niveau (Sain, À surveiller, À traiter, Sans mesure) avec sa cause et ses preuves,
 membres, lecture d'un topic par un groupe, et couloir de rétention qui prévient avant qu'un groupe en retard perde des messages.
 
 ## Opérations

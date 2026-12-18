@@ -43,11 +43,12 @@
   import { EXPORT_PAGE, listJob, offsetPages, type Format } from '../lib/export';
   import { viewPhoto } from '../lib/photoView';
   import { groupsBlocks, groupsFigures, groupsIndicators, type GroupsFigures } from '../lib/groupsSummary';
+  import { levelOf, troubleLevel } from '../lib/level';
   import { health as konciergeHealth } from '../lib/health.svelte';
   import type { Etat, Niveau } from '../lib/frame.svelte';
   import { Poll } from '../lib/poll.svelte';
   import { enc, href, router } from '../lib/router.svelte';
-  import { lastAdvanceOf, verdictSource, verdictTone, verdictWord } from '../lib/verdict';
+  import { lastAdvanceOf, verdictSource, groupTone, verdictWord } from '../lib/verdict';
   import GroupType from '../components/GroupType.svelte';
   import { GROUP_TYPES, lagCause } from '../lib/shareGroup';
 
@@ -240,7 +241,7 @@
       name: r.name,
       value: 0,
       href: keep(`${base}/g/${enc(r.name)}`),
-      state: colorBy === 'trend' ? trendState(r) : r.health,
+      state: colorBy === 'trend' ? trendState(r) : levelOf(r).niveau === 'mute' ? 'unmeasured' : levelOf(r).niveau,
       soft: r.class === 'easing',
       lead,
       note: r.state === 'Stable' ? undefined : stateWord(r.state),
@@ -277,6 +278,8 @@
     const c = coincidesView(r.lag_context, r.catchup?.topic);
     return c ? [`${c.tag} ${c.text}`] : [];
   };
+  // The colour class of a row: the served level (`mute` has none).
+  const levelClass = (r: GroupRow) => { const n = levelOf(r).niveau; return n === 'mute' ? '' : n; };
   const groupRowClass = (r: GroupRow) => (r.class ? `cls-${r.class}` : undefined);
 
   const groupColumns: Column<GroupRow>[] = $derived([
@@ -290,7 +293,7 @@
       label: t('col.verdict'),
       sort: 'verdict',
       text: (r) => (r.verdict ? verdictWord(r.verdict.name).toLowerCase() : '—'),
-      tone: (r) => (r.verdict ? verdictTone(r.verdict.name) : 'unk'),
+      tone: (r) => groupTone(r),
       help: t('col.verdict.help'),
     },
     // The broker that coordinates the group (v31): a click puts the chip « coordonné par le broker N »; one that cannot be reached is said.
@@ -381,8 +384,9 @@
     }
     if (figures?.idle) conseils.push({ texte: t('groups.advice.idle', { name: figures.idle.name }), texteTestid: 'groups-advice-idle' });
     if (!conseils.length) conseils.push({ texte: t('groups.advice.calm'), texteTestid: 'groups-advice-calm' });
-    const niveau: Niveau = mute ? 'mute' : trouble.length ? 'bad' : 'ok';
-    return { niveau, texte: mute ? t('groups.state.mute') : trouble.length ? tn('groups.state.bad', trouble.length, { n: trouble.length }) : t('groups.state.ok'), conseils };
+    const niveau: Niveau = mute ? 'mute' : trouble.length ? troubleLevel({ trouble }) : 'ok';
+    // Groups in trouble with no level served: no measure, not a guessed colour.
+    return { niveau, texte: mute ? t('groups.state.mute') : trouble.length && niveau === 'mute' ? t('frame.state.mute') : trouble.length ? tn(niveau === 'warn' ? 'groups.state.warn' : 'groups.state.bad', trouble.length, { n: trouble.length }) : t('groups.state.ok'), conseils };
   });
 
   const pickKnown = $derived.by(() => {
@@ -623,7 +627,7 @@
     —
   {:else}
     <!-- Not catching up is no danger in itself (a group that keeps its small lag reads as fast as it is written): the colour is that of its health, never green for a figure that says not. -->
-    <span class="rc {v.state === 'stopped' || v.state === 'unknown' || ((v.state === 'never' || v.state === 'keeping_pace') && r.health === 'ok') ? '' : (r.health ?? '')}" data-testid="org-group-catchup" data-state={v.state}>
+    <span class="rc {v.state === 'stopped' || v.state === 'unknown' || ((v.state === 'never' || v.state === 'keeping_pace') && levelOf(r).niveau === 'ok') ? '' : levelClass(r)}" data-testid="org-group-catchup" data-state={v.state}>
       <b>{#if v.state === 'eta' || v.state === 'never' || v.state === 'keeping_pace'}<i class="fleche {v.state === 'eta' ? 'falling' : v.state === 'never' ? 'rising' : 'stable'}" aria-hidden="true"></i>{/if}{v.word}{#if v.state === 'eta' && drainView(r.catchup, readingAt())?.clock}{' '}<span class="dr" data-testid="org-group-drain" use:tip={t('lagtrend.drain.help')}>· {drainView(r.catchup, readingAt())?.clock}</span>{/if}</b>
       <span>
         {#if v.hypothesis}<span class="hy">{v.hypothesis.tag}{v.hypothesis.time ? ` : ${v.hypothesis.time}` : ' :'}</span> {v.hypothesis.short}{:else if v.state === 'eta'}{v.baseShort}{:else if v.state === 'keeping_pace'}{v.noteShort} · {v.baseShort}{:else}{v.noteShort}{/if}
@@ -636,7 +640,7 @@
   {/if}
 {/snippet}
 
-{#snippet trendCell(r: GroupRow)}<LagTrendCell catchup={r.catchup} health={r.health} now={clock()} unreadable={isUnreadable(r)} staleAt={staleSince ? shortTime(staleSince) : undefined} context={r.lag_context} />{/snippet}
+{#snippet trendCell(r: GroupRow)}<LagTrendCell catchup={r.catchup} health={levelOf(r).niveau} now={clock()} unreadable={isUnreadable(r)} staleAt={staleSince ? shortTime(staleSince) : undefined} context={r.lag_context} />{/snippet}
 
 {#snippet retentionCell(r: GroupRow)}
   {@const v = isUnreadable(r) ? { main: '—', sub: t('lagtrend.state.unreadable'), note: '', tone: '' as const } : retentionView(r.retention_left)}

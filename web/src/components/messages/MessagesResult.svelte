@@ -473,7 +473,7 @@
   <svg class="pic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14.5 13.5h-13z" fill="#f0bf63" stroke="var(--pic-line)" stroke-width="1.2" stroke-linejoin="round" /><path d="M8 6.5v3.3" stroke="#942e79" stroke-width="1.5" stroke-linecap="round" /><circle cx="8" cy="11.7" r=".9" fill="#942e79" /></svg>
 {/snippet}
 {#snippet picError()}
-  <svg class="pic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="#d43b3b" stroke="var(--pic-line)" stroke-width="1" /><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#fff" stroke-width="1.8" /></svg>
+  <svg class="pic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" style="fill: var(--bad)" stroke="var(--pic-line)" stroke-width="1" /><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#fff" stroke-width="1.8" /></svg>
 {/snippet}
 
       {#if failureCode === 'value_as_masked'}

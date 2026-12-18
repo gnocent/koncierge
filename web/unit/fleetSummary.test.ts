@@ -26,7 +26,7 @@ test('a calm fleet is under control', () => {
 });
 
 test('medium and low points only: nothing urgent', () => {
-  assert.equal(fleetSentence(fleet([item('a')], { warn: 2, info: 1 }), tr), '1 cluster, rien d’urgent : 3 points à regarder.');
+  assert.equal(fleetSentence(fleet([item('a')], { warn: 2, info: 1 }), tr), '1 cluster, rien d’urgent : 2 points à regarder.');
 });
 
 test('one high point names the cluster, several name the worst and count the others', () => {

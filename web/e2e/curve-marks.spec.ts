@@ -375,9 +375,12 @@ test('a file system of a machine has its thresholds, read without the pointer', 
   await expect(cpu.getByTestId('curve-limit-warn')).toHaveCount(0);
   // The thresholds are said in English too.
   await prefs(page).lang('en');
-  await expect(full.getByTestId('curve-limit-warn')).toHaveAttribute('title', 'Warning: beyond 85 %');
-  await expect(full.getByTestId('curve-limit-bad')).toHaveAttribute('title', 'Severe: beyond 95 %');
-  const saved = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
-  await prefs(page).lang('fr');
-  await saved;
+  try {
+    await expect(full.getByTestId('curve-limit-warn')).toHaveAttribute('title', 'To watch: beyond 85 %');
+    await expect(full.getByTestId('curve-limit-bad')).toHaveAttribute('title', 'To handle: beyond 95 %');
+  } finally {
+    const saved = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
+    await prefs(page).lang('fr');
+    await saved;
+  }
 });

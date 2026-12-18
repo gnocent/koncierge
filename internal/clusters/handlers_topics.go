@@ -28,6 +28,9 @@ type topicOut struct {
 	Concentrated bool     `json:"concentrated,omitempty"`
 	RuleBroken   int      `json:"rule_broken,omitempty"`
 
+	// Level is the level of the topic (diag.LevelsOf): live, from the last cycle of the alerts; absent for a topic that is not judged.
+	Level *diag.Level `json:"level,omitempty"`
+
 	Name            string  `json:"name"`
 	Internal        bool    `json:"internal"`
 	Partitions      int     `json:"partitions"`
@@ -300,6 +303,11 @@ func (h *handlers) topics(w http.ResponseWriter, r *http.Request) {
 		read[g.Topic] += g.Rate
 		readers[g.Topic]++
 	}
+	lv, err := c.levelsOf(r.Context(), v, in, nil)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
 	usual := c.usualForList(v)
 	declared := c.declaredTopics()
 	items := make([]topicOut, 0, len(v.Topology.Topics))
@@ -316,6 +324,7 @@ func (h *handlers) topics(w http.ResponseWriter, r *http.Request) {
 		}
 		o := summarizeTopic(tp, snap)
 		o.Team, o.Tags, o.Critical = owner, entry.Tags, critical[tp.Name]
+		o.Level = levelOfTopic(lv, tp.Name)
 		o.Family = families.Topic(tp.Name)
 		o.Bytes, o.Lag, o.LagUnreadable = stored[tp.Name], lags[tp.Name], unread[tp.Name]
 		rated := o.Rate != nil
@@ -697,7 +706,21 @@ func (h *handlers) topic(w http.ResponseWriter, r *http.Request) {
 	summary.Nature, summary.DeclaredBy = declared.natureOf(tp), declared.declaredBy(tp.Name)
 	summary.Team = h.reg.teamsNow().Topic(tp.Name)
 	summary.Usual = c.usualFor(v).topic(tp.Name)
+	// Live, the levels are the memo of the cycle: the input only serves the computation at a past date.
 	var err error
+	lv, live := c.liveLevels(v)
+	if !live {
+		in, err := c.input(r.Context(), v)
+		if err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+		if lv, err = c.levelsOf(r.Context(), v, in, nil); err != nil {
+			h.s.Fail(w, r, err)
+			return
+		}
+	}
+	summary.Level = levelOfTopic(lv, tp.Name)
 	if summary.Critical, err = h.isCritical(r, c.Cfg.ID, store.CriticalTopic, tp.Name); err != nil {
 		h.s.Fail(w, r, err)
 		return

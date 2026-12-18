@@ -1,6 +1,9 @@
 // What the home screen of the fleet needs to word and link a line, shared by its blocks, its detail and its next actions.
 // Nothing here orders or counts: the server did (GET /api/v1/fleet).
 import type { FleetAction, FleetCounts, FleetItem, FleetLine, FleetSummary, Issue } from './api';
+import { clusterLevel } from './level.ts';
+import { isLostState } from './fleetSummary.ts';
+export { clusterLevel };
 import { issueTitle, itemPath } from './issues';
 import { t, type Key } from './i18n';
 import type { Picto } from './pictos';
@@ -14,11 +17,12 @@ export type FleetLevel = (typeof FLEET_LEVELS)[number];
 /** The level of a line of a block: a risk is "to come", a problem has its severity. */
 export const lineLevel = (l: FleetLine): FleetLevel => (l.class === 'risk' ? 'upcoming' : l.severity);
 
+
 /** The cluster is read (ok): only then do the counts mean something. */
 export const isRead = (c: FleetItem): boolean => c.state === 'ok';
 
 /** The cluster cannot be seen: it is not said ill, it is not known. */
-export const isUnseen = (c: FleetItem): boolean => c.state === 'unreachable' || c.state === 'never' || c.state === 'failed';
+export const isUnseen = (c: FleetItem): boolean => isLostState(c.state);
 
 /** The problems of a cluster, without the risks to come. */
 export const problemCount = (n: FleetCounts): number => n.severe + n.warn + n.info;

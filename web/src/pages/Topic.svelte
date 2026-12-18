@@ -41,6 +41,7 @@
   import Summary from './topic/Summary.svelte';
   import TopicFuture, { futureOf } from '../components/TopicFuture.svelte';
   import { topicState, type Say } from '../lib/topics/state';
+  import { levelOf } from '../lib/level';
   import type { Etat } from '../lib/frame.svelte';
   import Screen from '../components/frame/Screen.svelte';
   import PanelTabs from '../components/frame/PanelTabs.svelte';
@@ -324,6 +325,7 @@
         tour: topic.tour ? { read: topic.tour.read, total: topic.tour.total, eta: shortTime(topicAt + topic.tour.eta) } : undefined,
         leaderless: leaderless.map((x, i) => ({ id: x.id, readAt: i === 0 && lone ? shortTime(lone) : undefined })),
         future: held,
+        level: levelOf(topic.summary).niveau,
       },
       say,
     );

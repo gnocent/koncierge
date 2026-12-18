@@ -5,8 +5,8 @@ Comment les topics d'un cluster sont groupés par nom, et quels groupes comptent
 ## Ce qu'elles montrent
 
 Une **famille** est un ensemble de topics qui partagent le début de leur nom. L'écran dessine un bloc par famille : la surface
-suit la mesure choisie dans « Surface selon » (taille, débit produit, débit lu, retard, croissance), la couleur dit la santé
-(saine, sous-répliquée, hors ligne ou sous `min.insync.replicas`). La surface en taille compte les partitions à une date
+suit la mesure choisie dans « Surface selon » (taille, débit produit, débit lu, retard, croissance), la couleur dit le niveau
+(sain, à surveiller si sous-répliquée, à traiter si hors ligne ou sous `min.insync.replicas`, sans mesure). La surface en taille compte les partitions à une date
 passée : les octets ne sont connus qu'en direct.
 
 Une bande en haut compte ce qui est **Produit** et ce qui est **Lu**, additionnés par famille (un topic lu par deux groupes

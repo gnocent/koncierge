@@ -21,7 +21,7 @@ test('a lost machine is one line, and is seen from far away on the map', async (
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b perdue');
   await expect(issue(page, 'machine_lost')).toContainText('125 partitions touchées');
   await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'severe');
-  await expect(page.getByTestId('verdict')).toContainText('1 problème grave');
+  await expect(page.getByTestId('verdict')).toContainText('1 problème à traiter');
   await expect(page.getByTestId('map-machine-kafka-b')).toHaveAttribute('data-lost', 'true');
   await expect(page.getByTestId('map-machine-kafka-b')).toContainText('machine perdue');
   for (const id of [5, 6, 7, 8]) {
@@ -96,7 +96,7 @@ test('a lost broker is never "nothing severe"', async ({ page }) => {
   });
   await page.goto('/c/demo');
   await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'severe');
-  await expect(page.getByTestId('verdict')).not.toContainText('Rien de grave');
+  await expect(page.getByTestId('verdict')).not.toContainText('Rien à traiter');
   await expect(issue(page, 'broker_lost')).toContainText('depuis 10 min');
 });
 
@@ -395,7 +395,7 @@ test('when the machine is back the view is calm', async ({ page }) => {
   const s = await scenario(page);
   await page.goto(`/c/demo?at=${after(s)}`);
   await expect(page.getByTestId('verdict')).toHaveAttribute('data-tone', 'calm');
-  await expect(page.getByTestId('verdict')).toContainText('Rien de grave');
+  await expect(page.getByTestId('verdict')).toContainText('Rien à traiter');
   await expect(issue(page, 'machine_lost')).toHaveCount(0);
   await expect(issue(page, 'replicas_out_of_isr')).toHaveCount(0);
   await expect(page.getByTestId('map-machine-kafka-b')).toHaveAttribute('data-lost', 'false');
@@ -537,7 +537,7 @@ test('the words come in both languages', async ({ page }) => {
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b perdue');
   await prefs(page).lang('en');
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b lost');
-  await expect(page.getByTestId('verdict')).toContainText('1 severe issue');
+  await expect(page.getByTestId('verdict')).toContainText('1 issue to handle');
   await prefs(page).lang('fr');
   await expect(issue(page, 'machine_lost')).toContainText('Machine kafka-b perdue');
 });

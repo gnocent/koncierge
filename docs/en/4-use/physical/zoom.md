@@ -5,7 +5,7 @@ The pages that open when you zoom on one place of the map.
 ## Rack and machine
 
 Both pages open on **Description**. Under the title, a line of identity (a rack: its machines and brokers; a machine: its rack,
-its brokers) and a band of five indicators (load, what is written and read, lag, size, balance) are the same in every pane.
+its brokers) and a band of five indicators (load, what is written and read, lag, size, balance) are the same in every pane. It is the one band of the product: tiles of at least 150 px, folding on two equal rows at 1280 px when the right column is open; a click anywhere on a tile leads where its arrow leads; and on the sheet of an object that is Healthy or To watch, no tile is coloured graver than the object.
 
 A **rack** page has two panes:
 
@@ -32,7 +32,7 @@ Seven panes, and an action bar (**Ready to restart?**, **Simulate the loss of br
 **Move its replicas**, **Drain this broker**, Photo, Annotate). The page opens on **Description**; **Activity** is its
 second pane. Above the panes, on all of them, its identity (rack, machine, version, leaders and followers) and five
 indicators: the load of its machine, what is written and read, the replicas out of ISR, the disk, and its balance
-against the other brokers.
+against the other brokers. The identity and the band take at most 120 px, so that **Go and see** stays above the fold.
 
 - **Description**: what the broker is. **Where it sits** (its rack, its machine, its neighbours), **What it carries** (its
   topics, the area follows the size on disk, the tint the share of leaders), its **Disks** (one log directory per row), its

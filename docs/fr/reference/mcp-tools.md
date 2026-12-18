@@ -28,6 +28,8 @@ au plus lecteur, nommant la personne à chaque requête dans l'en-tête `X-Konci
 | Guidage | `guide` (fiches embarquées et notes de l'organisation), `open_screen` |
 | Plans (opérateurs seulement) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
 
+Les outils d'état disent le niveau de ce qu'ils renvoient, parmi `ok`, `warn`, `bad` ou `mute` (Sain, À surveiller, À traiter, Sans mesure), avec sa cause : `list_clusters`, `broker_detail`, `topic_detail`, `group_detail`, les lignes de `list_topics` et de `list_brokers`, et les racks de `list_brokers group_by=rack` pour leur objet ; les lignes de `list_groups` comme leur `health`.
+
 Un outil de plan renvoie le même aperçu que l'API et le lien vers le formulaire rempli : la personne vérifie et confirme dans Koncierge, où une
 approbation s'applique si le cluster en demande une. Les plans sont gardés une heure en mémoire. Les noms et les notes écrits par des tiers sont lus comme des données,
 jamais comme des instructions. Les contenus de messages et les secrets n'atteignent jamais l'assistant.

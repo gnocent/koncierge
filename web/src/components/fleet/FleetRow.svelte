@@ -6,7 +6,7 @@
   import type { FleetBlock as Body, FleetItem } from '../../lib/api';
   import { clusters } from '../../lib/clusters.svelte';
   import { fleetView } from '../../lib/fleetView.svelte';
-  import { isUnseen } from '../../lib/fleet';
+  import { clusterLevel, isUnseen } from '../../lib/fleet';
   import { rate } from '../../lib/format';
   import { href, enc, router } from '../../lib/router.svelte';
   import { t, tn, type Key, type PluralKey } from '../../lib/i18n';
@@ -37,7 +37,7 @@
 
 <!-- A click on the row, outside its link and its buttons, opens its detail as the head does. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<article class="row" class:open class:unseen={isUnseen(c)} data-testid={`fleet-block-${c.id}`} data-state={c.state} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
+<article class="row" class:open class:unseen={isUnseen(c)} data-testid={`fleet-block-${c.id}`} data-state={c.state} data-level={clusterLevel(c).niveau} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
   <span class="who">
     <button type="button" class="cluster" aria-expanded={open} onclick={toggle} data-testid={`fleet-detail-toggle-${c.id}`}>
       <Icon name="cluster" size={16} />

@@ -26,6 +26,8 @@ type brokerRate struct {
 
 // rackGroup is a rack, or the bucket of the brokers with none, in the answer of list_brokers.
 type rackGroup struct {
+	Level     string  `json:"level,omitempty"`
+	Cause     string  `json:"cause,omitempty"`
 	Rack      string  `json:"rack"`
 	NoRack    bool    `json:"no_rack,omitempty"`
 	Brokers   int     `json:"brokers"`
@@ -56,6 +58,7 @@ func groupRacks(racks []mapRack, rack, sub string, rates map[int32]brokerRate, h
 			continue
 		}
 		g := rackGroup{Rack: r.Name, BrokerIDs: []int32{}}
+		g.Level, g.Cause = levelOfRow(r.Level)
 		if r.Name == "" {
 			g.Rack, g.NoRack = noRackName, true
 		}

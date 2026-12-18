@@ -40,7 +40,7 @@ Made for those who run Kafka: administrators, SREs and power users.
 
 ## A look inside
 
-**The two-minute tour**: [watch the video](https://github.com/gnocent/koncierge/releases/download/v0.40.0/koncierge-demo.mp4), shot on the simulated demo.
+**The two-minute tour**: [watch the video](https://github.com/gnocent/koncierge/releases/download/v0.42.0/koncierge-demo.mp4), shot on the simulated demo.
 
 **One cluster, as it stands.** Racks, hosts, brokers, disks and partitions, with the risks first.
 
@@ -133,16 +133,17 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.41, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
-TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.41 were checked by the full test
+Version 0.42, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
+TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.42 were checked by the full test
 suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench. It has not run
 on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- One verdict per object from one screen to the next, one scale of levels, one design of the indicator strip.
 - A `/metrics` endpoint and an authenticated webhook.
+- Voice input for the assistant.
+- A dashboard of your own, composed with the assistant.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
 questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.

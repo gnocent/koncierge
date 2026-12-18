@@ -6,7 +6,7 @@ The page of one group; the reading of one topic by the group opens under it. Six
 
 - **Activity**: the alerts first (lost coordinator, blocked partitions, the verdict when it is not healthy, manual management,
   the banner of rebalances), an identity line (state, protocol, strategy, members and machines, topics read, partitions,
-  coordinator), a band of five tiles (Load, In and out, Lag, Size, Balance, each with its small curve) and the thread: one
+  coordinator), a band of five tiles (Load, In and out, Lag, Size, Balance, each with its small curve; the band is the common one: a tile is never coloured graver than the group when it is Healthy or To watch, and a click anywhere on it leads where its arrow leads) and the thread: one
   shared time axis and five lanes. **Flow**: what is produced in the topics read above the axis, what the group reads mirrored
   below, the lag between them, and the read ribbon that splits towards the machines. **Topics read**: one line per topic,
   tinted by its lag; click one to isolate it. **Members**: one line per member, grouped by machine, tinted by the rate read,

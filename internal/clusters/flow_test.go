@@ -40,7 +40,7 @@ func TestFlowRoute(t *testing.T) {
 	if g := byID["gf:billing"]; g.State != diag.StateOK || g.Members != 2 {
 		t.Errorf("billing: %+v", g)
 	}
-	if g := byID["gf:analytics"]; g.State != diag.StateBad || g.Delay != nil {
+	if g := byID["gf:analytics"]; g.State != diag.StateWarn || g.Delay != nil {
 		t.Errorf("analytics, stopped: %+v", g)
 	}
 	var topic diag.Flow
@@ -110,8 +110,8 @@ func TestFirstSampleIsNoAlarm(t *testing.T) {
 	}
 	for _, n := range f.Groups {
 		if n.Name == "analytics" {
-			if n.State != diag.StateBad {
-				t.Errorf("a stopped group stays in trouble: %+v", n)
+			if n.State != diag.StateWarn {
+				t.Errorf("a stopped group with a lag stays to watch: %+v", n)
 			}
 		} else if n.State == diag.StateBad {
 			t.Errorf("%s in trouble at the first sample: %+v", n.Name, n)
@@ -208,7 +208,7 @@ func TestTopicGroupsRoute(t *testing.T) {
 		t.Fatalf("orders: %d %+v", status, live)
 	}
 	a, b := live.Items[0], live.Items[1]
-	if a.Group != "analytics" || a.Health != diag.StateBad || a.State != "Empty" || a.Members != 0 || a.Lag == nil || *a.Lag <= 0 {
+	if a.Group != "analytics" || a.Health != diag.StateWarn || a.State != "Empty" || a.Members != 0 || a.Lag == nil || *a.Lag <= 0 {
 		t.Errorf("analytics, stopped, first: %+v", a)
 	}
 	if b.Group != "billing" || b.Health != diag.StateOK || b.Members != 2 || b.Behind == nil {

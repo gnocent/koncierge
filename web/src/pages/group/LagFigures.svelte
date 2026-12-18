@@ -7,7 +7,7 @@
   import { t, type Key } from '../../lib/i18n';
   import { enc } from '../../lib/router.svelte';
   import { tip } from '../../lib/tip';
-  import { proofText, verdictTone, verdictWord } from '../../lib/verdict';
+  import { proofText, groupTone, verdictWord } from '../../lib/verdict';
   import { catchView } from '../../lib/catchup';
   import { coincidesView, drainView, retentionView, trendView } from '../../lib/lagtrendText';
   import CurveIcon from '../../components/CurveIcon.svelte';
@@ -45,7 +45,7 @@
 </script>
 
 {#if verdict}
-  <div class="verdict {verdictTone(verdict.name)}" role="group" aria-label={t('verdict.label')} data-testid="group-verdict" data-verdict={verdict.name}>
+  <div class="verdict {groupTone(group.summary)}" role="group" aria-label={t('verdict.label')} data-testid="group-verdict" data-verdict={verdict.name}>
     <span class="name" data-testid="group-verdict-name">{verdictWord(verdict.name)}</span>
     <div>
       <ul>

@@ -128,6 +128,12 @@ func silentIssue(kind string, agents []SilentAgent, keep bool) (Issue, bool) {
 		slices.Sort(iss.Objects)
 	}
 	iss.Focus.Brokers = brokersOf(agents)
+	iss.Levels = brokerLevels(LevelWarn, iss.Focus.Brokers)
+	if kind != KindAgentSilent { // the agents are hosts: machines
+		for _, a := range agents {
+			iss.Levels = append(iss.Levels, ObjLevel{ObjMachine, a.Name, LevelWarn})
+		}
+	}
 	if kind == KindAgentSilent {
 		iss.Counts.Brokers = len(agents)
 	} else if len(agents) == 1 {
@@ -138,15 +144,18 @@ func silentIssue(kind string, agents []SilentAgent, keep bool) (Issue, bool) {
 
 func threadsIssue(idle map[int32]float64) (Issue, bool) {
 	var items []Item
+	var levels []ObjLevel
 	severity := Warn
 	var ids []int32
 	for id, v := range idle {
 		if v >= idleWarn {
 			continue
 		}
+		state := LevelWarn
 		if v < idleSevere {
-			severity = Severe
+			severity, state = Severe, LevelBad
 		}
+		levels = append(levels, ObjLevel{ObjBroker, strconv.Itoa(int(id)), state})
 		items = append(items, Item{Name: strconv.Itoa(int(id)), Value: int64(v*100 + 0.5)})
 		ids = append(ids, id)
 	}
@@ -159,7 +168,7 @@ func threadsIssue(idle map[int32]float64) (Issue, bool) {
 	})
 	total := len(items)
 	slices.Sort(ids)
-	return Issue{ID: KindThreadsSaturated, Kind: KindThreadsSaturated, Severity: severity, Focus: Focus{Brokers: ids},
+	return Issue{ID: KindThreadsSaturated, Kind: KindThreadsSaturated, Severity: severity, Levels: levels, Focus: Focus{Brokers: ids},
 		Counts: Counts{Brokers: total}, Items: items[:min(total, maxItems)], Total: total}, true
 }
 
@@ -185,6 +194,11 @@ func hostDiskIssue(fs []HostFS) (Issue, bool) {
 	var ids []int32
 	hosts := map[string]bool{}
 	for i, f := range full {
+		state := LevelWarn
+		if f.Used > hostDiskSevere {
+			state = LevelBad
+		}
+		iss.Levels = append(iss.Levels, hostLevels(f.Host, f.Brokers, state)...)
 		if i < maxItems {
 			iss.Items = append(iss.Items, Item{Name: f.Host + " " + f.Mount, Value: int64(f.Used*100 + 0.5)})
 		}
@@ -197,4 +211,12 @@ func hostDiskIssue(fs []HostFS) (Issue, bool) {
 		iss.Focus.Machine = full[0].Host
 	}
 	return iss, true
+}
+
+// hostLevels is the host as a machine and the brokers that run on it, at one state.
+func hostLevels(host string, brokers []int32, state string) []ObjLevel {
+	if state == "" {
+		return nil
+	}
+	return append([]ObjLevel{{ObjMachine, host, state}}, brokerLevels(state, brokers)...)
 }

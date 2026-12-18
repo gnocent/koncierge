@@ -123,7 +123,7 @@ test('the five counts of Droits are the first row, each a link to the first func
   const row = page.getByTestId('rights-counts');
   await expect(row).toBeVisible();
   for (const k of ['complete', 'degraded', 'closed', 'unknown', 'shut']) await expect(row.getByTestId(`rights-count-${k}`)).toBeVisible();
-  const href = (await page.getByTestId('rights-count-complete').getAttribute('href')) ?? '';
+  const href = (await page.getByTestId('rights-count-complete').locator('a.go').getAttribute('href')) ?? '';
   const target = href.split('#')[1];
   expect(target).toMatch(/^rights-fn-/);
   await page.getByTestId('rights-count-complete').click();

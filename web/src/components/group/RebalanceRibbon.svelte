@@ -79,7 +79,7 @@
   .stroke { position: absolute; top: 4px; bottom: 4px; min-width: 4px; border-radius: var(--r1); }
   .stroke.open { background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 45%) 0 3px, transparent 3px 6px); }
   .stroke:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
-  .k-first { background-color: var(--grey); }
+  .k-first { background-color: var(--mute); }
   .k-joined { background-color: var(--series-4); }
   .k-left { background-color: var(--series-3); }
   .k-both { background-color: var(--series-5); }

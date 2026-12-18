@@ -72,9 +72,9 @@ test.describe('en cours, tableau', () => {
     await expect(page.getByTestId('alert').first()).toBeVisible({ timeout: 45_000 });
     const legend = page.getByTestId('alerts-legend');
     await expect(legend).toHaveCount(1);
-    await expect(legend).toContainText('grave');
+    await expect(legend).toContainText('à traiter');
     await expect(legend).toContainText('à surveiller');
-    await expect(legend).toContainText('source muette');
+    await expect(legend).toContainText('sans mesure');
     await expect(legend).toContainText('Flèche : encore ouverte');
     await view(page, 'alerts-as-table');
     await expect(page.getByTestId('alerts-legend')).toHaveCount(0);

@@ -5,8 +5,8 @@ How the topics of a cluster are grouped by name, and which groups matter.
 ## What it shows
 
 A **family** is a set of topics that share the start of their name. The screen draws one block per family: the area follows the
-measure chosen in "Area by" (size, produced rate, read rate, lag, growth), the colour says the health (healthy, under-replicated,
-offline or under `min.insync.replicas`). The area in size counts partitions at a past date: bytes are known live only.
+measure chosen in "Area by" (size, produced rate, read rate, lag, growth), the colour says the level (healthy, to watch when under-replicated,
+to handle when offline or under `min.insync.replicas`, no measure). The area in size counts partitions at a past date: bytes are known live only.
 
 A band on top counts what is **Produced** and what is **Read**, added up by family (a topic read by two groups counts twice), the
 busiest family, the families with a single topic, the topics with **no reader**, and the under-replicated partitions.

@@ -55,17 +55,17 @@ test('the tab is there when the cluster declares a registry, and only then', asy
 test('the band holds six indicators, the level and the mode on their tiles', async ({ page }) => {
   await page.goto('/c/atelier/schemas?as=table');
   await expect(page.getByTestId('schemas-indicators').locator(':scope > *')).toHaveCount(6);
-  await expect(page.getByTestId('schemas-ind-subjects').locator('.valeur')).toHaveText('8');
+  await expect(page.getByTestId('schemas-ind-subjects').locator('.fig')).toHaveText('8');
   await expect(page.getByTestId('schemas-global-detail')).toContainText('hérité');
-  await expect(page.getByTestId('schemas-mode')).toHaveAttribute('href', /\/events\?kind=schema/);
-  await expect(page.getByTestId('schemas-ind-changed')).toHaveAttribute('href', /only=changed/);
+  await expect(page.getByTestId('schemas-mode').locator('a.go')).toHaveAttribute('href', /\/events\?kind=schema/);
+  await expect(page.getByTestId('schemas-ind-changed').locator('a.go')).toHaveAttribute('href', /only=changed/);
 });
 
 test('the subjects are listed with their type, their last version and their level, and the filter narrows them', async ({ page }) => {
   await page.goto('/c/atelier/schemas?as=table');
   await expect(rows(page)).toHaveCount(8);
-  await expect(page.getByTestId('schemas-global').locator('.valeur')).toHaveText('BACKWARD');
-  await expect(page.getByTestId('schemas-mode').locator('.valeur')).toHaveText('READWRITE');
+  await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD');
+  await expect(page.getByTestId('schemas-mode').locator('.fig')).toHaveText('READWRITE');
   await expect(page.getByTestId('schemas-range')).toContainText('1–8 sur 8');
   await expect(row(page, 'orders-value')).toContainText('Avro');
   await expect(row(page, 'orders-value')).toContainText('v2');
@@ -414,7 +414,7 @@ test('the level of a subject is changed through its preview, shown in the journa
 test('the global level is changed from the top of the screen, and the subjects that follow it follow', async ({ page }) => {
   try {
     await page.goto('/c/atelier/schemas?as=table');
-    await expect(page.getByTestId('schemas-global').locator('.valeur')).toHaveText('BACKWARD');
+    await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD');
     await page.getByTestId('schemas-global-action').click();
     await expect(page.getByTestId('action-panel')).toContainText('Niveau de compatibilité global');
     await expect(page.getByTestId('action-help')).toContainText('ni aux subjects qui ont leur propre niveau');
@@ -428,7 +428,7 @@ test('the global level is changed from the top of the screen, and the subjects t
     await page.screenshot({ path: 'test-results/schemas/level-global.png' });
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('action-panel')).toHaveCount(0);
-    await expect(page.getByTestId('schemas-global').locator('.valeur')).toHaveText('BACKWARD_TRANSITIVE');
+    await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD_TRANSITIVE');
     // The subjects that follow it do; the one that has its own level keeps it.
     await expect(row(page, 'orders-value').getByTestId('schema-row-level')).toHaveText('BACKWARD_TRANSITIVE');
     await expect(row(page, 'audit-log-value').getByTestId('schema-row-level')).toHaveText('FULL');
@@ -436,7 +436,7 @@ test('the global level is changed from the top of the screen, and the subjects t
     await restore(page, { level: 'BACKWARD' });
   }
   await page.goto('/c/atelier/schemas?as=table');
-  await expect(page.getByTestId('schemas-global').locator('.valeur')).toHaveText('BACKWARD');
+  await expect(page.getByTestId('schemas-global').locator('.fig')).toHaveText('BACKWARD');
   await expect(row(page, 'orders-value').getByTestId('schema-row-level')).toHaveText('BACKWARD');
 });
 

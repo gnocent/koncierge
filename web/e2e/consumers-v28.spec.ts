@@ -669,12 +669,12 @@ test.describe('step 8a: the band of the groups', () => {
     await expect(page.getByTestId('summary-groups')).toContainText(/\d+ actifs? · \d+ arrêtés? · \d+ inactifs?/);
     await expect(page.getByTestId('summary-lag-detail')).toContainText('le plus en retard : ');
     await expect(page.getByTestId('summary-trouble-detail')).toContainText(/analytics \([^)]+\)/);
-    await expect(page.getByTestId('summary-idle').locator('.valeur')).toHaveText(/^\d+ consumer groups?$/);
+    await expect(page.getByTestId('summary-idle').locator('.fig')).toHaveText(/^\d+ consumer groups?$/);
     await expect(page.getByTestId('summary-types').locator('b')).toHaveText(/^\d+ classic/);
     const counts = ((await (await page.request.get('/api/v1/clusters/banc/groups?limit=1')).json()) as { counts: { verdict: Record<string, number> } }).counts.verdict;
     const troubled = ['retention', 'stuck', 'stopped', 'hot_partition', 'slow'].reduce((n, v) => n + counts[v], 0);
     expect(troubled).toBeGreaterThanOrEqual(1);
-    await expect(page.getByTestId('summary-trouble').locator('.valeur')).toHaveText(`${troubled} consumer group${troubled > 1 ? 's' : ''}`);
+    await expect(page.getByTestId('summary-trouble').locator('.fig')).toHaveText(`${troubled} consumer group${troubled > 1 ? 's' : ''}`);
     await expect(page.getByTestId('summary-trouble')).toContainText('analytics');
   });
 
@@ -686,8 +686,8 @@ test.describe('step 8a: the band of the groups', () => {
     page.on('request', (r) => r.url().includes('/grid?') && r.url().includes('kind=group_commit') && grids.push(r.url()));
     await page.goto(`/c/${REPLAY}/org?tab=groups`);
     const lag = page.getByTestId('summary-lag');
-    await expect(lag.locator('.valeur')).toContainText('≈', { timeout: 60_000 });
-    await lag.locator('.valeur').hover();
+    await expect(lag.locator('.fig')).toContainText('≈', { timeout: 60_000 });
+    await lag.locator('.fig').hover();
     await expect(page.locator('#tip-bubble')).toContainText('débit lu moyen de la période');
     await expect(page.locator('#tip-bubble')).toContainText('messages de retard');
     // The band is read again every 10 s live: the mean of the period is not.

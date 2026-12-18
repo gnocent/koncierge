@@ -41,7 +41,7 @@
     gap: var(--s1) var(--s2);
     font-size: var(--t2);
     color: var(--muted);
-    margin-bottom: var(--s2);
+    margin-bottom: var(--s1);
     min-width: 0;
     overflow-wrap: anywhere;
   }

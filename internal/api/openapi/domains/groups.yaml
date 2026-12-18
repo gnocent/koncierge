@@ -1226,6 +1226,8 @@ components:
             partitions: {type: integer, description: Those of the topics it reads.}
             rate: {type: number, description: What it reads of them in msg/s.}
             health: {type: string, enum: [ok, warn, bad], description: Its worst position.}
+            level:
+              $ref: "#/components/schemas/Level"
             topics_by_lag:
               type: array
               description: Up to 5 of the topics it reads, the most behind first. A list only.

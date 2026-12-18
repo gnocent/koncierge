@@ -59,6 +59,7 @@ func emptiedIssue(in Input) (Issue, bool) {
 	}
 	teams := in.ownersOf(KindGroupEmptied, nameSeq(items))
 	objects := in.objectsOf(items)
+	all := names(items)
 	items, n := sortItems(items)
-	return Issue{ID: KindGroupEmptied, Kind: KindGroupEmptied, Severity: Warn, Focus: Focus{Groups: names(items)}, Items: items, Total: n, Teams: teams, Objects: objects}, true
+	return Issue{ID: KindGroupEmptied, Kind: KindGroupEmptied, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, all), Focus: Focus{Groups: names(items)}, Items: items, Total: n, Teams: teams, Objects: objects}, true
 }

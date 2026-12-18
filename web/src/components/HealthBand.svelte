@@ -46,7 +46,7 @@
 >
   <defs>
     <pattern id="hatch" width="1" height="6" patternUnits="userSpaceOnUse">
-      <path d="M0 6 L1 0" stroke="var(--grey)" stroke-width="0.4" vector-effect="non-scaling-stroke" />
+      <path d="M0 6 L1 0" stroke="var(--mute)" stroke-width="0.4" vector-effect="non-scaling-stroke" />
     </pattern>
   </defs>
   <rect x="0" y="0" width={w} {height} fill="var(--surface-2)" />

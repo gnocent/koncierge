@@ -5,7 +5,7 @@ La page d'un topic : sept volets. Elle s'ouvre sur **Activité**.
 ## Volets
 
 - **Activité** : une ligne d'identité (partitions, facteur de réplication, min ISR, rétention, dernier message, lecteurs), un
-  bandeau de cinq tuiles (Charge, Entrant et sortant, Retard, Taille, Équilibre) et le fil : un axe de temps partagé, un
+  bandeau de cinq tuiles (Charge, Entrant et sortant, Retard, Taille, Équilibre ; c'est le bandeau commun : une tuile n'est jamais colorée plus grave que le topic quand il est Sain ou À surveiller, et un clic n'importe où sur elle mène où mène sa flèche) et le fil : un axe de temps partagé, un
   curseur qui lit tous les couloirs à la même heure, et quatre couloirs. **Flux** : le débit produit en haut, le débit lu par
   le consumer group suivi en miroir, la lentille du retard entre les deux et la bande du débit habituel à cette heure.
   **Lecteurs** : une ligne par consumer group, teintée par son retard ; cliquez une ligne pour la suivre dans le Flux ;

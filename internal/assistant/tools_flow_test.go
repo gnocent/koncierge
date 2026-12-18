@@ -30,7 +30,7 @@ func TestFlowToolZoomsAndFiltersTheTrouble(t *testing.T) {
 			analytics = m
 		}
 	}
-	if analytics == nil || analytics["state"] != "bad" || analytics["worst_topic"] != "orders" || !strings.Contains(analytics["trouble"].(string), "1 of 1") {
+	if analytics == nil || analytics["state"] != "warn" || analytics["worst_topic"] != "orders" || !strings.Contains(analytics["trouble"].(string), "1 of 1") {
 		t.Errorf("analytics: %v", analytics)
 	}
 	// Only what is in trouble.

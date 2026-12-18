@@ -12,6 +12,7 @@ import { duration, num } from './format';
 import { t, tn } from './i18n';
 import { lagSeconds, readRef, type ReadRef } from './lagtime';
 import { lastAdvanceOf, verdictWord } from './verdict';
+import { troubleLevel } from './level';
 import { bytesPerSecond } from './volume';
 
 /** The verdicts that are neither good order, nor a group that does nothing, nor one that is not known: the ones in trouble. */
@@ -164,7 +165,8 @@ export function groupsBlocks(f: GroupsFigures, at: number | undefined): SummaryB
     {
       key: 'trouble',
       picto: 'caution',
-      label: t('groups.band.trouble'),
+      // The word of the worst level served among them: to watch when none is to handle (a stopped group with a lag, choice A).
+      label: troubleLevel({ trouble: f.trouble }) === 'warn' ? t('groups.band.troubleWatch') : t('groups.band.trouble'),
       value: troubled === undefined ? undefined : tn('groups.band.count', troubled),
       detail: troubled
         ? named(
@@ -217,7 +219,7 @@ export function groupsIndicators(f: GroupsFigures, at: number | undefined, href:
   const members = counts ? (counts.state?.Empty ?? 0) : undefined;
   const level = (key: string): Indicateur['niveau'] => {
     if (!counts) return undefined;
-    if (key === 'trouble') return (blocks.find((b) => b.key === key)?.value ?? '').startsWith('0') ? 'ok' : 'bad';
+    if (key === 'trouble') return (blocks.find((b) => b.key === key)?.value ?? '').startsWith('0') ? 'ok' : troubleLevel(f);
     return undefined;
   };
   const out: Indicateur[] = blocks

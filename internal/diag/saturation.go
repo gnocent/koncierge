@@ -173,6 +173,7 @@ func saturationIssue(in Input) (Issue, bool) {
 	slices.SortFunc(soon, func(a, b DiskFill) int { return cmp.Or(cmp.Compare(a.Days, b.Days), cmp.Compare(a.Broker, b.Broker)) })
 	iss := Issue{ID: KindDiskSaturation, Kind: KindDiskSaturation, Severity: sev, Total: len(soon), Counts: Counts{Brokers: len(soon)}}
 	for i, f := range soon {
+		iss.Levels = append(iss.Levels, ObjLevel{ObjBroker, strconvID(f.Broker), StateOfSeverity(saturationSeverity(f.Days))})
 		if i < maxItems {
 			iss.Items = append(iss.Items, Item{Name: strconvID(f.Broker), Value: hours(f.Days), Timed: true})
 		}
@@ -204,6 +205,7 @@ func hostSaturationIssue(in AgentInput) (Issue, bool) {
 	var ids []int32
 	hosts := map[string]bool{}
 	for i, f := range soon {
+		iss.Levels = append(iss.Levels, hostLevels(f.Host, f.Brokers, StateOfSeverity(saturationSeverity(f.Days)))...)
 		if i < maxItems {
 			iss.Items = append(iss.Items, Item{Name: f.Host + " " + f.Mount, Value: hours(f.Days), Timed: true})
 		}

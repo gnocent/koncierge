@@ -332,6 +332,8 @@ type MapBroker struct {
 	Fenced bool `json:"fenced,omitempty"`
 	// Odd says in what the broker differs from its peers on the network (Identity.Odd): not a problem, a sign on the page and on the tile.
 	Odd []string `json:"odd,omitempty"`
+	// Level is the level of the broker (LevelsOf); absent until ApplyLevels.
+	Level *Level `json:"level,omitempty"`
 }
 
 // MapMachine is one physical host; Lost when all its brokers are.
@@ -339,6 +341,7 @@ type MapMachine struct {
 	Name    string      `json:"name"`
 	Lost    bool        `json:"lost"`
 	Brokers []MapBroker `json:"brokers"`
+	Level   *Level      `json:"level,omitempty"`
 }
 
 // MapRack is one rack; Lost when all its machines are.
@@ -346,6 +349,7 @@ type MapRack struct {
 	Name     string       `json:"name"`
 	Lost     bool         `json:"lost"`
 	Machines []MapMachine `json:"machines"`
+	Level    *Level       `json:"level,omitempty"`
 }
 
 // Map is the physical arrangement of a cluster with what each broker holds.
@@ -354,6 +358,31 @@ type Map struct {
 	Counts source.Counts `json:"counts"`
 	// MaxReplicas is the fullest broker, to scale the bars.
 	MaxReplicas int `json:"max_replicas"`
+}
+
+// ApplyLevels sets the level of every broker, machine and rack of the map (ok for an object that lv does not name).
+func (m *Map) ApplyLevels(lv Levels) {
+	lvl := func(l Level, ok bool) *Level {
+		if !ok {
+			l = Level{State: LevelOK}
+		}
+		return &l
+	}
+	for i := range m.Racks {
+		r := &m.Racks[i]
+		l, ok := lv.Racks[r.Name]
+		r.Level = lvl(l, ok)
+		for j := range r.Machines {
+			mc := &r.Machines[j]
+			l, ok := lv.Machines[mc.Name]
+			mc.Level = lvl(l, ok)
+			for k := range mc.Brokers {
+				b := &mc.Brokers[k]
+				l, ok := lv.Brokers[b.ID]
+				b.Level = lvl(l, ok)
+			}
+		}
+	}
 }
 
 // BuildMap counts what each broker holds and arranges them.

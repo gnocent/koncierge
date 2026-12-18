@@ -155,7 +155,7 @@
   .bar i {
     flex: 1;
     border-radius: var(--r1);
-    background: var(--warn, #c80);
+    background: var(--warn);
   }
   p {
     margin: var(--s1) 0;

@@ -217,10 +217,10 @@
     opacity: 1;
   }
   .msg.done {
-    border-left-color: var(--ok, #2e9e5b);
+    border-left-color: var(--ok);
   }
   .msg.block {
-    border-left-color: var(--bad, #c0392b);
+    border-left-color: var(--bad);
   }
   .msg.skip {
     background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 22%, transparent) 0 4px, transparent 4px 8px);
@@ -248,7 +248,7 @@
     border-radius: 999px;
   }
   .tag.bad {
-    color: var(--bad, #c0392b);
+    color: var(--bad);
     border-color: currentColor;
   }
   .tag.warn {
@@ -281,10 +281,10 @@
     border-left-width: 4px;
   }
   p.key i.done {
-    border-left-color: var(--ok, #2e9e5b);
+    border-left-color: var(--ok);
   }
   p.key i.block {
-    border-left-color: var(--bad, #c0392b);
+    border-left-color: var(--bad);
   }
   p.key i.skip {
     background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 30%, transparent) 0 4px, transparent 4px 8px);

@@ -38,18 +38,19 @@ test('placeIssues counts the others', () => {
   assert.equal(r.others, 2);
 });
 
-test('state: lost is bad, the worst severity wins, none is ok', () => {
+test('state: lost is bad; the level served gives the rest; the problems only give the count', () => {
   assert.equal(placeState({ scope: 'rack', lost: true, own: [] }, say).texte, 'phys.place.state.lost');
   assert.equal(placeState({ scope: 'rack', lost: true, own: [] }, say).niveau, 'bad');
   // Lost, its pill says so: the count of its problems does not take its place.
   assert.equal(placeState({ scope: 'rack', lost: true, own: [issue('warn', {})] }, say).court, undefined);
-  const e = placeState({ scope: 'rack', lost: false, own: [issue('warn', {}), issue('severe', {})] }, say);
+  const e = placeState({ scope: 'rack', lost: false, own: [issue('warn', {}), issue('severe', {})], level: { state: 'bad', cause: 'disk_full' } }, say);
   assert.equal(e.niveau, 'bad');
   assert.equal(e.texte, 'phys.place.state.bad');
   assert.equal(e.court, 'phys.place.state.short');
-  assert.equal(placeState({ scope: 'machine', lost: false, own: [issue('info', {}), issue('warn', {})] }, say).niveau, 'warn');
-  const ok = placeState({ scope: 'machine', lost: false, own: [] }, say);
+  assert.equal(placeState({ scope: 'machine', lost: false, own: [issue('info', {}), issue('warn', {})], level: { state: 'warn' } }, say).niveau, 'warn');
+  const ok = placeState({ scope: 'machine', lost: false, own: [], level: { state: 'ok' } }, say);
   assert.equal(ok.niveau, 'ok');
   assert.equal(ok.court, undefined);
-  assert.equal(placeState({ scope: 'machine', lost: false, own: [issue('info', {})] }, say).niveau, 'ok');
+  // The problems no longer decide the level: severe problems without a served level do not make it bad, and it is never ok by default.
+  assert.equal(placeState({ scope: 'machine', lost: false, own: [issue('severe', {})] }, say).niveau, 'mute');
 });

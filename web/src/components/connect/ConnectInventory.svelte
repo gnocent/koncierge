@@ -131,10 +131,10 @@
   .bar i {
     flex: 1;
     border-radius: var(--r1);
-    background: var(--ok, #3a8);
+    background: var(--ok);
   }
   .bar i.bad {
-    background: var(--warn, #c80);
+    background: var(--warn);
   }
   ul {
     list-style: none;

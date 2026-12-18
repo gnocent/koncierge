@@ -255,11 +255,12 @@ test('the bar of the view chooses the map or the evolution in the address, and n
   await expect(page.getByTestId('cluster-map')).toBeVisible();
 });
 
-test('the six blocks: one line at 1280 px under the bar, and neither the band nor the map overflows', async ({ page }) => {
+test('the six blocks: tiles of 150 px at least, one or two even rows at 1280 px under the bar, and neither the band nor the map overflows', async ({ page }) => {
   await page.goto('/c/banc');
   await expect(page.getByTestId('summary-brokers')).toContainText('12 en ligne');
+  // Criterion 6 of the plan 0.42: a tile keeps 150 px at 1280 px, beyond that the band makes two even rows (checked by expectSummaryBand).
   await expectSummaryBand(page);
-  const labels = await page.getByTestId('summary-band').locator('.libelle').allTextContents();
+  const labels = await page.getByTestId('summary-band').locator('.name').allTextContents();
   expect(labels).toEqual(['Brokers', 'Topics', 'Consommateurs', 'Produit', 'Lu', 'Stockage']);
   await expect(page.getByTestId('summary-brokers-detail')).toContainText('contrôleur :');
   await expect(page.getByTestId('summary-topics')).toContainText('partitions');
@@ -297,7 +298,7 @@ test('the brokers block names those that are offline, and the version of Kafka c
   await expect(page.getByTestId('summary-brokers-detail')).toContainText('4 hors ligne : brokers 5, 6, 7, 8');
   // The version of Kafka is not read at a past date: the bubble says it.
   await expect(page.getByTestId('summary-brokers-detail')).not.toContainText('Kafka ');
-  await page.getByTestId('summary-brokers').locator('.valeur').hover();
+  await page.getByTestId('summary-brokers').locator('.fig').hover();
   await expect(page.locator('#tip-bubble')).toContainText('Version de Kafka : non lue');
   await page.goto('/c/kafka4');
   await expect(page.getByTestId('summary-brokers-detail')).toContainText('Kafka 4.4', { timeout: 30_000 });

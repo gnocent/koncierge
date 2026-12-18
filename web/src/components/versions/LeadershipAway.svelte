@@ -163,7 +163,7 @@
   }
   .said.hold,
   .said.unknown {
-    color: var(--warn, #b45309);
+    color: var(--warn);
   }
   .one {
     display: grid;
@@ -187,7 +187,7 @@
     border-radius: var(--r1);
   }
   .chip.hold {
-    border-color: var(--warn, #b45309);
+    border-color: var(--warn);
   }
   .bar {
     height: 0.4rem;
@@ -198,7 +198,7 @@
   .bar i {
     display: block;
     height: 100%;
-    background: var(--warn, #b45309);
+    background: var(--warn);
   }
   .acts {
     display: flex;

@@ -22,11 +22,12 @@
   import ZoomGroups from '../components/ZoomGroups.svelte';
   import PlacementAction from '../components/PlacementAction.svelte';
   import { closed } from '../lib/actions';
-  import { api, type ActionBody, type Exposure, type Flow, type MapBroker, type Scope } from '../lib/api';
+  import { api, type ActionBody, type Exposure, type Flow, type MapBroker, type ObjectLevel, type Scope } from '../lib/api';
   import { BrokerHealth, layoutKey } from '../lib/brokerHealth.svelte';
   import { clusters } from '../lib/clusters.svelte';
   import { snapshotJob, type Format } from '../lib/export';
   import { dateTime } from '../lib/format';
+import { levelOf } from '../lib/level';
   import { health as konciergeHealth } from '../lib/health.svelte';
   import { ageText, originBubble } from '../lib/healthText';
   import { t, tnk, type Key } from '../lib/i18n';
@@ -87,7 +88,7 @@
 
   const reading = new Reading();
   // The figures of the cards of the brokers: the map, and the bytes that `/brokers` adds, read once a minute.
-  const health = new BrokerHealth(() => reading.map);
+  const health = new BrokerHealth(() => reading.map, () => clusters.diskTarget());
   // A reply to the replay of the parent: it waits for this reading too.
   $effect(() => register(reading.poll));
   $effect(() => {
@@ -372,7 +373,7 @@
     // the empty collection, the silent source and the late reading keep what the home says.
     if (placeRef && ready && !empty && !first && !late.length && e.niveau !== 'mute' && reading.map) {
       const mine = placeIssues(items, placeRef, placeBrokers(reading.map)).own;
-      const { niveau, texte, court } = placeState({ scope: placeRef.scope, lost: zoom?.lost ?? false, own: mine }, (key, params, n) => (n === undefined ? t(key as Key, params) : tnk(key, n, params)));
+      const { niveau, texte, court } = placeState({ scope: placeRef.scope, lost: zoom?.lost ?? false, own: mine, level: zoom?.level }, (key, params, n) => (n === undefined ? t(key as Key, params) : tnk(key, n, params)));
       Object.assign(e, { niveau, texte, court });
     }
     return e;
@@ -529,6 +530,7 @@
     if (!map || !ref) return null;
     const brokers: MapBroker[] = [];
     let [machines, lost, rackName, leaders] = [0, false, '', 0];
+    let level: ObjectLevel | undefined;
     for (const r of map.racks)
       for (const m of r.machines) {
         for (const b of m.brokers) leaders += b.leaders;
@@ -536,10 +538,11 @@
         machines++;
         rackName = r.name;
         lost = ref.scope === 'rack' ? r.lost : m.lost;
+        level = ref.scope === 'rack' ? r.level : m.level;
         brokers.push(...m.brokers);
       }
     const own = brokers.reduce((n, b) => n + b.leaders, 0);
-    return { brokers, machines, lost, rack: rackName, share: leaders > 0 ? own / leaders : null, controller: brokers.find((b) => b.quorum_leader)?.id ?? null };
+    return { brokers, machines, lost, level, rack: rackName, share: leaders > 0 ? own / leaders : null, controller: brokers.find((b) => b.quorum_leader)?.id ?? null };
   });
   const placeBase = $derived(view === 'rack' ? `${base}/rack/${enc(rack ?? '')}` : `${base}/m/${enc(machine ?? '')}`);
   // The time of the cells of the curves of the band.
@@ -739,7 +742,7 @@
     {/if}
     {#if placeRef && zoom}
       <Identity ref={placeRef} brokers={zoom.brokers} machines={zoom.machines} leadersShare={zoom.share} controller={zoom.controller} rack={zoom.rack} rackHref={keep(`${base}/rack/${enc(zoom.rack)}`)} agent={placeAgent} />
-      <PlaceBand ref={placeRef} band={place.band} grid={placeGrid} hrefOf={(pane) => keep(placeBase, { pane })} />
+      <PlaceBand ref={placeRef} band={place.band} grid={placeGrid} hrefOf={(pane) => keep(placeBase, { pane })} cap={levelOf({ level: zoom.level }).niveau} />
     {/if}
     <div class="right" data-anchor="map">
     {#if view === 'cluster'}{@render viewbar()}{/if}
@@ -832,7 +835,13 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--s3);
+    gap: var(--s2);
+  }
+  /* The column already spaces its children, by the gap of the tiles: the own margins of the bar of views and of the band
+     would double it (two rows of tiles at 1280 px: the map of 36 brokers has to hold in 800 px). */
+  .right > :global(.band),
+  .right > .viewbar {
+    margin-bottom: 0;
   }
   .descwrap {
     container-type: inline-size;

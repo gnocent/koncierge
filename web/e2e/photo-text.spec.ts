@@ -5,7 +5,7 @@ import type { ChronicleBefore, ChronicleItem } from '../src/lib/api/chronicle';
 // The text of an incident to copy (figure 8), outside the browser and outside any clock: the hour is written by the one given.
 const clock: Clock = { hour: (ms) => `h${ms}`, stamp: (ms) => `d${ms}`, zone: () => 'UTC+1' };
 // The words: the keys written as they are, with their figures, and the event labels of the screen for two events.
-const LABELS: Record<string, string> = { 'event.broker_restarted': 'Broker redémarré', 'photoText.severity.severe': 'GRAVE', 'photoText.severity.info': 'INFO', 'photoText.next': 'Où regarder ensuite :', 'photoText.rel.leads': 'meneur' };
+const LABELS: Record<string, string> = { 'event.broker_restarted': 'Broker redémarré', 'photoText.severity.severe': 'À TRAITER', 'photoText.severity.info': 'INFO', 'photoText.next': 'Où regarder ensuite :', 'photoText.rel.leads': 'meneur' };
 const say = (key: string, v: Record<string, string | number> = {}): string => {
   if (key === 'photoText.coincides') return `Coïncide avec : ${v.what} à ${v.hour}${v.rel}.`;
   if (key === 'photoText.coincidesSince') return `Coïncide avec : ${v.what}, en cours depuis ${v.from}${v.rel}.`;
@@ -21,7 +21,7 @@ test.describe('the text of an incident', () => {
   test('says what, what coincides, where to look next and the date of the reading, in this order', () => {
     const b = before({ near: [item({ ts: 700, relation: 'leads' })] });
     const lines = incidentText({ ...base, before: b }, clock, say).split('\n');
-    expect(lines[0]).toBe('[GRAVE] kafka-prod-par1 : billing-sink bloqué depuis 2 h 14');
+    expect(lines[0]).toBe('[À TRAITER] kafka-prod-par1 : billing-sink bloqué depuis 2 h 14');
     expect(lines[1]).toBe('1 partition n’avance plus.');
     expect(lines[2]).toBe('Coïncide avec : Broker redémarré b-3 à h700 (meneur).');
     expect(lines.slice(3)).toEqual(['Où regarder ensuite :', '1. Le croisement du consumer group et du topic.', '2. Les membres.', 'Relevé du d5 (UTC+1)']);

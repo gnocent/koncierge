@@ -50,6 +50,11 @@ test('flow: written and read of the moment; read unmeasured', () => {
   assert.equal(brokerBand(input({ fil: null })).flow.written, null);
 });
 
+test('flow: a stopped broker says a dash for its flow of the moment, never a zero; its curve stays', () => {
+  const t = brokerBand(input({ broker: { leaders: 0, followers: 0, replicas: 30, out_of_isr: 30, stopped: true }, fil: fil({ writtenNow: 0, readNow: 0 }) })).flow;
+  assert.deepEqual([t.written, t.read, t.spark], [null, null, [100, 100, 100]]);
+});
+
 test('lag: stopped broker, everything out of ISR (the tone of its figure: warn)', () => {
   const t = brokerBand(input({ broker: { leaders: 0, followers: 0, replicas: 30, out_of_isr: 30, stopped: true }, outOfIsrGrid: grid('1', [0, 30]) })).lag;
   assert.deepEqual([t.tone, t.outOfIsr, t.replicas, t.stopped, t.windowMax], ['warn', 30, 30, true, 30]);

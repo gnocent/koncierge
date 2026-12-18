@@ -19,7 +19,7 @@ test('the journal tells an incident, one line per capture and type', async ({ pa
   await expect(left).toHaveCount(1);
   await expect(left).toHaveAttribute('data-count', '4');
   await expect(left).toContainText('Broker parti');
-  await expect(left).toContainText('alerte');
+  await expect(left).toContainText('à surveiller');
   await left.getByTestId('events-open').click();
   const objects = page.getByTestId('events-objects');
   await expect(objects.getByRole('link')).toHaveCount(4);

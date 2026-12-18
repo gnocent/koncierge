@@ -71,9 +71,9 @@ test('in messages, the bars have an absolute scale and each topic says how serio
       return Math.round(((i?.width ?? 0) / (track?.width ?? 1)) * 100);
     })
     .toBe(67);
-  await expect(page.getByTestId('group-bar-topic')).toHaveAttribute('data-health', 'bad');
+  await expect(page.getByTestId('group-bar-topic')).toHaveAttribute('data-health', 'warn');
   await expect(page.getByTestId('group-bar-topic')).toContainText('arrêté avec du retard');
-  await expect(page.getByTestId('group-topic-orders')).toHaveAttribute('data-health', 'bad');
+  await expect(page.getByTestId('group-topic-orders')).toHaveAttribute('data-health', 'warn');
   await expect(page.getByTestId('group-topic-orders')).toContainText('arrêté avec du retard');
 
   // A group that keeps up: the same scale words, in green.

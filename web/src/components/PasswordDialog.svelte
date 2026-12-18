@@ -83,7 +83,7 @@
     justify-content: flex-end;
   }
   .bad {
-    color: var(--red);
+    color: var(--bad-ink);
     margin: 0;
   }
 </style>

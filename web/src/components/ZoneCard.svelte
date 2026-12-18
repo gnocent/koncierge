@@ -116,6 +116,6 @@
   label { display: grid; gap: 0.15rem; }
   input, textarea { font: inherit; width: 100%; box-sizing: border-box; }
   .row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-  .warn { color: var(--danger, #b42318); margin: 0; }
+  .warn { color: var(--bad-ink); margin: 0; }
   .muted { color: var(--muted); margin: 0; }
 </style>

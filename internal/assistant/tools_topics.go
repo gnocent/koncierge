@@ -3,6 +3,7 @@ package assistant
 import (
 	"encoding/json"
 	"fmt"
+	"koncierge/internal/diag"
 	"net/url"
 	"slices"
 	"sort"
@@ -127,17 +128,18 @@ type topicItem struct {
 	LastReadGone    bool             `json:"last_read_gone"`
 	Newest          *topicNewestIn   `json:"newest"`
 	// The retention in force (live only) and the nature of the topic.
-	RetentionBy     string   `json:"retention_by"`
-	RetentionKeptMs *int64   `json:"retention_kept_ms"`
-	RetentionFill   *float64 `json:"retention_fill"`
-	NearMax         bool     `json:"near_max"`
-	Skew            *float64 `json:"skew"`
-	SkewOn          string   `json:"skew_on"`
-	Split           string   `json:"split"`
-	Concentrated    bool     `json:"concentrated"`
-	RuleBroken      int      `json:"rule_broken"`
-	Nature          string   `json:"nature"`
-	ShownForProblem bool     `json:"shown_for_problem"`
+	RetentionBy     string      `json:"retention_by"`
+	RetentionKeptMs *int64      `json:"retention_kept_ms"`
+	RetentionFill   *float64    `json:"retention_fill"`
+	NearMax         bool        `json:"near_max"`
+	Skew            *float64    `json:"skew"`
+	SkewOn          string      `json:"skew_on"`
+	Split           string      `json:"split"`
+	Concentrated    bool        `json:"concentrated"`
+	RuleBroken      int         `json:"rule_broken"`
+	Nature          string      `json:"nature"`
+	ShownForProblem bool        `json:"shown_for_problem"`
+	Level           *diag.Level `json:"level"`
 }
 
 // topicNatures are the values of nature of the list of topics, those of the API.
@@ -334,6 +336,8 @@ func listTopics(x *exec, a args) (any, error) {
 		// The retention in force and what the topic is (see the description of the tool).
 		Nature          string   `json:"nature,omitempty"`
 		ShownForProblem bool     `json:"shown_for_problem,omitempty"`
+		Level           string   `json:"level,omitempty"`
+		Cause           string   `json:"cause,omitempty"`
 		RetentionBy     string   `json:"retention_by,omitempty"`
 		RetentionKeptMs *int64   `json:"retention_kept_ms,omitempty"`
 		RetentionFill   *float64 `json:"retention_fill,omitempty"`
@@ -403,6 +407,7 @@ func listTopics(x *exec, a args) (any, error) {
 					Readers: t.Readers, Team: t.Team, Tags: t.Tags, Critical: t.Critical, Lag: t.Lag, Problems: trouble, Activity: x.topicActivity(t.Activity), Newest: t.Newest.out(x), MessagesKept: t.MessagesApprox, LastReadNote: lastReadNote(t), Link: x.link("/c/"+esc(id)+"/t/"+esc(t.Name), link),
 					Nature: t.Nature, ShownForProblem: t.ShownForProblem, RetentionBy: t.RetentionBy, RetentionKeptMs: t.RetentionKeptMs, RetentionFill: t.RetentionFill, NearMax: t.NearMax,
 					Skew: t.Skew, SkewOn: t.SkewOn, Split: t.Split, Concentrated: t.Concentrated, RuleBroken: t.RuleBroken}
+				o.Level, o.Cause = levelOfRow(t.Level)
 				if t.LastRead != nil {
 					o.LastRead = x.date(*t.LastRead)
 				}
@@ -520,12 +525,13 @@ func topicDetail(x *exec, a args) (any, error) {
 		At            int64 `json:"at"`
 		Undescribable bool  `json:"undescribable"`
 		Summary       struct {
-			Partitions  int      `json:"partitions"`
-			Replication int      `json:"replication"`
-			MinISR      int      `json:"min_isr"`
-			Internal    bool     `json:"internal"`
-			Rate        *float64 `json:"rate"`
-			End         *int64   `json:"end"`
+			Level       *diag.Level `json:"level"`
+			Partitions  int         `json:"partitions"`
+			Replication int         `json:"replication"`
+			MinISR      int         `json:"min_isr"`
+			Internal    bool        `json:"internal"`
+			Rate        *float64    `json:"rate"`
+			End         *int64      `json:"end"`
 			// Its team, and its entry in the catalogue (what people say of it in
 			// Koncierge): each is left out of the answer when empty.
 			Team        string           `json:"team"`
@@ -759,6 +765,7 @@ func topicDetail(x *exec, a args) (any, error) {
 		sort.Float64s(rates)
 		ans["partition_rate_min_max"] = []float64{round(rates[0]), round(rates[len(rates)-1])}
 	}
+	putLevel(ans, t.Summary.Level)
 	return opening(a, ans, ans["link"].(string)), nil
 }
 

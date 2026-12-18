@@ -44,6 +44,8 @@
   --orange: #e8590c;
   --red: #d64545;
   --grey: #9aa3b2;
+  --mute: #9aa3b2;
+  --mute-hatch: repeating-linear-gradient(45deg, color-mix(in srgb, var(--mute) 35%, transparent) 0 4px, transparent 4px 8px);
 
   /* Meaning on the map and in the issues: colour says something or stays
      neutral. *-ink is the same meaning for text, darker to stay readable. */
@@ -164,6 +166,7 @@
   --orange: #f07b3a;
   --red: #ef6464;
   --grey: #5f6a7d;
+  --mute: #5f6a7d;
   --ok: #3fb384;
   --ok-ink: #63cfa2;
   --warn: #e8a933;

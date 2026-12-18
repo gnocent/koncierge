@@ -258,6 +258,7 @@ func rebalanceIssue(in Input) (Issue, bool) {
 	}
 	teams := in.ownersOf(KindRebalancing, nameSeq(items))
 	objects := in.objectsOf(items)
+	all := names(items)
 	items, total := sortItems(items)
-	return Issue{ID: KindRebalancing, Kind: KindRebalancing, Severity: Warn, Focus: Focus{Groups: names(items)}, Items: items, Total: total, Teams: teams, Objects: objects}, true
+	return Issue{ID: KindRebalancing, Kind: KindRebalancing, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, all), Focus: Focus{Groups: names(items)}, Items: items, Total: total, Teams: teams, Objects: objects}, true
 }

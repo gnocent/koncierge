@@ -16,7 +16,7 @@
     <path stroke="#262e5e" stroke-width="1.8" d="M12 9.5V14" />
     <circle cx="12" cy="16.9" r="1.1" fill="#262e5e" stroke="none" />
   {:else if name === 'severe'}
-    <circle class="k" cx="12" cy="12" r="8.5" fill="#d43b3b" />
+    <circle class="k" cx="12" cy="12" r="8.5" style="fill: var(--bad)" />
     <path stroke="#fff" stroke-width="2" d="M12 7.5v5.5" />
     <circle cx="12" cy="16.4" r="1.2" fill="#fff" stroke="none" />
   {:else if name === 'gear'}

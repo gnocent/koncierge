@@ -500,8 +500,15 @@ func (s *ruleSources) issue(r *rules.Rule, hits []rules.Hit) diag.Issue {
 	for i, it := range iss.Items {
 		shown[i] = it.Name
 	}
+	// Every object crossed, before the cut, has the gravity of the rule.
+	state := diag.StateOfSeverity(r.Severity)
+	allHits := make([]string, len(hits))
+	for i, h := range hits {
+		allHits[i] = h.Object
+	}
 	switch r.Def.Scope {
 	case rules.ScopeBroker:
+		iss.Levels = diag.ObjLevels(diag.ObjBroker, state, allHits)
 		for _, name := range shown {
 			if id, err := strconv.Atoi(name); err == nil {
 				iss.Focus.Brokers = append(iss.Focus.Brokers, int32(id))
@@ -513,6 +520,13 @@ func (s *ruleSources) issue(r *rules.Rule, hits []rules.Hit) diag.Issue {
 		onHost := map[string][]int32{}
 		for _, h := range s.agentsNow().Hosts {
 			onHost[h.Name] = h.Brokers
+		}
+		for _, o := range allHits {
+			host, _, _ := strings.Cut(o, ":")
+			iss.Levels = append(iss.Levels, diag.ObjLevels(diag.ObjMachine, state, []string{host})...)
+			for _, id := range onHost[host] {
+				iss.Levels = append(iss.Levels, diag.ObjLevel{Kind: diag.ObjBroker, Name: strconv.Itoa(int(id)), State: state})
+			}
 		}
 		hosts := map[string]bool{}
 		for _, name := range shown {
@@ -526,9 +540,11 @@ func (s *ruleSources) issue(r *rules.Rule, hits []rules.Hit) diag.Issue {
 			iss.Focus.Machine = slices.Collect(maps.Keys(hosts))[0]
 		}
 	case rules.ScopeGroup:
+		iss.Levels = diag.ObjLevels(diag.ObjGroup, state, allHits)
 		iss.Focus.Groups = shown
 		iss.Teams = ownerTeams(s.in.Teams, hits, func(t *model.Teams, name string) string { return t.Group(name) })
 	case rules.ScopeTopic:
+		iss.Levels = diag.ObjLevels(diag.ObjTopic, state, allHits)
 		iss.Focus.Topics = shown
 		iss.Teams = ownerTeams(s.in.Teams, hits, func(t *model.Teams, name string) string { return t.Topic(name) })
 	}

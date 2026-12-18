@@ -15,7 +15,7 @@ Utilisez-le quand la question est « où » : où est le problème, que touch
 
 ## Comment lire les dessins
 
-- La couleur d'un bloc est son état : sain, à surveiller (sous-répliqué), à traiter (hors ligne ou sous `min.insync.replicas`).
+- La couleur d'un bloc est son niveau : sain, à surveiller (sous-répliqué), à traiter (hors ligne ou sous `min.insync.replicas`), sans mesure (gris, hachuré).
   Une couleur ne porte jamais un chiffre à elle seule : le chiffre est toujours écrit ou dans l'infobulle.
 - Le rack est le `broker.rack` des brokers : une zone de disponibilité, un datacenter ou un rack physique.
 - Plusieurs brokers sur un même hôte sont une disposition courante : la machine est une boîte, les brokers sont des cartes dedans.

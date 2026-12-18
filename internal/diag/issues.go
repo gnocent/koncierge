@@ -158,6 +158,10 @@ type Issue struct {
 	// Teams are the teams that own one of the objects, counted before the cut: the alerts
 	// go to them. Left out of the answers; empty without Input.Teams.
 	Teams []string `json:"-"`
+	// Levels is the gravity of each object of the problem, set by the rule before the cut of Items, when the objects do not all
+	// share the gravity of the problem (a disk at 92 % and one at 97 %); empty: LevelsOf takes the objects of Focus at the problem's.
+	// Left out of the answers.
+	Levels []ObjLevel `json:"-"`
 	// Detail is the start of what went wrong, as the system says it: the trace of a
 	// connector that failed, the reason a Connect cluster does not answer.
 	Detail string `json:"detail,omitempty"`
@@ -424,6 +428,7 @@ type cause struct {
 	counts        Counts
 	elr           elrTally
 	byTopic       map[string]int
+	topicBad      map[string]bool // topics that lost a partition's leader or fell under min.insync (bad); the others only left the ISR (warn)
 }
 
 // causes groups the lost brokers by the widest domain lost whole, then
@@ -433,7 +438,7 @@ func causes(in Input, l *layout, explained map[string]bool) []Issue {
 	of := map[int32]*cause{}
 	take := func(c *cause, ids []int32) {
 		c.focus.Brokers, c.counts.Brokers = ids, len(ids)
-		c.byTopic = map[string]int{}
+		c.byTopic, c.topicBad = map[string]int{}, map[string]bool{}
 		found = append(found, c)
 		for _, id := range ids {
 			of[id] = c
@@ -501,6 +506,7 @@ func causes(in Input, l *layout, explained map[string]bool) []Issue {
 			}
 			if p.Leader < 0 || int32(len(p.ISR)) < minISR {
 				c.elr.add(p)
+				c.topicBad[tp.Name] = true
 			}
 		}
 	}
@@ -511,7 +517,34 @@ func causes(in Input, l *layout, explained map[string]bool) []Issue {
 		c.focus.Topics = names(items)
 		// A lost broker is an incident even when no partition is at risk yet:
 		// the next failure is the one that loses data.
-		out = append(out, Issue{ID: c.kind + ":" + c.subject, Kind: c.kind, Severity: cmp.Or(c.severity, Severe), Since: c.since, Subject: c.subject, Focus: c.focus, Counts: c.counts, Items: items, Total: total, Teams: teams, ELR: c.elr.info()})
+		out = append(out, Issue{ID: c.kind + ":" + c.subject, Kind: c.kind, Severity: cmp.Or(c.severity, Severe), Since: c.since, Subject: c.subject, Focus: c.focus, Counts: c.counts, Items: items, Total: total, Teams: teams, ELR: c.elr.info(), Levels: c.levels()})
+	}
+	return out
+}
+
+// levels is the gravity of each object of a lost (or fenced) cause, over all its topics, before the cut of its items: the
+// lost brokers (and the rack or machine lost whole) are bad; a topic is bad when a partition is offline or under min.insync,
+// warn when it only left the ISR. A fenced broker is bad itself and colors none of its topics (a fact of the broker only).
+func (c *cause) levels() []ObjLevel {
+	ids := make([]string, len(c.focus.Brokers))
+	for i, id := range c.focus.Brokers {
+		ids[i] = strconvID(id)
+	}
+	out := ObjLevels(ObjBroker, LevelBad, ids)
+	switch c.kind {
+	case KindRackLost:
+		out = append(out, ObjLevel{ObjRack, c.subject, LevelBad})
+	case KindMachineLost:
+		out = append(out, ObjLevel{ObjMachine, c.subject, LevelBad})
+	case KindBrokerFenced:
+		return out
+	}
+	for _, t := range slices.Sorted(maps.Keys(c.byTopic)) {
+		st := LevelWarn
+		if c.topicBad[t] {
+			st = LevelBad
+		}
+		out = append(out, ObjLevel{ObjTopic, t, st})
 	}
 	return out
 }
@@ -633,12 +666,12 @@ func partitions(in Input, l *layout, explained map[string]bool) []Issue {
 	if nOffline > 0 {
 		teams := in.ownersOf(KindOffline, maps.Keys(offline))
 		items, total := topItems(offline)
-		out = append(out, Issue{ID: KindOffline, Kind: KindOffline, Severity: Severe, Focus: Focus{Topics: names(items)}, Counts: Counts{Partitions: nOffline, Offline: nOffline}, Items: items, Total: total, Teams: teams, ELR: elrOffline.info()})
+		out = append(out, Issue{ID: KindOffline, Kind: KindOffline, Severity: Severe, Levels: ObjLevels(ObjTopic, LevelBad, slices.Sorted(maps.Keys(offline))), Focus: Focus{Topics: names(items)}, Counts: Counts{Partitions: nOffline, Offline: nOffline}, Items: items, Total: total, Teams: teams, ELR: elrOffline.info()})
 	}
 	if nMin > 0 {
 		teams := in.ownersOf(KindUnderMinISR, maps.Keys(underMin))
 		items, total := topItems(underMin)
-		out = append(out, Issue{ID: KindUnderMinISR, Kind: KindUnderMinISR, Severity: Severe, Focus: Focus{Topics: names(items)}, Counts: Counts{Partitions: nMin, UnderMinISR: nMin}, Items: items, Total: total, Teams: teams, ELR: elrMin.info()})
+		out = append(out, Issue{ID: KindUnderMinISR, Kind: KindUnderMinISR, Severity: Severe, Levels: ObjLevels(ObjTopic, LevelBad, slices.Sorted(maps.Keys(underMin))), Focus: Focus{Topics: names(items)}, Counts: Counts{Partitions: nMin, UnderMinISR: nMin}, Items: items, Total: total, Teams: teams, ELR: elrMin.info()})
 	}
 	out = append(out, lateReplicas(in, l, behind)...)
 	if nMoving > 0 {
@@ -680,16 +713,18 @@ func lateReplicas(in Input, l *layout, behind map[int32]map[string]int) []Issue 
 		}
 		teams := in.ownersOf(KindOutOfISR, maps.Keys(byTopic))
 		items, total := topItems(byTopic)
-		iss := Issue{Kind: KindOutOfISR, Severity: Warn, Focus: Focus{Brokers: ids, Topics: names(items)}, Counts: Counts{Partitions: n, UnderReplicated: n}, Items: items, Total: total, Teams: teams}
+		iss := Issue{Kind: KindOutOfISR, Severity: Warn, Levels: append(brokerLevels(LevelWarn, ids), ObjLevels(ObjTopic, LevelWarn, slices.Sorted(maps.Keys(byTopic)))...), Focus: Focus{Brokers: ids, Topics: names(items)}, Counts: Counts{Partitions: n, UnderReplicated: n}, Items: items, Total: total, Teams: teams}
 		switch machine := l.brokers[ids[0]].machine; {
 		case len(ids) == 1:
 			iss.ID, iss.Subject = KindOutOfISR+":"+strconvID(ids[0]), strconvID(ids[0])
 		case d.scope == ScopeRack && l.spansMachines(ids):
 			iss.Subject, iss.Focus.Rack, iss.Counts.Brokers = d.name, d.name, len(ids)
 			iss.ID = KindOutOfISR + ":" + ScopeRack + ":" + d.name // a rack may be named like a broker
+			iss.Levels = append(iss.Levels, ObjLevel{ObjRack, d.name, LevelWarn})
 		default:
 			iss.Subject, iss.Focus.Machine, iss.Counts.Brokers = machine, machine, len(ids)
 			iss.ID = KindOutOfISR + ":" + ScopeMachine + ":" + machine
+			iss.Levels = append(iss.Levels, ObjLevel{ObjMachine, machine, LevelWarn})
 		}
 		out = append(out, iss)
 	}
@@ -840,7 +875,7 @@ func groups(in Input) []Issue {
 		in.withLagTrend(items, catchups)
 		objects := in.objectsOf(items)
 		items, n := sortItems(items)
-		out = append(out, Issue{ID: kind, Kind: kind, Severity: Warn, Focus: Focus{Groups: names(items)}, Counts: Counts{Lag: total}, Items: items, Total: n, Since: since, Teams: teams, ByVerdict: byVerdict, Objects: objects})
+		out = append(out, Issue{ID: kind, Kind: kind, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, slices.Sorted(maps.Keys(by))), Focus: Focus{Groups: names(items)}, Counts: Counts{Lag: total}, Items: items, Total: n, Since: since, Teams: teams, ByVerdict: byVerdict, Objects: objects})
 	}
 	add(KindStoppedWithLag, stopped, 0)
 	add(KindGrowingLag, growing, since)
@@ -874,7 +909,8 @@ func retentionRisk(in Input) (Issue, bool) {
 		if g.Behind != nil {
 			age = g.Behind.Age()
 		}
-		severe = severe || (active && (g.Lost || g.Retention-age < retentionUrgent))
+		isUrgent := active && (g.Lost || g.Retention-age < retentionUrgent)
+		severe = severe || isUrgent
 		worst[g.Group] = max(worst[g.Group], age)
 	}
 	if len(worst) == 0 {
@@ -892,7 +928,13 @@ func retentionRisk(in Input) (Issue, bool) {
 	if severe {
 		level = Severe
 	}
-	return Issue{ID: KindRetentionRisk, Kind: KindRetentionRisk, Severity: level, Focus: Focus{Groups: names(items)}, Items: items, Total: n, Teams: teams, Objects: objects}, true
+	levels := make([]ObjLevel, 0, len(worst))
+	for _, name := range slices.Sorted(maps.Keys(worst)) {
+		// Every group the retention threatens is to treat, active or stopped (as the flow judges it live); only the
+		// severity of the problem keeps the urgent ones apart.
+		levels = append(levels, ObjLevel{ObjGroup, name, LevelBad})
+	}
+	return Issue{ID: KindRetentionRisk, Kind: KindRetentionRisk, Severity: level, Levels: levels, Focus: Focus{Groups: names(items)}, Items: items, Total: n, Teams: teams, Objects: objects}, true
 }
 
 // AtRisk says whether the retention has caught the reading of a group, or
@@ -962,6 +1004,7 @@ func noReader(in Input) (Issue, bool) {
 func disks(in Input, l *layout) []Issue {
 	used := map[int32]float64{}
 	var full []Item
+	var diskLevels []ObjLevel
 	sev := Warn
 	lowest, highest := 2.0, -1.0
 	var lowestID, highestID int32
@@ -980,9 +1023,11 @@ func disks(in Input, l *layout) []Issue {
 	for id, f := range used {
 		if f >= warn {
 			full = append(full, Item{Name: strconvID(id), Value: int64(f * 100)})
+			state := LevelWarn
 			if f >= diskFullSevere {
-				sev = Severe
+				sev, state = Severe, LevelBad
 			}
+			diskLevels = append(diskLevels, ObjLevel{ObjBroker, strconvID(id), state})
 		}
 		if f < lowest || (f == lowest && id < lowestID) {
 			lowest, lowestID = f, id
@@ -999,11 +1044,11 @@ func disks(in Input, l *layout) []Issue {
 			id, _ := strconv.Atoi(it.Name)
 			brokers = append(brokers, int32(id))
 		}
-		out = append(out, Issue{ID: KindDiskFull, Kind: KindDiskFull, Severity: sev, Focus: Focus{Brokers: brokers}, Counts: Counts{Brokers: total}, Items: items, Total: total})
+		out = append(out, Issue{ID: KindDiskFull, Kind: KindDiskFull, Severity: sev, Levels: diskLevels, Focus: Focus{Brokers: brokers}, Counts: Counts{Brokers: total}, Items: items, Total: total})
 	}
 	if len(used) > 1 && highest-lowest > diskSpread {
 		items := []Item{{Name: strconvID(highestID), Value: int64(highest * 100)}, {Name: strconvID(lowestID), Value: int64(lowest * 100)}}
-		out = append(out, Issue{ID: KindDiskImbalance, Kind: KindDiskImbalance, Severity: Warn, Focus: Focus{Brokers: []int32{highestID, lowestID}}, Items: items, Total: 2})
+		out = append(out, Issue{ID: KindDiskImbalance, Kind: KindDiskImbalance, Severity: Warn, Levels: brokerLevels(LevelWarn, []int32{highestID}), Focus: Focus{Brokers: []int32{highestID, lowestID}}, Items: items, Total: 2})
 	}
 	return out
 }

@@ -556,7 +556,14 @@ export interface Issues extends Dated {
   reading?: boolean;
 }
 
+/** The level of an object, judged on its own facts and computed once per view by the server. */
+export interface ObjectLevel {
+  state: 'ok' | 'warn' | 'bad' | 'mute';
+  cause?: string;
+}
+
 export interface MapBroker {
+  level?: ObjectLevel;
   id: number;
   host: string;
   port: number;
@@ -585,12 +592,14 @@ export interface MapBroker {
 }
 
 export interface MapMachine {
+  level?: ObjectLevel;
   name: string;
   lost: boolean;
   brokers: MapBroker[];
 }
 
 export interface MapRack {
+  level?: ObjectLevel;
   /** The rack; empty for a cluster without racks. */
   name: string;
   lost: boolean;
@@ -1061,6 +1070,8 @@ export interface FleetItem {
   counts: FleetCounts;
   totals: Counts;
   summary: FleetSummary;
+  /** The level of the cluster: the worst of its objects; mute while it is read, bad when it cannot be reached. */
+  level?: ObjectLevel;
   last_contact?: number;
   attempt_at?: number;
   error?: string;

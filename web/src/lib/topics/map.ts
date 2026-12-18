@@ -80,7 +80,6 @@ export interface Zone extends Box {
 }
 
 /** The level of a tile: a silent source says nothing sure (hatch), then trouble, then nobody reads. */
-export const tileLevel = (faulty: boolean, unread: boolean, mute: boolean): 'mute' | 'bad' | 'warn' | 'ok' => (mute ? 'mute' : faulty ? 'bad' : unread ? 'warn' : 'ok');
 
 export interface MapOptions {
   width: number;

@@ -69,8 +69,8 @@
       <b class="first">{phrase.clusters}</b>
       {#if phrase.now}<span class="h">{phrase.now}</span>{:else if phrase.calm}<span class="o">{phrase.calm}</span>{/if}
     </p>
-    {#if phrase.upcoming || phrase.watch}
-      <p class="sub" data-testid="fleet-summary-sub">{#if phrase.upcoming}<span class="u">{phrase.upcoming}</span>{/if}{#if phrase.watch}<span>{phrase.watch}</span>{/if}</p>
+    {#if phrase.upcoming || phrase.watch || phrase.info}
+      <p class="sub" data-testid="fleet-summary-sub">{#if phrase.upcoming}<span class="u">{phrase.upcoming}</span>{/if}{#if phrase.watch}<span>{phrase.watch}</span>{/if}{#if phrase.info}<span>{phrase.info}</span>{/if}</p>
     {/if}
     <!-- The state of the collection is said only when it is NOT up to date. -->
     {#if stale}<p class="sub late" data-testid="fleet-summary-late">{phrase.fresh}</p>{/if}

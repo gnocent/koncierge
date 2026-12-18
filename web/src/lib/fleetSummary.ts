@@ -24,7 +24,8 @@ export function fleetSentence(f: Fleet, tr: Tr): string {
   const clusters = tr.tn('home.syn.clusters', f.fleet.clusters);
   const now = f.items.filter(isNow).sort((a, b) => Number(isDown(b)) - Number(isDown(a)) || b.counts.severe - a.counts.severe || b.priority - a.priority);
   if (now.length === 0) {
-    const rest = f.fleet.warn + f.fleet.info;
+    // `info` never turns a cluster to « to watch »: it is counted apart (« pour info »).
+    const rest = f.fleet.warn;
     return rest > 0 ? tr.tn('home.syn.watch', rest, { clusters }) : tr.t('home.syn.calm', { clusters });
   }
   const first = now[0];
@@ -94,6 +95,8 @@ export interface Phrase {
   calm?: string;
   /** « 16 autres points à regarder sans urgence »; absent without any. */
   watch?: string;
+  /** « 5 pour info »: the low points, counted apart; absent without any. */
+  info?: string;
   /** « collecte à jour sur les 4 clusters », or the clusters whose collection is late. */
   fresh: string;
 }
@@ -102,7 +105,7 @@ export interface Phrase {
 export function fleetPhrase(f: Fleet, tr: Tr): Phrase {
   const n = f.fleet;
   const now = f.items.filter(isNow).length;
-  const rest = n.warn + n.info;
+  const rest = n.warn;
   const late = f.items.filter((c) => c.state !== 'ok').length;
   return {
     clusters: tr.tn('home.syn.clusters', n.clusters),
@@ -110,6 +113,7 @@ export function fleetPhrase(f: Fleet, tr: Tr): Phrase {
     upcoming: n.upcoming > 0 ? tr.tn('home.syn.phr.up', n.upcoming) : undefined,
     calm: now === 0 ? tr.t('home.syn.phr.calm') : undefined,
     watch: rest > 0 ? tr.tn(now === 0 && n.upcoming === 0 ? 'home.syn.sub.watch' : 'home.syn.sub.more', rest) : undefined,
+    info: n.info > 0 ? tr.tn('home.syn.sub.info', n.info) : undefined,
     fresh: late > 0 ? tr.tn('home.syn.sub.late', late) : tr.tn('home.syn.sub.fresh', n.clusters),
   };
 }

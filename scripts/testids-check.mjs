@@ -33,7 +33,7 @@ function fixed(text) {
 
 export function extract(source) {
   const ids = new Set();
-  const patterns = [/data-testid=/g, /(?<![-\w])testid=/g, /(?<![-\w"])testid:\s*/g, /"testid":\s*/g];
+  const patterns = [/data-testid=/g, /(?<![-\w])testid=/g, /(?<=[a-z])Testid=/g, /(?<![-\w"])testid:\s*/g, /"testid":\s*/g];
   for (const re of patterns) {
     for (const m of source.matchAll(re)) {
       const id = fixed(source.slice(m.index + m[0].length, m.index + m[0].length + 200));

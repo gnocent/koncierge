@@ -65,7 +65,7 @@ func TestFlowFamilies(t *testing.T) {
 		t.Fatalf("flow: %+v", fl)
 	}
 	orders := node(fl.Topics, "f:orders.eu")
-	if orders == nil || orders.Count != 2 || orders.Partitions != 8 || orders.Rate != 11 || orders.Readers != 2 || orders.State != StateBad {
+	if orders == nil || orders.Count != 2 || orders.Partitions != 8 || orders.Rate != 11 || orders.Readers != 2 || orders.State != StateWarn {
 		t.Errorf("orders.eu: %+v", orders)
 	}
 	if a := node(fl.Topics, "f:audit-log"); a == nil || a.Readers != 0 || a.State != "" {
@@ -148,7 +148,7 @@ func TestStateIsAShare(t *testing.T) {
 	}
 	// Zoomed on the family of groups, each pair has its exact state.
 	fl = BuildFlow(in, model.NewFamilies(config.Families{}), FlowQuery{GroupFamily: "sales"})
-	if fl.Level != LevelGroupFamily || node(fl.Groups, "g:sales-000") == nil || node(fl.Groups, "g:sales-000").State != StateBad {
+	if fl.Level != LevelGroupFamily || node(fl.Groups, "g:sales-000") == nil || node(fl.Groups, "g:sales-000").State != StateWarn {
 		t.Errorf("group family: %d groups, level %s", len(fl.Groups), fl.Level)
 	}
 }
@@ -168,11 +168,15 @@ func TestJudge(t *testing.T) {
 		{1200, 10, false, true, false, StateWarn, true},
 		{6000, 10, false, true, false, StateBad, true},
 		{50, 10, true, true, false, StateBad, true},
-		{50, 0, false, false, false, StateBad, false},
-		{50, 0, false, true, false, StateBad, false},
+		// Stopped or blocked with a lag: to watch, not to treat.
+		{50, 0, false, false, false, StateWarn, false},
+		{50, 0, false, true, false, StateWarn, false},
+		{0, 0, false, false, false, StateOK, true},
+		{61 * 10, 10, false, true, false, StateWarn, true},
+		{301 * 10, 10, false, true, false, StateBad, true},
 		// Right after a start: no speed yet, no alarm, unless it has stopped.
 		{50, 0, false, true, true, StateOK, false},
-		{50, 0, false, false, true, StateBad, false},
+		{50, 0, false, false, true, StateWarn, false},
 	} {
 		d, st := judge(GroupLag{Lag: tc.lag, Rate: tc.rate, Growing: tc.growing, RateUnknown: tc.unknown}, tc.active)
 		if st != tc.state || (d != nil) != tc.known {
@@ -191,10 +195,13 @@ func TestJudgeSparseTopic(t *testing.T) {
 		state  string
 	}{
 		{&Behind{Lo: 5_000, Hi: 20_000}, true, StateOK},
-		{&Behind{Lo: 5_000, Hi: 90_000}, true, StateBad},
-		{&Behind{Lo: 5_000, Open: true}, true, StateBad},
-		{&Behind{Lo: 5_000, Hi: 20_000}, false, StateBad},
-		{nil, true, StateBad},
+		{&Behind{Lo: 5_000, Hi: 90_000}, true, StateWarn},
+		{&Behind{Lo: 5_000, Open: true}, true, StateWarn},
+		{&Behind{Lo: 5_000, Hi: 20_000}, false, StateWarn},
+		{nil, true, StateWarn},
+		{&Behind{Lo: 5_000, Hi: 400_000}, true, StateBad}, // choice A: active, delay known past 5 min
+		{&Behind{Lo: 400_000, Open: true}, true, StateBad},
+		{&Behind{Lo: 400_000, Open: true}, false, StateWarn},
 	} {
 		if _, st := judge(GroupLag{Lag: 1, Rate: 0, Behind: tc.behind}, tc.active); st != tc.state {
 			t.Errorf("judge(%+v, %v) = %q", tc.behind, tc.active, st)
@@ -263,7 +270,7 @@ func TestTopicReaders(t *testing.T) {
 	for _, r := range got {
 		order = append(order, r.Group+":"+r.Health)
 	}
-	if fmt.Sprint(order) != "[analytics:bad slow:warn billing:ok newcomer:]" {
+	if fmt.Sprint(order) != "[analytics:warn slow:warn billing:ok newcomer:]" {
 		t.Fatalf("order: %v", order)
 	}
 	a, s, b, n := got[0], got[1], got[2], got[3]
@@ -300,8 +307,8 @@ func TestGroupTopics(t *testing.T) {
 	if c := got[0]; c.Delay == nil || *c.Delay != 360 || c.Behind == nil || c.Behind.Lo != 300_000 || c.Rate != 10 {
 		t.Errorf("clicks: %+v", c)
 	}
-	// Stopped with a lag: bad, without a delay to estimate.
-	if a := GroupTopics(in, "analytics"); len(a) != 1 || a[0].Health != StateBad || a[0].Delay != nil || a[0].Lag != 1998 {
+	// Stopped with a lag: to watch, without a delay to estimate.
+	if a := GroupTopics(in, "analytics"); len(a) != 1 || a[0].Health != StateWarn || a[0].Delay != nil || a[0].Lag != 1998 {
 		t.Errorf("analytics: %+v", a)
 	}
 	if got := GroupTopics(in, "nobody"); len(got) != 0 {

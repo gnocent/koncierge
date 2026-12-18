@@ -7,6 +7,7 @@
 import { api, type BrokerVolume, type ClusterMap, type VolumeSource } from './api';
 import type { UsualFigure } from './api/flow';
 import type { Thresholds } from './limits';
+import { HOT_SHARE, isHotDisk } from './hotShare.ts';
 import { Poll } from './poll.svelte';
 import { eachBroker } from './reading.svelte';
 
@@ -14,8 +15,7 @@ import { eachBroker } from './reading.svelte';
 export const HOT_RATIO = 1.5;
 /** Under this mean a relative figure is never hot: nothing happens on a cluster at rest. */
 export const HOT_FLOOR = 1;
-/** An absolute share (disk, CPU, RAM) is hot from here. */
-export const HOT_SHARE = 0.85;
+export { HOT_SHARE };
 
 export type HotKind = 'replicas' | 'leaders' | 'produced' | 'read' | 'disk' | 'cpu' | 'ram';
 
@@ -118,7 +118,7 @@ function bytesOf(id: number, v: BrokerVolume | undefined, load: Load | null) {
   };
 }
 
-export function summarize(map: ClusterMap, volume: BrokerVolume[] | null, load: Load | null, agents: boolean, live: boolean): Health {
+export function summarize(map: ClusterMap, volume: BrokerVolume[] | null, load: Load | null, agents: boolean, live: boolean, diskTarget: number = HOT_SHARE): Health {
   const volumes = new Map((volume ?? []).map((v) => [v.id, v]));
   const figures = new Map<number, BrokerFigures>();
   eachBroker(map, (b, host) => {
@@ -152,7 +152,7 @@ export function summarize(map: ClusterMap, volume: BrokerVolume[] | null, load: 
     if (relative(f.leaders, means.leaders)) f.hot.push('leaders');
     if (relative(f.produced, means.produced)) f.hot.push('produced');
     if (relative(f.read, means.read)) f.hot.push('read');
-    if (f.disk !== null && f.disk >= HOT_SHARE) f.hot.push('disk');
+    if (isHotDisk(f.disk, diskTarget)) f.hot.push('disk');
     if (f.cpu !== null && f.cpu >= HOT_SHARE) f.hot.push('cpu');
     if (f.ram !== null && f.ram >= HOT_SHARE) f.hot.push('ram');
   }
@@ -169,13 +169,16 @@ export class BrokerHealth {
   volumeState = $state<'idle' | 'reading' | 'failed' | 'ok'>('idle');
   readonly summary = $derived.by(() => {
     const map = this.getMap();
-    return map ? summarize(map, this.volume, this.load, this.agents, this.live) : null;
+    return map ? summarize(map, this.volume, this.load, this.agents, this.live, this.getDiskTarget?.()) : null;
   });
 
   private poll = new Poll();
   private cluster = '';
 
-  constructor(private getMap: () => ClusterMap | null) {}
+  constructor(
+    private getMap: () => ClusterMap | null,
+    private getDiskTarget?: () => number | undefined,
+  ) {}
 
   /**
    * Reads, every minute while the view is live and once at a date in the past: the bytes of `/brokers` (live only: the route has

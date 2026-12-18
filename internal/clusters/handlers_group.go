@@ -114,6 +114,12 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	summary.Verdict = &verdict
+	lv, err := c.levelsOf(r.Context(), v, in, nil)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	summary.Level = levelOfGroup(lv, g.Name)
 	summary.Usual = c.usualFor(v).group(g.Name)
 	if v.Live && api.BoolParam(r, "seen", false) {
 		summary.Activity = c.groupActivity(g.Name)

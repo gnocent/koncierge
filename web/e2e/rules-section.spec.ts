@@ -87,7 +87,7 @@ test('the section lists the rules of the cluster between the running alerts and 
   const chute = row(page, 'chute-production');
   await expect(chute.getByTestId('rule-condition')).toHaveText('topic.produced a chuté de plus de 50 % par rapport à hier · pendant 1 min');
   await expect(chute).toContainText('match ^prod\\.');
-  await expect(chute).toContainText('grave');
+  await expect(chute).toContainText('à traiter');
   await expect(row(page, 'pic-trafic').getByTestId('rule-condition')).toHaveText('topic.produced a augmenté de plus de 100 % par rapport à une heure plus tôt · pendant 5 min');
   await expect(row(page, 'web-bruyant').getByTestId('rule-condition')).toHaveText('topic.produced > 118 msg/s');
   // Read only for this account (admin is not a super administrator), and said where the rules are written.

@@ -340,8 +340,8 @@ test.describe('en-tête', () => {
     await retentionSummary(page, 'paiements.transactions', 'size');
     await expect(page.getByTestId('topic-kept')).toContainText('≈');
     await expect(page.getByTestId('topic-kept')).toHaveAttribute('title', /Messages gardés/);
-    await expect(page.getByTestId('topic-copy-size')).toHaveAttribute('title', /Taille, une copie/);
-    await expect(page.getByTestId('topic-copy-size')).toHaveAttribute('title', /sur disque/);
+    await expect(page.getByTestId('topic-go-size')).toHaveAttribute('title', /Taille, une copie/);
+    await expect(page.getByTestId('topic-go-size')).toHaveAttribute('title', /sur disque/);
     await expect(page.getByTestId('topic-copy-size')).toContainText('une copie');
     const head = page.getByTestId('topic-retention');
     await expect(head).toContainText('réels');

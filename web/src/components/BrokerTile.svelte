@@ -19,6 +19,7 @@
   import { fill as layerFill, type Layer } from '../lib/physique/layers';
   import { bytesPerSecond, usualLine } from '../lib/volume';
   import { lamesFor } from '../lib/physique/lames.svelte';
+  import { levelOf } from '../lib/level';
   import CurveIcon from './CurveIcon.svelte';
   import Spark from './Spark.svelte';
   import Icon from './Icon.svelte';
@@ -102,6 +103,8 @@
   // A broker that is not answering has no gauge to read: "—" in the place of each.
   const idle = $derived(gone || simLost);
   const disk = $derived(brokerDisk(clusters.diskTarget()));
+  // The level of the broker, as the server judged it on its own facts: the frame follows it; the dials keep the color of their measure.
+  const lv = $derived(levelOf(b).niveau);
   const fill = $derived(used === null ? '' : level(used, disk));
   const f = $derived<BrokerFigures | undefined>(health?.figures.get(b.id));
   const hot = $derived<HotKind[]>(idle ? [] : (f?.hot ?? []));
@@ -294,6 +297,8 @@
   class:hatch-sim={simLost}
   class:stale
   class:hatch-stale={stale}
+  class:lv-warn={lv === 'warn'}
+  class:lv-bad={lv === 'bad'}
   class:dense
   class:hotspot={hot.length > 0}
   class:lit
@@ -310,6 +315,7 @@
   data-adding={b.adding}
   data-hot={hot.join(' ')}
   data-fill={fill}
+  data-level={lv}
   data-open={open}
 >
   <a
@@ -1028,5 +1034,14 @@
     100% {
       box-shadow: 0 0 0 9px transparent;
     }
+  }
+  /* The level of the broker served by the server: an edge in its color (a left bar: not on the color alone). */
+  .tile.lv-warn:not(.lost):not(.fenced):not(.sim):not(.stale) {
+    border-color: var(--warn);
+    box-shadow: inset 3px 0 0 var(--warn);
+  }
+  .tile.lv-bad:not(.lost):not(.fenced):not(.sim):not(.stale) {
+    border-color: var(--bad);
+    box-shadow: inset 3px 0 0 var(--bad);
   }
 </style>

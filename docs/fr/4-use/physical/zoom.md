@@ -6,7 +6,7 @@ Les pages qui s'ouvrent quand on zoome sur un endroit de la carte.
 
 Les deux pages s'ouvrent sur **Description**. Sous le titre, une ligne d'identité (un rack : ses machines et ses brokers ; une
 machine : son rack, ses brokers) et un bandeau de cinq indicateurs (charge, entrant et sortant, retard, taille, équilibre) sont
-les mêmes dans tous les volets.
+les mêmes dans tous les volets. C'est le bandeau unique du produit : des tuiles de 150 px au moins, qui se replient sur deux rangées égales à 1280 px quand la colonne de droite est ouverte ; un clic n'importe où sur une tuile mène où mène sa flèche ; et sur la fiche d'un objet Sain ou À surveiller, aucune tuile n'est colorée plus grave que l'objet.
 
 Une page de **rack** a deux volets :
 
@@ -33,7 +33,7 @@ Sept volets, et une barre d'actions (**Prêt à redémarrer ?**, **Simuler la p
 **Déplacer ses réplicas**, **Vider ce broker**, Photo, Annoter). La page s'ouvre sur **Description** ; **Activité** est
 son second volet. Au-dessus des volets, sur tous, son identité (rack, machine, version, leaders et suiveurs) et cinq
 indicateurs : la charge de sa machine, ce qui est écrit et lu, les réplicas hors ISR, le disque, et son équilibre face
-aux autres brokers.
+aux autres brokers. L'identité et le bandeau tiennent en 120 px au plus, pour que **Aller voir** reste visible sans défiler.
 
 - **Description** : ce qu'est le broker. **Où il se trouve** (son rack, sa machine, ses voisins), **Ce qu'il porte** (ses
   topics, la surface suit la taille sur disque, la teinte la part de leaders), ses **Disques** (un répertoire de logs par

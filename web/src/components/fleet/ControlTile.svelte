@@ -9,7 +9,7 @@
   import FleetLines from './FleetLines.svelte';
   import type { FleetBlock, FleetItem } from '../../lib/api';
   import { clusters } from '../../lib/clusters.svelte';
-  import { isUnseen } from '../../lib/fleet';
+  import { clusterLevel, isUnseen } from '../../lib/fleet';
   import { fleetView } from '../../lib/fleetView.svelte';
   import { brokerGrid, ringArcsWithUpcoming } from '../../lib/fleetRing';
   import { bytes, dateTime, duration, num, rate } from '../../lib/format';
@@ -23,7 +23,7 @@
   const s = $derived(c.summary);
   const env = $derived(c.environment || 'none');
   const seen = $derived(c.state === 'ok');
-  const down = $derived(c.state === 'unreachable' || c.state === 'never');
+  const down = $derived(isUnseen(c));
   // What is shown of a cluster that does not answer is its last capture, dimmed.
   const old = $derived(!seen);
   // The pass that makes the memo fails: what is shown is the state of its date, not of now, and has no colour to mislead.
@@ -32,10 +32,11 @@
   const open = $derived(fleetView.opened === c.id);
   const toggle = () => router.set({ cluster: open ? null : c.id });
   const arcs = $derived(ringArcsWithUpcoming(c.counts));
-  const todo = $derived(c.counts.severe + c.counts.warn + c.counts.info);
+  // What is to treat: the high and medium points; a low one (info) is said in the legend, never counted nor coloured.
+  const todo = $derived(c.counts.severe + c.counts.warn);
   const grid = $derived(brokerGrid(c.totals.brokers, s.racks ?? 1));
   const hw = $derived(s.racks ? tn('fleet.ctl.hw', s.racks, { b: tn('fleet.brokers', c.totals.brokers) }) : tn('fleet.brokers', c.totals.brokers));
-  const quiet = $derived(c.counts.severe + c.counts.warn + c.counts.info + c.counts.upcoming === 0);
+  const quiet = $derived(c.counts.severe + c.counts.warn + c.counts.upcoming === 0);
   const levels = ['severe', 'warn', 'info', 'upcoming'] as const;
   const hatch = $derived(`hatch-${c.id.replace(/\W/g, '_')}`);
   // One light gradient per level of the ring, its identifier unique to the tile.
@@ -59,7 +60,7 @@
 
 <!-- A click on the tile, outside its links and its buttons, opens its detail as the line does. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<article class="tile" class:open class:down class:unseen={isUnseen(c)} data-testid="fleet-ctl-tile" data-cluster={c.id} data-state={c.state} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
+<article class="tile" class:open class:down class:unseen={isUnseen(c)} data-testid="fleet-ctl-tile" data-cluster={c.id} data-state={c.state} data-level={clusterLevel(c).niveau} data-env={env} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && toggle()}>
   <section class="s-head">
     <span class="ico" class:old data-testid="fleet-ctl-picto-brokers" title={tn('fleet.brokers', c.totals.brokers)}>
       <svg viewBox="0 0 48 48" width="54" height="54" aria-hidden="true">
@@ -115,7 +116,7 @@
             <linearGradient id={grad(lv)} x1="0" y1="0" x2="1" y2="1"><stop offset="0" style:stop-color={`color-mix(in srgb, ${ink} 68%, var(--glass-hi))`} /><stop offset="1" style:stop-color={ink} /></linearGradient>
           {/each}
         </defs>
-        <circle cx="40" cy="40" r={R} fill="none" stroke-width="10" class={arcs.length ? 'track' : 'track ok'} />
+        <circle cx="40" cy="40" r={R} fill="none" stroke-width="10" class="track" />
         {#each arcs as a (a.level)}
           <circle cx="40" cy="40" r={R} fill="none" stroke-width="10" class={`arc ${a.level}`} stroke={a.level === 'upcoming' ? `url(#${hatch})` : `url(#${grad(a.level)})`} stroke-dasharray={`${Math.max(0, a.len * C - 2)} ${C}`} stroke-dashoffset={-a.start * C} transform="rotate(-90 40 40)" data-testid={`fleet-ctl-arc-${a.level}`} data-n={a.n} />
         {/each}
@@ -123,7 +124,7 @@
           <path d="M30 41l7 7 14-15" fill="none" class="check" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
         {:else}
           <text x="40" y="43" text-anchor="middle" class="big" data-testid="fleet-ctl-total">{todo}</text>
-          <text x="40" y="55" text-anchor="middle" class="small">{t('fleet.ctl.toTreat')}</text>
+          <text x="40" y="55" text-anchor="middle" class="small">{tn('fleet.ctl.problems', todo)}</text>
         {/if}
       </svg>
       {#if quiet}
@@ -354,10 +355,26 @@
   .ring .track {
     stroke: var(--well);
   }
-  .ring .track.ok {
+  /* The colour of the ring and of the tile is the level the server served for the cluster; without one it stays neutral. */
+  .tile[data-level='ok'] .ring .track {
     stroke: color-mix(in srgb, var(--ok) 40%, transparent);
   }
+  .tile[data-level='warn'] .ring .track {
+    stroke: color-mix(in srgb, var(--warn) 30%, var(--well));
+  }
+  .tile[data-level='bad'] .ring .track {
+    stroke: color-mix(in srgb, var(--bad) 30%, var(--well));
+  }
+  .tile[data-level='warn'] {
+    border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  }
+  .tile[data-level='bad'] {
+    border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
+  }
   .ring .check {
+    stroke: var(--muted);
+  }
+  .tile[data-level='ok'] .ring .check {
     stroke: var(--ok);
   }
   .ring .big {

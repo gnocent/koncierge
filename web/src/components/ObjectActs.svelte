@@ -95,7 +95,7 @@
   .panel { display: grid; gap: 0.7rem; padding: 0.8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--layer); margin-top: 0.6rem; }
   .panel h3 { margin: 0; }
   .panel p { margin: 0; font-size: 0.85rem; }
-  .err { color: var(--danger, #c0392b); }
+  .err { color: var(--bad-ink); }
   .row { display: flex; gap: 0.5rem; }
   .row button { padding: 0.25rem 0.9rem; border-radius: 999px; font-size: 0.88rem; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: var(--panel); color: var(--menu-ink); }
   .row .go { background: var(--accent); border-color: var(--accent); color: #fff; }

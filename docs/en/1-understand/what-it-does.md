@@ -19,7 +19,7 @@ ribbon is the rate, its colour tells what is wrong.
 
 ## Consumption
 
-Consumer groups: lag in messages and in time, state (healthy, stuck, stopped, caught by retention...) with its proofs,
+Consumer groups: lag in messages and in time, one level (Healthy, To watch, To handle, No measure) with its cause and its proofs,
 members, a reading of one topic by a group, and the retention corridor that warns before a lagging group loses messages.
 
 ## Operations

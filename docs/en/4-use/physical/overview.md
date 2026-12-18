@@ -4,7 +4,7 @@ The first screen of the Physical view: what the cluster looks like now, and what
 
 ## What it shows
 
-A band of figures sits on top: brokers online, topics, consumer groups, produced and read rates, storage.
+A band of figures sits on top: brokers online, topics, consumer groups, produced and read rates, storage. It is the one band of the product: tiles of at least 150 px, folding on two equal rows at 1280 px when the right column is open; a click anywhere on a tile leads where its arrow leads.
 
 Four views of the same overview, as toggles (icons):
 

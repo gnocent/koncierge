@@ -72,6 +72,6 @@
   .fld > span { font-size: 0.85rem; }
   textarea.inp { width: 100%; resize: vertical; font: inherit; }
   .hint { display: flex; justify-content: space-between; gap: 1rem; }
-  .err, .over { color: var(--danger, #c0392b); }
+  .err, .over { color: var(--bad-ink); }
   .err { margin: 0; font-size: 0.9rem; }
 </style>

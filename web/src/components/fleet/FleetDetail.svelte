@@ -185,10 +185,10 @@
     height: 100%;
   }
   .pbar .offline {
-    background: var(--bad, #c0392b);
+    background: var(--bad);
   }
   .pbar .ur {
-    background: var(--warn, #d68910);
+    background: var(--warn);
   }
   .pbar .isr {
     background: var(--accent);

@@ -8,7 +8,7 @@ déplace ces données.
 | Écran | Il répond à | Page |
 |---|---|---|
 | Flux | Des producteurs aux consumer groups, combien, et qu'est-ce qui ne va pas en chemin ? | [flow.md](flow.md) |
-| Consumer groups | Quels groupes sont sains, en retard, arrêtés ? | [groups.md](groups.md) |
+| Consumer groups | Quels groupes sont sains, à surveiller, à traiter ? | [groups.md](groups.md) |
 | Un consumer group | Où en est-il, pourquoi est-il en retard, qui sont ses membres ? | [group.md](group.md) |
 | Streams | Quelles applications Kafka Streams tournent, et quelle est leur topologie ? | [streams.md](streams.md) |
 | Connect | Quels connecteurs tournent, et lesquels échouent ? | [connect.md](connect.md) |
@@ -18,7 +18,7 @@ Connect n'apparaît que si le cluster déclare un cluster Kafka Connect.
 ## Comment lire les dessins
 
 - **Flux** (sankey) : la largeur d'une bande est un débit, la couleur dit ce qui ne va pas. Produit à gauche, lu à droite.
-- **Blocs et cartes** : la surface suit la mesure, la couleur l'état (à jour, en retard, arrêté ou très en retard).
+- **Blocs et cartes** : la surface suit la mesure, la couleur le niveau (sain, à surveiller, à traiter, sans mesure).
 - **Heatmap** : le retard de chaque partition d'un groupe, heure par heure sur 72 heures.
 - **Courbes** : toujours sur la période de la barre du temps.
 

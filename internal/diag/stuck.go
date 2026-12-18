@@ -87,6 +87,7 @@ func stuckIssue(in Input, found map[string]stuck) (Issue, bool) {
 	}
 	teams := in.ownersOf(KindGroupStuck, nameSeq(items))
 	objects := in.objectsOf(items)
+	all := names(items)
 	items, n := sortItems(items)
-	return Issue{ID: KindGroupStuck, Kind: KindGroupStuck, Severity: Warn, Focus: Focus{Groups: names(items)}, Counts: Counts{Partitions: frozen, Lag: total}, Items: items, Total: n, Since: since, Teams: teams, Objects: objects}, true
+	return Issue{ID: KindGroupStuck, Kind: KindGroupStuck, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, all), Focus: Focus{Groups: names(items)}, Counts: Counts{Partitions: frozen, Lag: total}, Items: items, Total: n, Since: since, Teams: teams, Objects: objects}, true
 }

@@ -6,6 +6,7 @@
   import { enc } from '../../lib/router.svelte';
   import type { Health } from '../../lib/brokerHealth.svelte';
   import { dateTime, num, timeOfDay } from '../../lib/format';
+  import { levelOf } from '../../lib/level';
   import { t } from '../../lib/i18n';
   import { bytesPerSecond, usualLine } from '../../lib/volume';
   import BrokerFilBand from './FilBand.svelte';
@@ -24,6 +25,7 @@
     stale,
     hrefOf,
     data,
+    shortcuts = false,
   }: {
     broker: BrokerDetail;
     id: number;
@@ -41,6 +43,8 @@
     hrefOf: (pane: string) => string;
     /** The readings of the thread and of the band, read once by the sheet. */
     data: BrokerData;
+    /** The sheet already holds the shortcuts to the panes (Description): the band keeps no link of its own to them. */
+    shortcuts?: boolean;
   } = $props();
 
   const base = $derived(`/c/${enc(cluster)}`);
@@ -115,16 +119,20 @@
 {#snippet produced()}<Deviation figure={f?.usualIn} unit="bytes" />{/snippet}
 {#snippet read()}<Deviation figure={f?.usualOut} unit="bytes" />{/snippet}
 
-<BrokerFilIdentity rack={broker.rack} machine={seen.machine} {version} leaders={broker.leaders} followers={broker.followers}
+<BrokerFilIdentity {id} address={`${broker.host}:${broker.port}`} rack={broker.rack} machine={seen.machine} {version} leaders={broker.leaders} followers={broker.followers}
   brokers={seen.brokers} {controller} stopped={!!broker.lost} stoppedFor={data.stoppedSince != null ? Math.max(0, (at ?? Date.now()) - data.stoppedSince) : null} rackHref={broker.rack ? `${base}/rack/${enc(broker.rack)}` : undefined} />
 <div class="strip" class:sim={simLost} class:hatch-stale={stale} data-anchor="figures">
-  <BrokerFilBand band={data.band} grid={{ from: data.frame.from, step: data.frame.step }} produced={rates && !f?.producedEstimated ? produced : undefined} read={rates && !f?.readEstimated ? read : undefined} {tips} hrefs={{ replicas: hrefOf('replicas'), health: hrefOf('health') }} leadersCount={broker.leaders} />
+  <BrokerFilBand band={data.band} grid={{ from: data.frame.from, step: data.frame.step }} produced={rates && !f?.producedEstimated ? produced : undefined} read={rates && !f?.readEstimated ? read : undefined} {tips} hrefs={shortcuts ? {} : { replicas: hrefOf('replicas'), health: hrefOf('health') }} leadersCount={broker.leaders} cap={levelOf(broker).niveau} />
 </div>
 
 <style>
   .strip {
     margin-bottom: var(--s3);
     border-radius: var(--r2);
+  }
+  /* The band sits right under the line of identity: its own bottom margin is the one of the strip. */
+  .strip :global(.band) {
+    margin-bottom: 0;
   }
   .strip.sim {
     border: 2px dashed var(--accent);

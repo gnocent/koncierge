@@ -6,18 +6,19 @@ import { groupSankey, MACHINE_PARTITIONS_MAX, UNKNOWN_MACHINE } from '../src/lib
 import type { Flow, FlowNode } from '../src/lib/api';
 
 // v34 C3a.11: the band of the summary of a group carries its six figures, in order, on the summary alone. No clock, no fixed wait.
-const KEYS = ['lag', 'delay', 'read', 'produced', 'members', 'orphans'];
+// The five tiles of the band (0.42 template), left to right: load, flow, lag, size, balance.
+const KEYS = ['load', 'flow', 'lag', 'size', 'balance'];
 
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test('the band of the summary has its six tiles in order, and the other panes carry it too', async ({ page }) => {
+test('the band of the summary has its five tiles in order, and the other panes carry it too', async ({ page }) => {
   await page.goto(groupUrl('banc', 'analytics', 'members')); // the generic band is no longer the head of the Lag pane: Members still draws it
   await expect(page.getByTestId('group-summary-band')).toBeVisible();
   const xs: number[] = [];
   for (const k of KEYS) {
-    const tile = page.getByTestId(`group-summary-${k}`);
+    const tile = page.getByTestId(`group-tile-${k}`);
     await expect(tile).toBeVisible();
     xs.push((await tile.boundingBox())!.x);
   }
@@ -495,14 +496,16 @@ test.describe('critères de l’écran', () => {
   // v34 L2.9 (A10b): the verdict of the balance is a tile of the band on every pane, and leads to the balance; it is absent when the balance has no object.
   test('the band carries the tile of the balance for a coordinated group, which leads to the balance, and none for a manual one', async ({ page }) => {
     await page.goto(groupUrl('demo', 'billing', 'members'));
-    const tile = page.getByTestId('group-summary-balance');
+    const tile = page.getByTestId('group-tile-balance');
     await expect(tile).toBeVisible();
-    await expect(tile).toHaveAttribute('href', /sub=balance/);
-    await tile.click();
+    await expect(page.getByTestId('group-go-balance')).toHaveAttribute('href', /sub=balance/);
+    await tile.click(); // the arrow stretches over the whole tile
     await expect(page.getByTestId('group-sub-balance')).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/c/manual/g/ledger-sink?view=members');
     await expect(page.getByTestId('group-summary-band')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('group-summary-balance')).toHaveCount(0);
+    // The tile of the template stays in the band and says « not applicable »; it leads nowhere (no balance to show).
+    await expect(page.getByTestId('group-summary-balance')).toHaveText(/sans objet|not applicable/);
+    await expect(page.getByTestId('group-go-balance')).toHaveCount(0);
   });
 
   // v34 L2.9: without a balance to show, the brokers block stays in the default view of the Members.
@@ -571,11 +574,11 @@ test.describe('C3a.31: presentation defects of the group sheet', () => {
 
   test('Résumé › the band of indicators: no value overflows its tile and no tile covers its neighbour', async ({ page }) => {
     await page.goto(groupUrl('demo', 'billing', 'members'));
-    const tiles = page.locator('[data-testid="group-summary-band"] > a');
+    const tiles = page.locator('[data-testid="group-summary-band"] > [data-testid^="group-tile-"]');
     await expect(tiles.first()).toBeVisible();
     const boxes = await tiles.evaluateAll((els) => els.map((e) => {
       const r = e.getBoundingClientRect();
-      const v = e.querySelector('.valeur') as HTMLElement;
+      const v = e.querySelector('.fig') as HTMLElement;
       const vr = v.getBoundingClientRect();
       return { l: r.left, r: r.right, vr: vr.right, vw: v.scrollWidth <= v.clientWidth + 1 };
     }));
@@ -585,7 +588,7 @@ test.describe('C3a.31: presentation defects of the group sheet', () => {
       expect(boxes[i].vr).toBeLessThanOrEqual(boxes[i].r + 1);
       if (i > 0) expect(boxes[i].l).toBeGreaterThanOrEqual(boxes[i - 1].r - 1);
     }
-    await expect(page.getByTestId('group-summary-read')).toContainText('msg/s lus');
+    await expect(page.getByTestId('group-load-fig')).toContainText('msg/s lus');
   });
 
   test('Résumé › a verdict of one proof has no list bullet', async ({ page }) => {

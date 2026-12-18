@@ -119,7 +119,7 @@
           {#if f.head}
             <div class="head" style:height="{f.head}px">
               <div class="name" data-testid="group-map-title">{#each h.name.split(/(?<=[.-])/) as bit}{bit}<wbr />{/each}</div>
-              <div class="meta"><i class="dot" style:background={h.w?.cls ? `var(--hm-${h.w.cls})` : 'var(--grey)'}></i>{h.meta}</div>
+              <div class="meta"><i class="dot" style:background={h.w?.cls ? `var(--hm-${h.w.cls})` : 'var(--mute)'}></i>{h.meta}</div>
             </div>
           {/if}
           {#if f.topic!.parts.length === 0 && f.h > 40}<span class="nopos muted">{t('group.map.noPosition')}</span>{/if}
@@ -140,7 +140,7 @@
               class:blocked={i.blocked}
               class:hatch={i.grey}
               style={box}
-              style:--c={i.cls ? `var(--hm-${i.cls})` : 'var(--grey)'}
+              style:--c={i.cls ? `var(--hm-${i.cls})` : 'var(--mute)'}
               data-sign={i.sign}
               data-level={i.cls ?? 'none'}
               data-blocked={i.blocked ? '' : undefined}
@@ -257,7 +257,7 @@
   }
   /* A partition nobody reads, or a stopped topic: hatched, as what is not known elsewhere. */
   .cell.hatch {
-    background: repeating-linear-gradient(135deg, var(--grey) 0 2px, var(--surface-2) 2px 5px);
+    background: repeating-linear-gradient(135deg, var(--mute) 0 2px, var(--surface-2) 2px 5px);
   }
   .cell.blocked {
     box-shadow: inset 0 0 0 2px var(--text);
@@ -364,7 +364,7 @@
     box-sizing: border-box;
   }
   .sw.g {
-    background: repeating-linear-gradient(135deg, var(--grey) 0 2px, var(--surface-2) 2px 5px);
+    background: repeating-linear-gradient(135deg, var(--mute) 0 2px, var(--surface-2) 2px 5px);
     border: 1px solid var(--border-strong);
   }
   .sw.b {

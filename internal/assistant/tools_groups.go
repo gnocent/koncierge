@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"koncierge/internal/diag"
 	"net/url"
 	"slices"
 	"sort"
@@ -34,7 +35,7 @@ func groupTools() []*Tool {
 				"state":       prop("string", "Only the groups in this state: "+groupStatesList+". Unknown is the state Kafka cannot name, and any state that Koncierge does not list (the group keeps the name Kafka gave)."),
 				"trend":       enum("Only the groups whose lag rises, stays (within 5 % of what is produced) or falls, or that are up to date.", groupTrends...),
 				"nature":      enum("Only the applications (app), the groups of the sinks of Connect and of its workers (connect) or the Kafka Streams applications (streams).", groupNatures...),
-				"health":      enum("Only the groups of this health.", "ok", "warn", "bad"),
+				"health":      enum("Only the groups of this health: the level of the group, the one every screen shows (mute: not measured).", "ok", "warn", "bad", "mute"),
 				"host":        prop("string", "Only the groups that have a member on this address (a machine of the clients, as the coordinator saw it)."),
 				"net":         prop("string", "Only the groups that have a member on this subnet, a CIDR such as 10.20.3.0/24."),
 				"coordinator": prop("number", "Only the groups that this broker coordinates (its identifier)."),
@@ -161,14 +162,17 @@ func listGroups(x *exec, a args) (any, error) {
 	var list struct {
 		Total int `json:"total"`
 		Items []struct {
-			Name        string           `json:"name"`
-			State       string           `json:"state"`
-			Members     int              `json:"members"`
-			Topics      []string         `json:"topics"`
-			Lag         *int64           `json:"lag"`
-			Partitions  int              `json:"partitions"`
-			Rate        float64          `json:"rate"`
-			Health      string           `json:"health"`
+			Name       string   `json:"name"`
+			State      string   `json:"state"`
+			Members    int      `json:"members"`
+			Topics     []string `json:"topics"`
+			Lag        *int64   `json:"lag"`
+			Partitions int      `json:"partitions"`
+			Rate       float64  `json:"rate"`
+			Health     string   `json:"health"`
+			Level      *struct {
+				State string `json:"state"`
+			} `json:"level"`
 			Growing     bool             `json:"growing"`
 			Team        string           `json:"team"`
 			Critical    bool             `json:"critical"`
@@ -232,6 +236,9 @@ func listGroups(x *exec, a args) (any, error) {
 	res := []out{}
 	matched := 0
 	for _, g := range list.Items {
+		if g.Level != nil { // health says the one level of the group, the one every screen shows (v0.42)
+			g.Health = g.Level.State
+		}
 		lag := int64(0)
 		if g.Lag != nil {
 			lag = *g.Lag
@@ -301,6 +308,7 @@ func groupDetail(x *exec, a args) (any, error) {
 		Live      bool  `json:"live"`
 		OffsetsAt int64 `json:"offsets_at"`
 		Summary   struct {
+			Level           *diag.Level      `json:"level"`
 			State           string           `json:"state"`
 			Type            string           `json:"type"`
 			Protocol        string           `json:"protocol"`
@@ -616,6 +624,7 @@ func groupDetail(x *exec, a args) (any, error) {
 		}
 		ans["crossing"] = c
 	}
+	putLevel(ans, g.Summary.Level)
 	return opening(a, ans, self), nil
 }
 

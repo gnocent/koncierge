@@ -130,19 +130,25 @@ test('the list sorts by verdict, the worst first, and says it when a block holds
 test('the page of each group has its verdict at the head, in the colour of its gravity', async ({ page }) => {
   test.setTimeout(150_000);
   await allJudged(page);
-  const tone = { retention: 'bad', stuck: 'bad', stopped: 'bad', hot_partition: 'warn', slow: 'warn', healthy: 'ok', idle: 'idle', unknown: 'unk' };
+  // 0.42: the colour of the verdict is the level the server serves for the group (one verdict per object), the worst of its
+  // problems and of the judgement of its flow: to watch or to treat by its delay and its slope (a lag that grows is to treat,
+  // choice A for a stopped or blocked one: to treat once the retention threatens it or past 5 min of delay for an active one).
+  // These four move with the time of the reading. An idle group has nothing to read: healthy; an unknown one with a lag is to watch.
+  // The pill says the same gravity as the verdict.
+  const tone = { retention: 'bad', stuck: 'warn|bad', stopped: 'warn|bad', hot_partition: 'warn|bad', slow: 'warn|bad', healthy: 'ok', idle: 'ok', unknown: 'warn' };
   for (const [name, verdict, word] of GROUPS) {
     // The verdict and the strip of figures are the head of the Lag pane.
     await page.goto(groupUrl('verdicts', name, 'topics'));
     const block = page.getByTestId('group-verdict');
     await expect(block).toHaveAttribute('data-verdict', verdict);
-    await expect(block).toHaveClass(new RegExp(`\\b${tone[verdict]}\\b`));
+    await expect(block).toHaveClass(new RegExp(`\\b(?:${tone[verdict]})\\b`));
+    const shown = (await block.getAttribute('class'))!.match(/\b(bad|warn|ok|idle|unk)\b/)![1] as 'bad' | 'warn' | 'ok' | 'idle' | 'unk';
     await expect(page.getByTestId('group-verdict-name')).toHaveText(`${word[0].toUpperCase()}${word.slice(1)}`);
     await expect(page.getByTestId('group-verdict-proof').first()).not.toBeEmpty();
     // The verdict is the state of the screen (its pill, in the header, in the same gravity), above the figures.
     const pill = page.getByTestId('state-pill');
     await expect(pill).toHaveText(word[0].toUpperCase() + word.slice(1));
-    await expect(pill).toHaveAttribute('data-niveau', { bad: 'bad', warn: 'warn', ok: 'ok', idle: 'mute', unk: 'mute' }[tone[verdict]]!);
+    await expect(pill).toHaveAttribute('data-niveau', { bad: 'bad', warn: 'warn', ok: 'ok', idle: 'mute', unk: 'mute' }[shown]);
     const [p, strip] = await Promise.all([pill.boundingBox(), page.locator('.strip').first().boundingBox()]);
     expect(p!.y).toBeLessThan(strip!.y);
   }

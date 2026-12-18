@@ -4,7 +4,7 @@
   import CurveIcon from '../CurveIcon.svelte';
   import type { FleetBlock as Body, FleetItem } from '../../lib/api';
   import { bytes, num, rate } from '../../lib/format';
-  import { isUnseen } from '../../lib/fleet';
+  import { clusterLevel, isUnseen } from '../../lib/fleet';
   import { t, tn, type Key, type PluralKey } from '../../lib/i18n';
   import { tip } from '../../lib/tip';
 
@@ -51,7 +51,7 @@
       {@const f = fill(b)}
       {@const ok = c.state === 'ok'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <tr class:open={opened === c.id} class:unseen={isUnseen(c)} data-testid={`fleet-table-row-${c.id}`} data-state={c.state} use:observe={c.id} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && onopen(c.id)}>
+      <tr class:open={opened === c.id} class:unseen={isUnseen(c)} data-testid={`fleet-table-row-${c.id}`} data-state={c.state} data-level={clusterLevel(c).niveau} use:observe={c.id} onclick={(e) => !(e.target as HTMLElement).closest('a, button') && onopen(c.id)}>
         <td class="cl">
           <button type="button" class="link" aria-expanded={opened === c.id} onclick={() => onopen(c.id)} data-testid={`fleet-table-open-${c.id}`}>
             <span class="name" use:tip={c.name}>{c.name}</span>

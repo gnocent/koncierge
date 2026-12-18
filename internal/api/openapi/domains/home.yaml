@@ -1037,9 +1037,18 @@ components:
               description: "The work in progress, live only (absent for a reading of the past, and when there is none): a reassignment under way and the throttles of the brokers. The panel shows them under its pad; the issue `reassignment` stays in `items`."
               items:
                 $ref: "#/components/schemas/FleetOperation"
+    Level:
+      type: object
+      required: [state]
+      description: "The level of an object (broker, rack, machine, topic, group), judged on its own facts: the level computed by the server, the same on every screen. Live it is the one of the last cycle of the alerts; an object not measured yet (cluster being read or out of reach) is `mute`, its `cause` the state of the cluster; at a past date, a group that no problem colors is `mute` with the cause `past` (the flow of the groups is judged live only)."
+      properties:
+        state: {type: string, enum: [ok, warn, bad, mute]}
+        cause: {type: string, description: "The kind of the problem that gave the state; absent for ok."}
     MapBroker:
       type: object
       properties:
+        level:
+          $ref: "#/components/schemas/Level"
         id: {type: integer, format: int32}
         host: {type: string}
         port: {type: integer, format: int32}
@@ -1104,6 +1113,8 @@ components:
                 properties:
                   name: {type: string}
                   lost: {type: boolean}
+                  level:
+                    $ref: "#/components/schemas/Level"
                   machines:
                     type: array
                     items:
@@ -1111,6 +1122,8 @@ components:
                       properties:
                         name: {type: string}
                         lost: {type: boolean}
+                        level:
+                          $ref: "#/components/schemas/Level"
                         brokers:
                           type: array
                           items:
@@ -1533,6 +1546,8 @@ components:
           $ref: "#/components/schemas/Counts"
         summary:
           $ref: "#/components/schemas/FleetSummary"
+        level:
+          $ref: "#/components/schemas/Level"
         last_contact: {type: integer, format: int64, description: The last capture that read the cluster, Unix ms.}
         attempt_at: {type: integer, format: int64, description: The last attempt to read the topology, Unix ms.}
         error: {type: string, description: Why the last reading failed, as the system says it (unreachable and never).}

@@ -218,7 +218,7 @@ test('the band: six figures, each opens its view or sets its filter', async ({ p
     ['cluster', /as=subjects/],
     ['modified', /as=list/],
   ] as const) {
-    await expect(page.getByTestId(`notes-ind-${id}`)).toHaveAttribute('href', href);
+    await expect(page.getByTestId(`notes-ind-${id}`).locator("a.go")).toHaveAttribute('href', href);
   }
   await page.getByTestId('notes-ind-general').click();
   await expect(page).toHaveURL(/about=general/);

@@ -2,6 +2,8 @@
 // The text comes through `say` (the page gives `t` or `tn`); the keys below, prefix `phys.`, are the ones `lib/i18n/physique.ts` must hold.
 // Where a v33 banner is replaced by a piece of advice, the advice keeps its `data-testid` (the broker and versions ones); the others are new.
 import type { Etat, Niveau } from '../frame.svelte';
+import type { ObjectLevel } from '../api/home';
+import { levelOf } from '../level';
 
 /** Says a key; `n` is given when the key has a one / other form (`tn`). */
 export type Say = (key: string, params?: Record<string, string | number>, n?: number) => string;
@@ -60,6 +62,8 @@ export interface BrokerFacts {
   stale?: { at: string };
   /** The broker does not answer: since when and for how long, formatted. */
   mute?: { since: string; age?: string; values?: string };
+  /** The level the server served for the broker: the pill reads it, the facts above only give the advice. */
+  level?: ObjectLevel;
 }
 
 /** The banners of the v33 that the advice of a broker replaces: their `data-testid` stay (a lost broker has a new one). */
@@ -74,8 +78,10 @@ export function brokerState(f: BrokerFacts, say: Say): Etat {
   if (live && f.stale) conseils.push({ texte: say('phys.broker.advice.stale', { at: f.stale.at }), texteTestid: BROKER_BANNER.stale.testid });
   if (live && f.mute) conseils.push({ texte: say('phys.broker.advice.mute', { since: f.mute.since, age: f.mute.age ?? '', values: f.mute.values ?? '' }), texteTestid: BROKER_BANNER.mute.testid });
   if (!conseils.length) conseils.push({ texte: say('phys.broker.advice.none'), texteTestid: 'phys-broker-none' });
-  const niveau: Niveau = f.fenced || f.lost ? 'bad' : live && f.mute ? 'mute' : live && f.stale ? 'warn' : 'ok';
-  return { niveau, texte: say(`phys.broker.state.${f.fenced ? 'fenced' : f.lost ? 'lost' : niveau}`), conseils };
+  const niveau: Niveau = levelOf({ level: f.level }).niveau;
+  // The words: the isolated and the lost keep theirs, the stale values theirs; a level from another cause (a disk, a problem) uses the words of a place.
+  const key = f.fenced ? 'phys.broker.state.fenced' : f.lost ? 'phys.broker.state.lost' : niveau === 'ok' || niveau === 'mute' || (niveau === 'warn' && live && f.stale) ? `phys.broker.state.${niveau}` : `phys.place.state.${niveau}`;
+  return { niveau, texte: say(key), conseils };
 }
 
 /** What the reassignments say of themselves. */

@@ -118,9 +118,11 @@ function balanceTile(i: BrokerBandInput): BalanceTile {
 
 export function brokerBand(i: BrokerBandInput): BrokerBand {
   const f = i.fil;
+  // A stopped broker has no flow of the moment: a dash, never a zero (as its thread says since 0.41).
+  const now = (v: number | null | undefined) => (i.broker.stopped ? null : fin(v));
   return {
     load: loadTile(i),
-    flow: { key: 'flow', tone: '', written: fin(f?.writtenNow), read: fin(f?.readNow), measured: f?.measured ?? false, readState: f?.readState ?? 'unmeasured', spark: f ? f.written : null },
+    flow: { key: 'flow', tone: '', written: now(f?.writtenNow), read: now(f?.readNow), measured: f?.measured ?? false, readState: f?.readState ?? 'unmeasured', spark: f ? f.written : null },
     lag: lagTile(i),
     size: sizeTile(i.disk, { total: fin(i.broker.disk_total), usable: fin(i.broker.disk_usable) }),
     balance: balanceTile(i),

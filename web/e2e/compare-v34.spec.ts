@@ -223,11 +223,11 @@ test.describe('criteria of the comparison (w15)', () => {
     const s = await scenario(page);
     await page.goto(`/c/demo/compare?from=${s.lost - 40_000}&to=${s.lost + 20_000}`);
     await expect(page.getByTestId('compare-figures')).toBeVisible();
-    const bare = await page.getByTestId('compare-figures').locator('a.ind').evaluateAll((els) =>
-      els.filter((e) => !/\p{L}/u.test((e.querySelector('.libelle')?.textContent ?? '').trim())).map((e) => e.getAttribute('data-testid')),
+    const bare = await page.getByTestId('compare-figures').locator('.tile').evaluateAll((els) =>
+      els.filter((e) => !/\p{L}/u.test((e.querySelector('.name')?.textContent ?? '').trim())).map((e) => e.getAttribute('data-testid')),
     );
     expect(bare).toEqual([]);
-    expect(await page.getByTestId('compare-figures').locator('a.ind').count()).toBe(6);
+    expect(await page.getByTestId('compare-figures').locator('.tile').count()).toBe(6);
   });
 });
 

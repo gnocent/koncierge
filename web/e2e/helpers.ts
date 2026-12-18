@@ -8,7 +8,8 @@ export async function login(page: Page, user = 'admin') {
   await page.getByLabel('Utilisateur').fill(user);
   await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('heading', { name: 'Clusters', level: 1 })).toBeVisible();
+  // The home in either language (« Parc des clusters », « Cluster fleet »): a test stopped in English must not fail every login after it.
+  await expect(page.getByRole('heading', { name: /clusters|cluster fleet/i, level: 1 })).toBeVisible();
   // The language stays in the account (the profile wins over the localStorage, session.svelte.ts): a test stopped half-way through
   // a switch, or one that wrote English, must not leave the next ones in English. English is already applied in memory: reload.
   if ((await readPrefs(page)).lang === 'en') {

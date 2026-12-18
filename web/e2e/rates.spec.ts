@@ -43,7 +43,7 @@ async function audit(page: Page): Promise<Seen> {
         const lines = (n.textContent ?? '').split('\n').filter((l) => U.test(l));
         if (!lines.length) continue;
         const el = n.parentElement as Element;
-        const scope = el.closest('.rate, .figure, figure, td, .facts, .ind, .lay');
+        const scope = el.closest('.rate, .figure, figure, td, .facts, .ind, .lay, .tile');
         let head = '';
         if (scope instanceof HTMLTableCellElement) {
           const rows = scope.closest('table')?.tHead?.rows;
@@ -162,10 +162,13 @@ test('nor in English', async ({ page }) => {
   await saved;
   await domain(page, 'consommation');
   await expect(page.getByTestId('tab-flow')).toHaveText(/Flow/);
-  await walk(page);
-  const back = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
-  await prefs(page).lang('fr');
-  await back;
+  try {
+    await walk(page);
+  } finally {
+    const back = page.waitForResponse((r) => r.url().endsWith('/me/prefs') && r.request().method() === 'PUT');
+    await prefs(page).lang('fr');
+    await back;
+  }
 });
 
 test('the families and the topics have a read rate, the groups only that one', async ({ page }) => {

@@ -2,6 +2,7 @@
 import { enc, get, put } from './http';
 import type { CriticalMark, Dated, ListQuery, Page } from './common';
 import type { FlowState, UsualFigure } from './flow';
+import type { ObjectLevel } from './home';
 
 /** A delay in ms: between lo and hi, or beyond lo with no known end when open (hi is then left out). */
 export interface Behind {
@@ -305,6 +306,8 @@ export interface GroupRow extends ManualJudgement {
   partitions?: number;
   rate?: number;
   health?: FlowState;
+  /** The level of the group, judged on its own facts (the list and the summary of the detail); `verdict` and `health` stay. */
+  level?: ObjectLevel;
   /** Up to 5 of the topics it reads, the most behind first. */
   topics_by_lag?: { topic: string; lag: number }[];
   /** The team that owns it, by its name; absent when none does. */

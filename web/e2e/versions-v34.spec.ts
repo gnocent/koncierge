@@ -147,10 +147,10 @@ test.describe('the band of the versions', () => {
     await expect(band.getByTestId('versions-figure-older')).toContainText('Encore en 3.9');
     await expect(band.getByTestId('versions-figure-since')).toContainText('1 h');
     await expect(band.getByTestId('versions-figure-next')).toContainText('Broker 1');
-    expect(await band.getByTestId('versions-figure-next').getAttribute('href')).toContain('/c/banc/b/1?tab=restarts');
-    expect(await band.getByTestId('versions-figure-older').getAttribute('href')).toContain('view=table');
+    expect(await band.getByTestId('versions-figure-next').locator('a.go').getAttribute('href')).toContain('/c/banc/b/1?tab=restarts');
+    expect(await band.getByTestId('versions-figure-older').locator('a.go').getAttribute('href')).toContain('view=table');
     await expect(band.getByTestId('versions-figure-leaders')).toContainText('4');
-    expect(await band.getByTestId('versions-figure-leaders').getAttribute('href')).toContain('/c/banc/operations');
+    expect(await band.getByTestId('versions-figure-leaders').locator('a.go').getAttribute('href')).toContain('/c/banc/operations');
   });
 
   test('one version: dashes and « aucune », no zero; a state not judged is a dash', async ({ page }) => {

@@ -41,7 +41,7 @@ test('the band of the topics says what the cluster is made of, and its figures a
   // What is produced and read is the sum of the families, as the band of the overview adds it.
   const sum = (key: 'rate' | 'read') => (families.items as Record<string, number>[]).reduce((n, f) => n + f[key], 0);
   for (const [id, key] of [['summary-produced', 'rate'], ['summary-read', 'read']] as const) {
-    const shown = figure(await page.getByTestId(id).locator('.valeur').textContent());
+    const shown = figure(await page.getByTestId(id).locator('.fig').textContent());
     expect(Math.abs(shown - sum(key)) / Math.max(sum(key), 1), `${id} against the sum of the families`).toBeLessThan(0.4);
   }
   await expect(page.getByTestId('summary-produced')).toContainText('msg/s');
@@ -49,9 +49,9 @@ test('the band of the topics says what the cluster is made of, and its figures a
   await expect(page.getByTestId('summary-size')).toContainText('réplicas compris');
   await expect(page.getByTestId('summary-size')).toContainText('le plus gros : ');
   // The topics no group reads, two of them named; the problems of replication.
-  await expect(page.getByTestId('summary-unread').locator('.valeur')).toHaveText(unread.total <= 1 ? `${unread.total} topic` : `${unread.total} topics`);
+  await expect(page.getByTestId('summary-unread').locator('.fig')).toHaveText(unread.total <= 1 ? `${unread.total} topic` : `${unread.total} topics`);
   if (unread.total > 0) await expect(page.getByTestId('summary-unread')).toContainText((unread.items as { name: string }[])[0].name);
-  await expect(page.getByTestId('summary-under').locator('.valeur')).toHaveText(String(issues.counts.under_replicated));
+  await expect(page.getByTestId('summary-under').locator('.fig')).toHaveText(String(issues.counts.under_replicated));
   await expect(page.getByTestId('summary-under')).toContainText(`${issues.counts.under_min_isr} sous min ISR · ${issues.counts.offline} hors ligne`);
 });
 
@@ -63,10 +63,10 @@ test('the band of the families has its own six blocks, and a zoom on a family le
   const families = (await (await page.request.get('/api/v1/clusters/demo/families?limit=1000')).json()) as { total: number; items: { name: string; rate: number; bytes: number; topics: number }[] };
   await expect(page.getByTestId('summary-families')).toContainText(new RegExp(`${families.total} familles?`));
   const busiest = [...families.items].sort((a, b) => b.rate - a.rate)[0];
-  await expect(page.getByTestId('summary-active').locator('.valeur')).toHaveText(busiest.name);
+  await expect(page.getByTestId('summary-active').locator('.fig')).toHaveText(busiest.name);
   await expect(page.getByTestId('summary-active')).toContainText('du produit du cluster');
   const single = families.items.filter((f) => f.topics === 1).length;
-  await expect(page.getByTestId('summary-single').locator('.valeur')).toHaveText(String(single));
+  await expect(page.getByTestId('summary-single').locator('.fig')).toHaveText(String(single));
   const biggest = [...families.items].sort((a, b) => b.bytes - a.bytes)[0];
   await expect(page.getByTestId('summary-size')).toContainText(`la plus grosse : ${biggest.name}`);
   // Zoomed on a family, the band is not there. The groups have a band of their own (v28, lot 5).
@@ -89,7 +89,7 @@ test('a long name is cut with its bubble, on 2,000 topics, and the band keeps on
   await page.goto('/c/wide/org?tab=families');
   await expectIndicators(page);
   // v34: the indicators of the frame hold the name in their own block; it is whole in the text and the band keeps its line (the cut with a bubble was that of the v33 block).
-  await expect(page.getByTestId('summary-active').locator('.valeur')).toHaveText(long);
+  await expect(page.getByTestId('summary-active').locator('.fig')).toHaveText(long);
   await expectNoOverflow(page, page.getByTestId('summary-band'));
 });
 
@@ -107,7 +107,7 @@ test('at a past date the size of the band counts partitions, the bytes being of 
   await page.goto(`/c/demo/org?tab=families&at=${s.healed + 20_000}`);
   const band = page.getByTestId('summary-band');
   await expect(band).toBeVisible();
-  await expect(page.getByTestId('summary-size').locator('.valeur')).toContainText('partitions');
+  await expect(page.getByTestId('summary-size').locator('.fig')).toContainText('partitions');
   await expect(page.getByTestId('summary-size')).not.toContainText('réplicas compris');
 });
 

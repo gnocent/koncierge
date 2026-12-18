@@ -52,10 +52,11 @@ test('consumers are blocks by default: the area follows the chosen measure', asy
   await expect(page).toHaveURL(/by=lag/);
   // The most behind is the biggest, the one up to date is not drawn.
   await expect(page.getByTestId('org-group-clickstream-agg')).toBeVisible();
-  // A block takes the health of its group. The stopped group with a lag is bad whatever the
-  // time; the one that grows is not: the simulator's clock decides (ok, then warn, then bad
-  // once enough readings tell that its lag grows), so its state is not asserted here.
-  await expect(page.getByTestId('org-group-analytics')).toHaveAttribute('data-state', 'bad');
+  // A block takes the level of its group. The stopped group with a lag is to watch whatever the
+  // time, its retention being far (v0.42, choice A); the one that grows is not: the simulator's clock
+  // decides (ok, then warn, then bad once enough readings tell that its lag grows), so its state is not
+  // asserted here.
+  await expect(page.getByTestId('org-group-analytics')).toHaveAttribute('data-state', 'warn');
   await expect(page.getByTestId('org-group-billing')).toHaveCount(0);
   await expect(page.getByTestId('org-blocks-note')).toContainText('à zéro');
   expect(await area(page, 'org-group-clickstream-agg')).toBeGreaterThan(await area(page, 'org-group-analytics'));

@@ -79,6 +79,7 @@ func noPositionIssue(in Input) (Issue, bool) {
 	}
 	teams := in.ownersOf(KindGroupNoPosition, nameSeq(items))
 	objects := in.objectsOf(items)
+	all := names(items)
 	items, n := sortItems(items)
-	return Issue{ID: KindGroupNoPosition, Kind: KindGroupNoPosition, Severity: Warn, Focus: Focus{Groups: names(items)}, Items: items, Total: n, Since: since, Teams: teams, Objects: objects}, true
+	return Issue{ID: KindGroupNoPosition, Kind: KindGroupNoPosition, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, all), Focus: Focus{Groups: names(items)}, Items: items, Total: n, Since: since, Teams: teams, Objects: objects}, true
 }

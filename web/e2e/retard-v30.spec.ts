@@ -537,13 +537,15 @@ test.describe('group', () => {
     else await expect(slope).not.toHaveClass(/\b(bad|warn)\b/);
   });
 
-  test('the flow does not answer: the slope is not coloured on a health that is not known', async ({ page }) => {
+  // 0.42: the state of a group is the level the server serves with the group, not one deduced from the flow: when the flow does
+  // not answer, the state stays the served one and the rising slope takes its colour.
+  test('the flow does not answer: the state stays the one served, and the rising slope takes its colour', async ({ page }) => {
     await page.route('**/api/v1/clusters/retard/flow**', (route) => route.abort());
     await page.goto('/c/retard/g/ledger-writer?view=topics');
     const slope = page.getByTestId('group-slope');
     await expect(slope).toHaveAttribute('data-trend', 'rising', { timeout: 60_000 });
-    await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'none');
-    await expect(slope).not.toHaveClass(/\b(bad|warn)\b/);
+    await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'bad');
+    await expect(slope).toHaveClass(/\bbad\b/);
   });
 
   test('a group of the consumer protocol that reconciles has a rebalance in progress', async ({ page }) => {

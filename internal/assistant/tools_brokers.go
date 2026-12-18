@@ -184,29 +184,32 @@ func logDirs(in []logDirOut) []logDirOut {
 
 // mapBroker is a broker on the map.
 type mapBroker struct {
-	ID         int32  `json:"id"`
-	Host       string `json:"host"`
-	Lost       bool   `json:"lost"`
-	Voter      bool   `json:"voter"`
-	Leader     bool   `json:"quorum_leader"`
-	Leaders    int    `json:"leaders"`
-	Followers  int    `json:"followers"`
-	OutOfISR   int    `json:"out_of_isr"`
-	Adding     int    `json:"adding"`
-	Replicas   int    `json:"replicas"`
-	Bytes      int64  `json:"bytes"`
-	DiskTotal  int64  `json:"disk_total"`
-	DiskUsable int64  `json:"disk_usable"`
+	Level      *diag.Level `json:"level"`
+	ID         int32       `json:"id"`
+	Host       string      `json:"host"`
+	Lost       bool        `json:"lost"`
+	Voter      bool        `json:"voter"`
+	Leader     bool        `json:"quorum_leader"`
+	Leaders    int         `json:"leaders"`
+	Followers  int         `json:"followers"`
+	OutOfISR   int         `json:"out_of_isr"`
+	Adding     int         `json:"adding"`
+	Replicas   int         `json:"replicas"`
+	Bytes      int64       `json:"bytes"`
+	DiskTotal  int64       `json:"disk_total"`
+	DiskUsable int64       `json:"disk_usable"`
 }
 
 // mapRack and mapMachine are the racks of the map and their machines.
 type mapRack struct {
+	Level    *diag.Level  `json:"level"`
 	Name     string       `json:"name"`
 	Lost     bool         `json:"lost"`
 	Machines []mapMachine `json:"machines"`
 }
 
 type mapMachine struct {
+	Level   *diag.Level `json:"level"`
 	Name    string      `json:"name"`
 	Brokers []mapBroker `json:"brokers"`
 }
@@ -265,6 +268,8 @@ func listBrokers(x *exec, a args) (any, error) {
 		ID          int32  `json:"id"`
 		Rack        string `json:"rack"`
 		Machine     string `json:"machine"`
+		Level       string `json:"level,omitempty"`
+		Cause       string `json:"cause,omitempty"`
 		Lost        bool   `json:"lost,omitempty"`
 		Leaders     int    `json:"leaders"`
 		Replicas    int    `json:"replicas"`
@@ -319,7 +324,8 @@ func listBrokers(x *exec, a args) (any, error) {
 					(sub != "" && !strings.Contains(strings.ToLower(mc.Name), sub) && !strings.Contains(strings.ToLower(b.Host), sub)) {
 					continue
 				}
-				res = append(res, out{ID: b.ID, Rack: r.Name, Machine: mc.Name, Lost: b.Lost, Leaders: b.Leaders, Replicas: b.Replicas,
+				lvl, cause := levelOfRow(b.Level)
+				res = append(res, out{ID: b.ID, Rack: r.Name, Machine: mc.Name, Level: lvl, Cause: cause, Lost: b.Lost, Leaders: b.Leaders, Replicas: b.Replicas,
 					OutOfISR: b.OutOfISR, DiskUsedPct: diskUsed(b.DiskTotal, b.DiskUsable), DiskFree: max(b.DiskUsable, 0),
 					Value: gaps[b.ID].Value, Estimated: estimated[b.ID], DeviationPct: pct1(gaps[b.ID].Gap),
 					Link: x.link(fmt.Sprintf("/c/%s/b/%d", esc(id), b.ID), q)})
@@ -553,6 +559,7 @@ func brokerDetail(x *exec, a args) (any, error) {
 		"replicas_out_of_isr": late, "problems": x.problems(id, named, q),
 		"link": link,
 	}
+	putLevel(ans, b.Level)
 	if flowID != "" {
 		ans["chart_id"] = flowID
 	}

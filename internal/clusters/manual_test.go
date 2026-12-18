@@ -52,8 +52,8 @@ func TestConsumersThatAssignTheirPartitionsAreJudgedByTheirCommits(t *testing.T)
 	if b := by["billing"]; b.Coordination != "" || b.Active != "" || b.Indiscernible {
 		t.Errorf("a coordinated group says nothing of it: %+v", b.Judgement)
 	}
-	if by["nightly-export"].Health != diag.StateBad || by["legacy-loader"].Health != diag.StateBad {
-		t.Errorf("a manual group that is not active is in trouble: %+v %+v", by["nightly-export"], by["legacy-loader"])
+	if by["nightly-export"].Health != diag.StateWarn || by["legacy-loader"].Health != diag.StateWarn {
+		t.Errorf("a manual group that is not active, with a lag, is to watch: %+v %+v", by["nightly-export"], by["legacy-loader"])
 	}
 
 	// The problem list: stopped with lag for the two, not for the two that commit.
@@ -108,7 +108,7 @@ func TestConsumersThatAssignTheirPartitionsAreJudgedByTheirCommits(t *testing.T)
 		Items []diag.TopicReader `json:"items"`
 	}
 	r.get("/api/v1/clusters/demo/topics/exports.requests/groups", &readers)
-	if len(readers.Items) != 1 || readers.Items[0].Active != diag.ActivityInactive || readers.Items[0].Health != diag.StateBad {
+	if len(readers.Items) != 1 || readers.Items[0].Active != diag.ActivityInactive || readers.Items[0].Health != diag.StateWarn {
 		t.Errorf("readers of exports.requests: %+v", readers.Items)
 	}
 
@@ -169,7 +169,7 @@ func TestTheCrossingOfAManualGroupCarriesItsJudgement(t *testing.T) {
 	if c := get("ledger-sink/topics/ledger.entries"); c.Coordination != diag.CoordManual || c.Active != diag.ActivityActive || c.Members != 0 || c.Reading == nil || c.Reading.Health == diag.StateBad {
 		t.Errorf("ledger-sink: %+v reading %+v", c.Judgement, c.Reading)
 	}
-	if c := get("nightly-export/topics/exports.requests"); c.Coordination != diag.CoordManual || c.Active != diag.ActivityInactive || !c.Indiscernible || c.Reading == nil || c.Reading.Health != diag.StateBad {
+	if c := get("nightly-export/topics/exports.requests"); c.Coordination != diag.CoordManual || c.Active != diag.ActivityInactive || !c.Indiscernible || c.Reading == nil || c.Reading.Health != diag.StateWarn {
 		t.Errorf("nightly-export: %+v reading %+v", c.Judgement, c.Reading)
 	}
 	if c := get("legacy-loader/topics/payments"); c.Active != diag.ActivityUnknown {

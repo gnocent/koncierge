@@ -2,34 +2,37 @@ import { test, expect, type Page } from '@playwright/test';
 import { login } from './helpers';
 import { listFacts, listState, topicState, type Say } from '../src/lib/topics/state';
 import { activeFilters, filterPatch, filterTestids, topicGroups } from '../src/lib/topics/filters';
+import { levelOf } from '../src/lib/level';
 import { packets, visibleKeys, GRID_MAX_KEYS } from '../src/lib/topics/series';
-import { atLeast, placeMap, tierOf, tileLevel, valueOf, type MapItem, type Tile } from '../src/lib/topics/map';
+import { atLeast, placeMap, tierOf, valueOf, type MapItem, type Tile } from '../src/lib/topics/map';
 
 // v34 D1 (z2, a9, a11): the state of the Topics screens and the placement of the map, outside the browser (pure functions).
 const say: Say = (key, params, n) => `${key}${n === undefined ? '' : `#${n}`}${params ? `|${Object.values(params).join(',')}` : ''}`;
-const row = (name: string, o: Record<string, unknown> = {}) => ({ name, internal: false, offline: 0, under_min_isr: 0, under_replicated: 0, readers: 1, never_written: false, ...o });
+const row = (name: string, o: Record<string, unknown> = {}) => ({ name, internal: false, offline: 0, under_min_isr: 0, under_replicated: 0, readers: 1, never_written: false, level: { state: 'ok' as const }, ...o });
 
 test.describe('the state of the list of topics', () => {
   test('a calm list says so; a topic nobody reads or in trouble is counted, a technical or never written one is not', () => {
-    const f = listFacts([row('a'), row('b', { readers: undefined }), row('c', { under_replicated: 2 }), row('__x', { internal: true, readers: 0 }), row('d', { readers: 0, never_written: true })]);
-    expect(f).toEqual({ total: 5, faulty: ['c'], unread: ['b'], mute: false });
+    const f = listFacts([row('a'), row('b', { readers: undefined }), row('c', { under_replicated: 2, level: { state: 'bad' as const } }), row('__x', { internal: true, readers: 0 }), row('d', { readers: 0, never_written: true })]);
+    expect(f).toEqual({ total: 5, faulty: ['c'], unread: ['b'], mute: false, worst: 'bad', underWorst: 'bad' });
     const calm = listState(listFacts([row('a')]), say);
     expect(calm.niveau).toBe('ok');
     expect(calm.conseils?.map((c) => c.texteTestid)).toEqual(['topics-advice-none']);
   });
   test('the worst comes first: a silent source, then topics in trouble, then topics nobody reads', () => {
-    const f = { total: 9, faulty: ['a', 'b', 'c', 'd'], unread: ['e'], mute: true };
+    const f = { total: 9, faulty: ['a', 'b', 'c', 'd'], unread: ['e'], mute: true, worst: 'bad' as const };
     const s = listState(f, say);
     expect(s.niveau).toBe('mute');
     expect(s.conseils?.map((c) => c.texteTestid)).toEqual(['topics-advice-mute', 'topics-advice-faulty', 'topics-advice-unread']);
     expect(s.conseils?.[1].texte).toContain('a, b, c +1');
     expect(listState({ ...f, mute: false }, say).niveau).toBe('bad');
-    expect(listState({ ...f, mute: false, faulty: [] }, say).niveau).toBe('warn');
+    expect(listState({ ...f, mute: false, faulty: [], worst: 'warn' }, say).niveau).toBe('warn');
+    // The colour is the level served: an unread topic is advice, not a level (worst ok stays ok).
+    expect(listState({ ...f, mute: false, faulty: [], worst: 'ok' }, say).niveau).toBe('ok');
   });
 });
 
 test.describe('the state of a topic', () => {
-  const none = { past: false, leaderless: [], future: [] };
+  const none = { past: false, leaderless: [], future: [], level: 'ok' as const };
   test('nothing to say: ok, one line of advice', () => {
     const s = topicState(none, say);
     expect(s.niveau).toBe('ok');
@@ -40,12 +43,12 @@ test.describe('the state of a topic', () => {
     expect(s.niveau).toBe('mute');
     expect(s.conseils?.map((c) => c.texteTestid)).toEqual(['topic-mute', 'topic-tour', 'topic-leaderless', 'topic-future']);
     expect(s.conseils?.[2].texte).toContain('2, 4');
-    expect(topicState({ ...none, leaderless: [{ id: 2 }] }, say).niveau).toBe('bad');
-    expect(topicState({ ...none, future: [1] }, say).niveau).toBe('warn');
-    expect(topicState({ ...none, tour: { read: 1, total: 2, eta: 'x' } }, say).niveau).toBe('warn');
+    expect(topicState({ ...none, leaderless: [{ id: 2 }], level: 'bad' }, say).niveau).toBe('bad');
+    expect(topicState({ ...none, future: [1], level: 'warn' }, say).niveau).toBe('warn');
+    expect(topicState({ ...none, tour: { read: 1, total: 2, eta: 'x' }, level: 'warn' }, say).niveau).toBe('warn');
   });
   test('at a past date the live banners are silent; a silent source stays', () => {
-    const live = { mute: undefined, tour: { read: 1, total: 2, eta: 'x' }, leaderless: [{ id: 2 }], future: [1] };
+    const live = { level: 'ok' as const, mute: undefined, tour: { read: 1, total: 2, eta: 'x' }, leaderless: [{ id: 2 }], future: [1] };
     expect(topicState({ ...live, past: true }, say).niveau).toBe('ok');
     expect(topicState({ ...live, past: true, mute: { since: '' } }, say).conseils?.map((c) => c.texteTestid)).toEqual(['topic-mute']);
   });
@@ -118,11 +121,11 @@ test.describe('the placement of the map', () => {
     expect(zones.every((z) => z.reach === 'tiles')).toBe(true);
     expect(zones[0].tiles.some((t) => t.kind === 'topic' && t.name === long)).toBe(true);
   });
-  test('the level of a tile: a silent source hatches it whatever the topic', () => {
-    expect(tileLevel(true, true, true)).toBe('mute');
-    expect(tileLevel(true, false, false)).toBe('bad');
-    expect(tileLevel(false, true, false)).toBe('warn');
-    expect(tileLevel(false, false, false)).toBe('ok');
+  test('the level of a tile is the level served for the topic; none served, mute, never ok', () => {
+    expect(levelOf({ level: { state: 'bad', cause: 'offline' } })).toEqual({ niveau: 'bad', cause: 'offline' });
+    expect(levelOf({ level: { state: 'warn' } }).niveau).toBe('warn');
+    expect(levelOf({ level: { state: 'ok' } }).niveau).toBe('ok');
+    expect(levelOf({}).niveau).toBe('mute');
   });
   test('what a tile shows grows with its room', () => {
     expect(tierOf(100, 200)).toBe('name');
@@ -205,9 +208,9 @@ test.describe('the series of the map', () => {
 });
 
 test.describe('the awkward states of the map (a20b)', () => {
-  test('a silent source turns every tile mute, whatever its trouble', () => {
-    expect(tileLevel(true, true, true)).toBe('mute');
-    expect(tileLevel(true, false, false)).toBe('bad');
+  test('a topic served without a level is mute, whatever its trouble: the client does not recompute it', () => {
+    expect(levelOf(row('t', { offline: 2, level: undefined }) as { level?: never }).niveau).toBe('mute');
+    expect(levelOf({ level: { state: 'bad' } }).niveau).toBe('bad');
   });
   test('clearing the filters drops every one taken and the paging, nothing else', () => {
     const taken = activeFilters(new URLSearchParams('nature=kafka&health=offline&readers=none&sort=name'));

@@ -95,5 +95,9 @@ func producerSilentIssue(in Input) (Issue, bool) {
 		}
 		slices.Sort(objects)
 	}
-	return Issue{ID: KindProducerSilent, Kind: KindProducerSilent, Severity: Warn, Focus: Focus{Topics: names(items)}, Items: items, Total: len(silent), Since: since, Teams: teams, Objects: objects}, true
+	all := make([]string, len(silent))
+	for i, s := range silent {
+		all[i] = s.Topic
+	}
+	return Issue{ID: KindProducerSilent, Kind: KindProducerSilent, Severity: Warn, Levels: ObjLevels(ObjTopic, LevelWarn, all), Focus: Focus{Topics: names(items)}, Items: items, Total: len(silent), Since: since, Teams: teams, Objects: objects}, true
 }

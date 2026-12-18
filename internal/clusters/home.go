@@ -344,6 +344,49 @@ func (c *Cluster) issuesOf(ctx context.Context, v *view, in diag.Input) ([]diag.
 	return items, nil
 }
 
+// liveLevels is what a live view serves without a diagnosis: the levels of the last cycle of the alerts, or, when the cycle
+// has none (before the first reading, a cluster out of reach or still read), levels that name no object (unmeasured): its
+// objects are mute, for the state of the cluster. false at a past date, which computes them (levelsOf).
+func (c *Cluster) liveLevels(v *view) (diag.Levels, bool) {
+	if !v.Live {
+		return diag.Levels{}, false
+	}
+	if m := c.fleetNow(); m != nil && m.Levels != nil {
+		return *m.Levels, true
+	}
+	cause := c.FleetState()
+	if cause == StateOK {
+		cause = StateReading // read, but the cycle has not given its levels yet
+	}
+	return unmeasuredLevels(cause), true
+}
+
+// levelsOf is the level of every object of a view (diag.LevelsOf): live, the one of the last cycle of the alerts (never a
+// diagnosis per request); at a past date, computed from the problems of the view.
+// issues are those the answer already holds; nil makes issuesOf draw them (a second pass of the diagnosis, which a response
+// without problems pays). The judgement of the flow of the groups is taken live only: at a past date the groups it does not
+// name as a problem are mute ("past"), not ok. V3b and V3c read it too.
+func (c *Cluster) levelsOf(ctx context.Context, v *view, in diag.Input, issues []diag.Issue) (diag.Levels, error) {
+	if lv, ok := c.liveLevels(v); ok {
+		return lv, nil
+	}
+	if issues == nil {
+		var err error
+		if issues, err = c.issuesOf(ctx, v, in); err != nil {
+			return diag.Levels{}, err
+		}
+	}
+	lv := diag.LevelsOf(in, issues, nil)
+	if in.Topology != nil {
+		for i := range in.Topology.Groups {
+			if name := in.Topology.Groups[i].Name; lv.Groups[name].State == "" {
+				lv.Groups[name] = diag.Level{State: diag.LevelMute, Cause: "past"}
+			}
+		}
+	}
+	return lv, nil
+}
+
 // moveIssue says that a job of moves waits for an operator: lots no longer go,
 // and its throttle stays on.
 func (c *Cluster) moveIssue(ctx context.Context) []diag.Issue {
@@ -636,13 +679,20 @@ func (h *handlers) clusterMap(w http.ResponseWriter, r *http.Request) {
 	if v.Live {
 		config = &v.Topology.Config
 	}
+	m := diag.BuildMap(in)
+	lv, err := c.levelsOf(r.Context(), v, in, nil)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	applyLevels(&m, lv, v.Live)
 	api.WriteJSON(w, http.StatusOK, struct {
 		At   int64 `json:"at"`
 		Live bool  `json:"live"`
 		diag.Map
 		// Config says how fresh the configurations are, live only.
 		Config *source.ConfigState `json:"config,omitempty"`
-	}{v.At, v.Live, diag.BuildMap(in), config})
+	}{v.At, v.Live, m, config})
 }
 
 // refresh reads every configuration again, for what changed outside Koncierge.
@@ -718,6 +768,12 @@ func (h *handlers) broker(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		h.s.Fail(w, r, api.NotFound("unknown broker"))
 		return
+	}
+	if lv, err := c.levelsOf(r.Context(), v, in, nil); err != nil {
+		c.log.Warn("broker: the level could not be computed", "cluster", c.Cfg.ID, "broker", id, "err", err)
+	} else {
+		l := brokerLevel(lv, int32(id), b.Lost && v.Live)
+		b.Level = &l
 	}
 	families := model.NewFamilies(c.Cfg.Families)
 	for i := range b.Items {

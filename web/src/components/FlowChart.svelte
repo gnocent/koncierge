@@ -485,7 +485,7 @@
         class:start={n.col === 0}
         class:end={n.col > 0 && n.col === placed.columns - 1}
         class:mid={n.col > 0 && n.col < placed.columns - 1}
-        class:stopped={n.node.state === 'bad' && n.node.rate === 0}
+        class:stopped={(n.node.state === 'bad' || n.node.state === 'warn') && n.node.rate === 0}
         class:counted={hasTrouble(n.node)}
         class:stacked={n.stacked}
         class:uncounted={n.node.uncounted}
@@ -802,7 +802,7 @@
     z-index: 3;
     padding: 0 var(--s1);
     border-radius: 999px;
-    background: var(--warn-bg, var(--layer));
+    background: color-mix(in srgb, var(--warn) 15%, transparent);
     border: 1px solid var(--warn, var(--accent));
     font-size: var(--t1);
     font-weight: 600;

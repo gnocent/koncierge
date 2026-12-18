@@ -2,7 +2,8 @@ import { expect, type Page } from '@playwright/test';
 
 /**
  * The band of six blocks (components/SummaryBand.svelte), as the pages of the overview, the organization and the groups
- * must show it: six blocks on one line at 1280 px, a block under the bar of the view, a cut detail with its bubble.
+ * must show it: six tiles of 150 px at least at 1280 px, on one row or on two even rows (criterion 6 of the plan 0.42; the
+ * template Band.svelte), a block under the bar of the view, a cut detail with its bubble.
  */
 export async function expectSummaryBand(page: Page) {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -11,9 +12,14 @@ export async function expectSummaryBand(page: Page) {
   const blocks = band.locator(':scope > *');
   await expect(blocks).toHaveCount(6);
   const boxes = await blocks.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right })));
+  const tops = [...new Set(boxes.map((b) => Math.round(b.top)))];
+  expect([1, 2], 'one row or two').toContain(tops.length);
+  const rows = tops.map((t) => boxes.filter((b) => Math.abs(b.top - t) < 1));
+  if (rows.length === 2) expect(rows[0].length, 'two even rows').toBe(rows[1].length);
   for (const [i, b] of boxes.entries()) {
-    expect(Math.abs(b.top - boxes[0].top), `block ${i} on the line of the first`).toBeLessThan(1);
-    if (i > 0) expect(b.left, `block ${i} on the right of the previous one`).toBeGreaterThanOrEqual(boxes[i - 1].right - 1);
+    expect(b.right - b.left, `tile ${i} keeps 150 px`).toBeGreaterThanOrEqual(149.5);
+    const prev = boxes[i - 1];
+    if (i > 0 && Math.abs(b.top - prev.top) < 1) expect(b.left, `tile ${i} on the right of the previous one`).toBeGreaterThanOrEqual(prev.right - 1);
   }
   // A detail cut by "…" carries its full text in its bubble.
   const cut = await band.locator('[data-testid$="-detail"]').evaluateAll((els) =>

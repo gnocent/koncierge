@@ -102,10 +102,10 @@
   }
   .verdict.blocked,
   .verdict.hot {
-    border-left: 3px solid var(--warn, #b7791f);
+    border-left: 3px solid var(--warn);
   }
   .verdict.none {
-    border-left: 3px solid var(--ok, #2f855a);
+    border-left: 3px solid var(--ok);
   }
   .verdict.unknown {
     border-left: 3px solid var(--border);

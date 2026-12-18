@@ -120,7 +120,7 @@
   const etat = $derived.by<Etat | undefined>(() => {
     if (!broker) return undefined;
     const state = brokerState(
-      { past: false, fenced: !!broker.fenced, lost: !!broker.lost, stale: stale && broker.stale_since ? { at: timeOfDay(broker.stale_since) } : undefined, mute: silent },
+      { past: false, level: broker.level, fenced: !!broker.fenced, lost: !!broker.lost, stale: stale && broker.stale_since ? { at: timeOfDay(broker.stale_since) } : undefined, mute: silent },
       say,
     );
     // The isolated broker keeps the icon of its v33 flag, after its sentence.
@@ -270,10 +270,9 @@
 {:else if !broker}
   <p class="muted loading">{poll.status === 'waiting' ? t('panel.firstReading') : t('common.loading')}</p>
 {:else}
-  <div class="head">
-    <span class="mono muted">{broker.host}:{broker.port}</span>
-    {#if tab !== 'description'}<a data-go class="act" href={href(`/c/${enc(cluster)}/org`, { tab: 'groups', as: 'topology', side: 'brokers', pick: String(broker.id), at: router.query.get('at') })} data-testid="broker-to-topology" use:tip={t('broker.toTopologyTip')}><CurveIcon name="people" size={14} testid="broker-to-topology-icon" /> {t('broker.toTopology')}</a>{/if}
-  </div>
+  {#if tab !== 'description'}<div class="head">
+    <a data-go class="act" href={href(`/c/${enc(cluster)}/org`, { tab: 'groups', as: 'topology', side: 'brokers', pick: String(broker.id), at: router.query.get('at') })} data-testid="broker-to-topology" use:tip={t('broker.toTopologyTip')}><CurveIcon name="people" size={14} testid="broker-to-topology-icon" /> {t('broker.toTopology')}</a>
+  </div>{/if}
   <div bind:this={noteHost} data-testid="note-host"></div>
 
   {#if acting && shut === null}
@@ -295,7 +294,7 @@
   {/if}
 
   <div data-testid="broker-head">
-    <Head {broker} {id} {cluster} {at} {map} {health} {simLost} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {data} />
+    <Head {broker} {id} {cluster} {at} {map} {health} {simLost} {stale} hrefOf={(pane) => paneHref(pane as (typeof PANES)[number])} {data} shortcuts={tab === 'description'} />
   </div>
 
   {#if tab === 'summary'}

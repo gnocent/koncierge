@@ -77,7 +77,7 @@
     gap: var(--s1);
   }
   .bad {
-    color: var(--red);
+    color: var(--bad-ink);
     margin: 0;
   }
 </style>

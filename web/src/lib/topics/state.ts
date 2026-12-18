@@ -2,6 +2,7 @@
 // The text comes through `say` (the page gives `t` or `tn`), so the keys below are the ones the i18n domain file must hold.
 import type { Etat, Niveau } from '../frame.svelte';
 import type { TopicRow } from '../api/topics';
+import { worstLevel } from '../level.ts';
 
 /** Says a key; `n` is given when the key has a one / other form (`tn`). */
 export type Say = (key: string, params?: Record<string, string | number>, n?: number) => string;
@@ -20,14 +21,19 @@ export interface ListFacts {
   unreadN?: number;
   /** The source does not answer: the figures shown are the last known ones. */
   mute: boolean;
+  /** The worst level served among the rows (`levelOf`): what colours the list; absent, `ok`. */
+  worst?: Niveau;
+  /** The worst level served among the rows with under-replicated, under-min-ISR or offline partitions (the tile « under-replicated »): none, `ok`; a row without a level, `mute`. */
+  underWorst?: Niveau;
 }
+
 
 export const isFaulty = (r: Pick<TopicRow, 'offline' | 'under_min_isr' | 'under_replicated'>): boolean => r.offline > 0 || r.under_min_isr > 0 || r.under_replicated > 0;
 export const isUnread = (r: Pick<TopicRow, 'internal' | 'readers' | 'never_written'>): boolean => !r.internal && !r.never_written && !(r.readers && r.readers > 0);
 
 /** The facts of a list of rows; `mute` is whether the source is silent. */
-export function listFacts(rows: Pick<TopicRow, 'name' | 'internal' | 'offline' | 'under_min_isr' | 'under_replicated' | 'readers' | 'never_written'>[], mute = false): ListFacts {
-  return { total: rows.length, faulty: rows.filter(isFaulty).map((r) => r.name), unread: rows.filter(isUnread).map((r) => r.name), mute };
+export function listFacts(rows: Pick<TopicRow, 'level' | 'name' | 'internal' | 'offline' | 'under_min_isr' | 'under_replicated' | 'readers' | 'never_written'>[], mute = false): ListFacts {
+  return { total: rows.length, faulty: rows.filter(isFaulty).map((r) => r.name), unread: rows.filter(isUnread).map((r) => r.name), mute, worst: worstLevel(rows), underWorst: worstLevel(rows.filter(isFaulty)) };
 }
 
 const FIRST = 3;
@@ -42,7 +48,8 @@ export function listState(f: ListFacts, say: Say): Etat {
   if (faulty) conseils.push({ texte: say('donnees.topics.advice.faulty', { names: names(f.faulty, faulty), n: faulty }, faulty), texteTestid: 'topics-advice-faulty' });
   if (unread) conseils.push({ texte: say('donnees.topics.advice.unread', { names: names(f.unread, unread), n: unread }, unread), texteTestid: 'topics-advice-unread' });
   if (!conseils.length) conseils.push({ texte: say('donnees.topics.advice.none'), texteTestid: 'topics-advice-none' });
-  const niveau: Niveau = f.mute ? 'mute' : faulty ? 'bad' : unread ? 'warn' : 'ok';
+  // The colour is the level the server served (an unread topic is advice, not a level); the words say why.
+  const niveau: Niveau = f.mute ? 'mute' : (f.worst ?? 'ok');
   const texte = f.mute ? say('donnees.topics.state.mute') : faulty ? say('donnees.topics.state.faulty', { n: faulty }, faulty) : unread ? say('donnees.topics.state.unread', { n: unread }, unread) : say('donnees.topics.state.ok');
   return { niveau, texte, conseils };
 }
@@ -62,6 +69,8 @@ export interface TopicFacts {
   leaderless: { id: number; readAt?: string }[];
   /** Partitions that hold a message dated in the future. */
   future: number[];
+  /** The level served for the topic (`levelOf`): the one colour of the pill, in the list and on the page. */
+  level?: Niveau;
 }
 
 /** The state of a topic and its advice; the three v33 banners keep their `data-testid`. */
@@ -76,8 +85,7 @@ export function topicState(f: TopicFacts, say: Say): Etat {
     }
     if (f.future.length) conseils.push({ texte: say('topic.advice.future', { p: f.future.join(', ') }, f.future.length), texteTestid: BANNER.future.testid });
   }
-  const live = !f.past;
-  const niveau: Niveau = f.mute ? 'mute' : live && f.leaderless.length ? 'bad' : live && (f.future.length || f.tour) ? 'warn' : 'ok';
+  const niveau: Niveau = f.mute ? 'mute' : (f.level ?? 'mute');
   const texte = say(`topic.state.${niveau}`);
   if (!conseils.length) conseils.push({ texte: say('topic.advice.none'), texteTestid: 'topic-advice-none' });
   return { niveau, texte, conseils };
