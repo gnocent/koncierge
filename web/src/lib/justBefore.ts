@@ -2,7 +2,7 @@
 // distance only; nothing here says that one thing caused another.
 import type { ChronicleBefore, ChronicleKind } from './api';
 
-const GROUP = ['retention_risk', 'stopped_with_lag', 'growing_lag', 'group_rebalancing', 'group_stuck', 'group_emptied', 'group_no_position', 'group_coordinator_lost', 'members_unbalanced'];
+const GROUP = ['retention_risk', 'stopped_with_lag', 'growing_lag', 'group_rebalancing', 'group_member_lagging', 'group_stuck', 'group_emptied', 'group_no_position', 'group_coordinator_lost', 'members_unbalanced'];
 const TOPIC = ['no_reader', 'producer_silent', 'future_timestamp'];
 const BROKER = ['broker_fenced', 'broker_mute', 'broker_lost'];
 

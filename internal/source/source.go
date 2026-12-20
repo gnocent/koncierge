@@ -584,9 +584,23 @@ type Group struct {
 	// Undescribed says that the description of the group failed or was refused: its protocol type
 	// and its members are unknown, not empty. Not part of the answers of the API.
 	Undescribed bool `json:"-"`
-	// Epoch is the group epoch of a group of the consumer protocol (KIP-848), 0 for the others. Not
-	// part of the answers of the API: the collector follows it to see the group rebalance.
-	Epoch int32 `json:"-"`
+	// Epoch is the group epoch of a group of the consumer or share protocol (Kafka 4.x), 0 (so absent)
+	// for the others. The collector follows it to see the group rebalance; a member whose epoch is
+	// below it has not yet taken the change. Not kept in the history.
+	Epoch int32 `json:"epoch,omitempty"`
+	// AssignmentEpoch is the epoch of the target assignment of a group of the consumer protocol: the one the
+	// members converge to. It stays under Epoch while the target is not computed again, and then no member is
+	// behind. 0 (so absent) when the broker does not give it: see TargetEpoch. Not kept in the history.
+	AssignmentEpoch int32 `json:"assignment_epoch,omitempty"`
+}
+
+// TargetEpoch is the epoch a member of the group must reach not to be behind: the epoch of the target assignment,
+// or that of the group when the broker does not give the former.
+func (g *Group) TargetEpoch() int32 {
+	if g.AssignmentEpoch == 0 {
+		return g.Epoch
+	}
+	return g.AssignmentEpoch
 }
 
 // Member is one member of a group.
@@ -600,6 +614,17 @@ type Member struct {
 	Rack string `json:"rack,omitempty"`
 	// Assigned maps topic -> partitions.
 	Assigned map[string][]int32 `json:"assigned,omitempty"`
+	// MemberEpoch is the epoch of a member of a group of the consumer or share protocol (Kafka 4.x); nil
+	// for a classic group, which has none. Not kept in the history.
+	MemberEpoch *int32 `json:"member_epoch,omitempty"`
+	// Target is the assignment the group has decided for the member (topic -> partitions), consumer protocol
+	// only; nil when the group says none. Not nil but empty when the member must give up everything:
+	// it is then written {}. Not kept in the history.
+	Target *map[string][]int32 `json:"target,omitempty"`
+	// ToGiveUp is what a member behind the epoch of its group must still give up (topic -> partitions), deduced by the
+	// collection from the last assignment it saw the member hold while up to date; set by the route of the group alone, live,
+	// for a member behind whose last stable assignment was seen. Not nil but empty: nothing to give up; nil: up to date, or unknown.
+	ToGiveUp *map[string][]int32 `json:"to_give_up,omitempty"`
 	// Worker is what a member of a group of Connect workers says of itself; nil elsewhere. Not in any answer, nor in the history.
 	Worker *kafkaclient.ConnectWorker `json:"-"`
 }

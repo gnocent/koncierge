@@ -58,6 +58,8 @@ export function issueTitle(i: Issue, at: number = Date.now()): string {
       return tn('issue.growing_lag', i.total);
     case 'group_rebalancing':
       return tn('issue.group_rebalancing', i.total);
+    case 'group_member_lagging':
+      return tn('issue.group_member_lagging', i.total);
     case 'group_stuck':
       return tn('issue.group_stuck', i.total);
     case 'group_emptied':
@@ -536,6 +538,7 @@ export function itemPath(i: Issue, base: string, name: string): { path: string; 
       return { path: `${base}/g/${encodeURIComponent(name)}`, query: { view: 'topics', sub: 'retention' } };
     case 'stopped_with_lag':
     case 'group_rebalancing':
+    case 'group_member_lagging':
     case 'group_stuck':
     case 'group_emptied':
     case 'group_no_position':

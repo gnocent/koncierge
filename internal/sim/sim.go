@@ -57,6 +57,8 @@ type Cluster struct {
 	advanced time.Time // last time the pending events were applied up to
 	override time.Time // time of the script step being applied (zero outside a step)
 	wobble   float64   // amplitude of the noise of the production, in seconds
+	// resolveRetention gives every topic its retention in force, as a real reading does (Spec.ResolveRetention).
+	resolveRetention bool
 
 	racks    []string
 	machines []*machine
@@ -283,7 +285,7 @@ func build(spec Spec, clk clock.Clock) (*Cluster, error) {
 		clk: clk, advanced: now, qLeader: -1,
 		rng:  rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
 		byID: map[int32]*broker{}, byName: map[string]*topic{}, byGroup: map[string]*group{},
-		racks: spec.Racks, wobble: noiseAmplitude, agents: newAgentSim(spec.Agents),
+		racks: spec.Racks, wobble: noiseAmplitude, agents: newAgentSim(spec.Agents), resolveRetention: spec.ResolveRetention,
 		certs:  certEnds(spec.Certs, now),
 		pinned: spec.Pinned,
 	}
@@ -320,6 +322,7 @@ func build(spec Spec, clk clock.Clock) (*Cluster, error) {
 					b.config["replica.selector.class"] = spec.ReplicaSelector
 				}
 				maps.Copy(b.config, spec.BrokerConfig)
+				maps.Copy(b.config, spec.BrokerOverrides[id])
 				mach.brokers = append(mach.brokers, b)
 				c.brokers = append(c.brokers, b)
 				c.byID[id] = b

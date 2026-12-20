@@ -109,7 +109,7 @@ func ItemsOf(kind string) string {
 		KindExposedBroker, KindExposedMachine, KindExposedRack, KindNoReader, KindProducerSilent, KindFutureTimestamp,
 		KindStreamsSingleCopy, KindStreamsNotCompacted, KindStreamsNotPurged:
 		return ItemsTopics
-	case KindStoppedWithLag, KindGrowingLag, KindRetentionRisk, KindRebalancing, KindGroupStuck, KindGroupNoPosition, KindGroupEmptied, KindGroupCoordinatorLost, KindMembersUnbalanced, KindEagerRebalances:
+	case KindStoppedWithLag, KindGrowingLag, KindRetentionRisk, KindRebalancing, KindGroupStuck, KindGroupNoPosition, KindGroupEmptied, KindGroupCoordinatorLost, KindMembersUnbalanced, KindEagerRebalances, KindMemberLagging:
 		return ItemsGroups
 	}
 	return ""
@@ -283,6 +283,9 @@ type Item struct {
 	Verdict string `json:"verdict,omitempty"`
 	// SilenceMs, for producer_silent: the silence that applied to the topic, in ms (Value is how long it has been silent).
 	SilenceMs int64 `json:"silence_ms,omitempty"`
+	// Lagging, for group_member_lagging: the members that are behind, by id, with the date (ms) they were first seen so (Value
+	// counts them, Since is the oldest). A pointer, as Topics is: an Item stays comparable.
+	Lagging *map[string]int64 `json:"lagging,omitempty"`
 	// LongestMs, for group_rebalancing: the longest rebalance of the window, in ms.
 	LongestMs int64 `json:"longest_ms,omitempty"`
 	// Overrun and Next, for retention_risk: how many partitions of the group the retention has already
@@ -889,6 +892,9 @@ func groups(in Input) []Issue {
 	if iss, ok := rebalanceIssue(in); ok {
 		out = append(out, iss)
 	}
+	if iss, ok := memberLaggingIssue(in); ok {
+		out = append(out, iss)
+	}
 	if iss, ok := noPositionIssue(in); ok {
 		out = append(out, iss)
 	}
@@ -960,8 +966,28 @@ func atRiskByAge(g GroupLag) bool {
 
 // noReader lists the topics holding data that no group reads.
 func noReader(in Input) (Issue, bool) {
+	items := noReaderItems(in)
+	if len(items) == 0 {
+		return Issue{}, false
+	}
+	teams := in.ownersOf(KindNoReader, nameSeq(items))
+	items, total := sortItems(items)
+	return Issue{ID: KindNoReader, Kind: KindNoReader, Severity: Info, Focus: Focus{Topics: names(items)}, Items: items, Total: total, Teams: teams}, true
+}
+
+// NoReaderTopics gives all the topics holding data that no group reads, by name, with the safeguards of the problem
+// no_reader (unknown positions, undescribed share or streams groups: then none) and not cut at the items it shows.
+func NoReaderTopics(in Input) map[string]bool {
+	out := map[string]bool{}
+	for _, it := range noReaderItems(in) {
+		out[it.Name] = true
+	}
+	return out
+}
+
+func noReaderItems(in Input) []Item {
 	if in.Lags == nil {
-		return Issue{}, false // the positions are unknown, not empty
+		return nil // the positions are unknown, not empty
 	}
 	read, rows := map[string]bool{}, map[string]bool{}
 	for _, g := range in.Lags {
@@ -974,7 +1000,7 @@ func noReader(in Input) (Issue, bool) {
 		// reading holds (no lag, so no topic: its members, if it has any, are not all it reads) is not known
 		// to read none either.
 		if g := &in.Topology.Groups[i]; (g.Undescribed && (g.Type == "share" || g.Type == "streams")) || (g.Type == "share" && (in.ShareUnreadable[g.Name] != "" || in.ShareNotRead[g.Name]) && !rows[g.Name]) {
-			return Issue{}, false
+			return nil
 		}
 		for _, m := range in.Topology.Groups[i].Members {
 			for topic := range m.Assigned {
@@ -993,12 +1019,7 @@ func noReader(in Input) (Issue, bool) {
 		}
 		items = append(items, Item{Name: tp.Name})
 	}
-	if len(items) == 0 {
-		return Issue{}, false
-	}
-	teams := in.ownersOf(KindNoReader, nameSeq(items))
-	items, total := sortItems(items)
-	return Issue{ID: KindNoReader, Kind: KindNoReader, Severity: Info, Focus: Focus{Topics: names(items)}, Items: items, Total: total, Teams: teams}, true
+	return items
 }
 
 // disks reads the log directories: disks filling up, and an uneven spread.

@@ -35,10 +35,11 @@ type ServerTLS struct {
 // Auth selects how users log in.
 type Auth struct {
 	// Mode is none (everyone is an operator, with a warning banner), local
-	// (accounts in the meta database) or ldap.
+	// (accounts in the meta database), ldap or oidc.
 	Mode    string  `yaml:"mode"`
 	Session Session `yaml:"session"`
 	LDAP    LDAP    `yaml:"ldap"`
+	OIDC    OIDC    `yaml:"oidc"`
 	// SuperAdmins names the accounts that are super administrators whatever the database says:
 	// the way back in when the settings are wrong. Not allowed with mode none. Nothing reads it yet.
 	SuperAdmins []string `yaml:"super_admins"`
@@ -103,6 +104,31 @@ type LDAP struct {
 	GroupMemberAttribute string `yaml:"group_member_attribute"`
 	// OperatorGroups and ReaderGroups are group DNs; a user in none of them
 	// cannot log in.
+	OperatorGroups []string `yaml:"operator_groups"`
+	ReaderGroups   []string `yaml:"reader_groups"`
+}
+
+// OIDC describes the identity provider used when auth.mode is oidc: the authorization code flow
+// with PKCE, and the roles come from the groups claim of the ID token.
+type OIDC struct {
+	// Issuer is the URL of the provider (https, or a loopback host).
+	Issuer   string `yaml:"issuer"`
+	ClientID string `yaml:"client_id"`
+	// ClientSecretFile holds the client secret, read into ClientSecret (never written back).
+	ClientSecretFile string `yaml:"client_secret_file"`
+	ClientSecret     string `yaml:"-"`
+	// RedirectURL is the callback of this server, registered at the provider (https, or a loopback host).
+	RedirectURL string `yaml:"redirect_url"`
+	// CAFile is an internal authority for the provider, besides the system ones.
+	CAFile string `yaml:"ca_file"`
+	// Scopes asked, openid profile email by default.
+	Scopes []string `yaml:"scopes"`
+	// UsernameClaim names the account, preferred_username by default. Choose a claim the user
+	// cannot change: super_admins applies by name.
+	UsernameClaim string `yaml:"username_claim"`
+	// GroupsClaim lists the groups, groups by default. Groups are compared exactly, case included.
+	GroupsClaim string `yaml:"groups_claim"`
+	// OperatorGroups and ReaderGroups are group names; a user in none of them cannot log in.
 	OperatorGroups []string `yaml:"operator_groups"`
 	ReaderGroups   []string `yaml:"reader_groups"`
 }

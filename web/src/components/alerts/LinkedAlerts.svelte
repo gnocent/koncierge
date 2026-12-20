@@ -13,7 +13,7 @@
   const name = (l: AlertLinked) => `${tk(`alerts.kind.${l.kind}`, {}, l.kind)}${l.subject ? `${t('al.colon')}${cutMiddle(l.subject, 40)}` : ''}`;
   // What the objects of an alert are, to say "9 groups of 12 touch the root".
   const UNITS: Record<string, string> = {
-    growing_lag: 'group', stopped_with_lag: 'group', group_stuck: 'group', group_rebalancing: 'group', group_emptied: 'group', group_no_position: 'group', retention_risk: 'group', group_coordinator_lost: 'group',
+    growing_lag: 'group', stopped_with_lag: 'group', group_stuck: 'group', group_rebalancing: 'group', group_member_lagging: 'group', group_emptied: 'group', group_no_position: 'group', retention_risk: 'group', group_coordinator_lost: 'group',
     producer_silent: 'topic', agent_silent: 'broker', host_agent_silent: 'host', connector_failed: 'connector', connector_dlq: 'connector',
   };
   const touches = (l: AlertLinked) => tn('al.linked.of', l.touch, { touch: num(l.touch), of: num(l.of), unit: tn(`al.unit.${UNITS[l.kind] ?? 'object'}` as 'al.unit.object', l.touch) });

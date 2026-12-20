@@ -35,6 +35,7 @@ const VIEWS: Record<string, View> = {
   // Reading messages: the path of the screen alone.
   replays: { title: 'tab.replays', keep: [] },
   messages: { title: 'tab.messages', keep: [] },
+  checks: { title: 'checks.title', keep: ['control'] },
   approvals: { title: 'tab.approvals', keep: ['at'] },
   security: { title: 'tab.security', keep: ['at'] },
   schemas: { title: 'tab.schemas', keep: MOMENT },

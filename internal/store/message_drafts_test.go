@@ -114,7 +114,8 @@ func TestMessageDraftDeleteAndPurge(t *testing.T) {
 	}
 }
 
-// A base made before the tables takes them at the next opening, and keeps what it had.
+// A base made before the tables takes them at the next opening, and keeps what it had. The column added to the sessions after them is
+// dropped too, since the rewind replays every later step.
 func TestMessageDraftMigratesAnOlderBase(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -126,7 +127,7 @@ func TestMessageDraftMigratesAnOlderBase(t *testing.T) {
 	if _, err := st.AddNote(ctx, Note{Title: "kept", Author: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`DROP TABLE message_draft`, `DROP TABLE message_piece`, `DROP TABLE message_sent`, `DROP TABLE dashboard_version`, `PRAGMA user_version = ` + itoa(messageStep(t))} {
+	for _, q := range []string{`DROP TABLE message_draft`, `DROP TABLE message_piece`, `DROP TABLE message_sent`, `DROP TABLE dashboard_version`, `ALTER TABLE session DROP COLUMN role_origin`, `PRAGMA user_version = ` + itoa(messageStep(t))} {
 		if _, err := st.Meta.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}

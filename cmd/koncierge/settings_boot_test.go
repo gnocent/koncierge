@@ -620,7 +620,7 @@ func TestBootSettingsFromYAMLIgnoresTheDatabase(t *testing.T) {
 		t.Errorf("versions: %d", len(list))
 	}
 	// The file is read as before: an error is the one of the analysis.
-	f.write(t, "auth:\n  mode: oidc\n")
+	f.write(t, "auth:\n  mode: saml\n")
 	if _, _, _, err := load(t, f, true); err == nil || !strings.Contains(err.Error(), "auth.mode") {
 		t.Errorf("invalid file: %v", err)
 	}

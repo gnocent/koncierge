@@ -16,6 +16,7 @@
   import { t, tn } from '../../lib/i18n';
   import type { GroupBand, Tone } from '../../lib/groupFilBand';
   import type { GroupSummaryFigures } from '../../lib/groupSummary';
+  import type { GroupTargetModel } from '../../lib/groupTarget';
 
   let {
     cap,
@@ -25,6 +26,7 @@
     live,
     usual,
     balanceSerie = null,
+    target = null,
     pin,
   }: {
     band: GroupBand;
@@ -37,6 +39,8 @@
     usual?: UsualFigure;
     /** The spread between members over time (max / min of their rates), told by the thread. */
     balanceSerie?: { cells: (number | null)[]; from: number; step: number } | null;
+    /** A group of the consumer protocol (Kafka 4.x) that is still moving its assignment: its balance tile shows what each member holds against what it aims for. */
+    target?: GroupTargetModel | null;
     /** The level served for the object of the sheet: no tile is graver than it. */
     cap?: Niveau;
     /** The group of the sheet: in the live view, the Load and Lag tiles carry a pin to its dashboard. */
@@ -102,6 +106,22 @@
     // busiest member over the fair one (`worstX`), which read as a wrong division here.
     const x = bl.min > 0 ? bl.max / bl.min : null;
     return x !== null ? t('group.band.balanceRangeX', { ...p, x: num(Math.round(x * 10) / 10) }) : t('group.band.balanceRange', p);
+  });
+  // A group still converging: the figures of the tile are the partitions held by each member and the ones it aims for (the target), not the rates.
+  const moving = $derived(target !== null && !target.stable ? target : null);
+  const aims = $derived((moving?.members ?? []).map((m) => m.kept + m.await));
+  const movingWords = $derived(moving ? moving.members.map((m) => m.held).join(' · ') : '');
+  const movingSub = $derived(!moving ? '' : aims.every((a) => a === aims[0]) ? t('group.target.balance.aim', { n: aims[0] }) : t('group.target.balance.aims', { list: aims.join(' · ') }));
+  // Bars on a 58 x 34 box: held and kept in the colour of the charter, to give back hatched, awaited dotted, the aim as a dotted line.
+  const eq = $derived.by(() => {
+    if (!moving) return null;
+    const ms = moving.members;
+    const top = Math.max(1, ...ms.map((m) => Math.max(m.held, m.kept + m.await)));
+    const unit = 27.6 / top;
+    const step = Math.min(14, 52 / ms.length);
+    const w = Math.max(2, Math.min(10, step - 4));
+    const aim = aims.every((a) => a === aims[0]) ? 32 - aims[0] * unit : null;
+    return { unit, step, w, aim, ms };
   });
   const balanceRatio = $derived(bl && bl.min !== null && bl.max !== null && bl.max > 0 ? Math.min(1, bl.min / bl.max) : null);
 </script>
@@ -245,17 +265,35 @@
       testid="group-tile-balance"
       niveau={level(bl.tone)}
       markTestid="group-mark-balance"
-      value={balanceWord}
-      valueTitle={balanceWord}
+      value={moving ? movingWords : balanceWord}
+      valueTitle={moving ? movingWords : balanceWord}
       valueTestid="group-summary-balance"
-      subTitle={balanceNumbers || undefined}
+      subTitle={(moving ? movingSub : balanceNumbers) || undefined}
       href={bl.code === 'not_applicable' ? undefined : href('balance')}
       goLabel={t('group.band.balance')}
       goTitle={t('group.sum.balanceTip')}
       goTestid="group-go-balance">
       {#snippet label()}{t('group.band.balance')}{/snippet}
-      {#snippet sub()}{balanceNumbers}{@render orphansLink()}{/snippet}
+      {#snippet sub()}{#if moving}<span title={movingSub}>{movingSub}</span>{:else}{balanceNumbers}{/if}{@render orphansLink()}{/snippet}
       {#snippet draw()}
+        {#if eq}
+          <svg width="58" height="34" viewBox="0 0 58 34" role="img" aria-label={t('group.target.balance.aria', { list: movingWords })} data-testid="group-balance-eq">
+            <defs>
+              {@render gradient('eqk', '--series-1')}
+              <pattern id="{uid}-hw" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--warn)" opacity=".6" /></pattern>
+            </defs>
+            {#each eq.ms as m, i (m.id)}
+              {@const x = 3 + i * eq.step}
+              {@const hk = m.kept * eq.unit}
+              {@const hg = m.give * eq.unit}
+              {@const ha = m.await * eq.unit}
+              {#if m.kept}<rect x={x} y={32 - hk} width={eq.w} height={hk} rx="1.5" fill="url(#{uid}-eqk)" /><path d="M{x} {32 - hk}h{eq.w}" stroke="var(--series-1)" stroke-width="1.6" />{/if}
+              {#if m.give}<rect {x} y={32 - hk - hg} width={eq.w} height={hg} rx="1.5" fill="url(#{uid}-hw)" stroke="var(--warn)" stroke-width=".8" data-kind="give" />{/if}
+              {#if m.await}<rect x={x + 0.5} y={32 - hk - hg - ha} width={eq.w - 1} height={ha} rx="1.5" fill="none" stroke="var(--series-3)" stroke-width="1.1" stroke-dasharray="2.5 1.8" data-kind="await" />{/if}
+            {/each}
+            {#if eq.aim !== null}<path d="M0 {eq.aim}H58" stroke="var(--muted)" stroke-width=".8" stroke-dasharray="1.5 2.5" />{/if}
+          </svg>
+        {:else}
         <span class="stack">
           {#if hasCurve(balanceSerie ?? undefined)}<Spark cells={balanceSerie!.cells} from={balanceSerie!.from} step={balanceSerie!.step} w={48} h={28} fade fmt={(n) => `× ${num(Math.round(n * 10) / 10)}`} testid="group-balance-spark" />{/if}
           {#if balanceRatio !== null}
@@ -266,6 +304,7 @@
             </svg>
           {/if}
         </span>
+        {/if}
       {/snippet}
     </BandTile>
   {:else}

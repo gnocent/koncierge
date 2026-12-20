@@ -74,7 +74,7 @@ func TestParseErrors(t *testing.T) {
 		"no bootstrap":               "clusters:\n  - id: a\n",
 		"bad mechanism":              "clusters:\n  - id: a\n    bootstrap: [a]\n    sasl: {mechanism: GSSAPI}\n",
 		"sasl no user":               "clusters:\n  - id: a\n    bootstrap: [a]\n    sasl: {mechanism: PLAIN}\n",
-		"bad auth mode":              "auth:\n  mode: oidc\n",
+		"bad auth mode":              "auth:\n  mode: saml\n",
 		"ldap no url":                "auth:\n  mode: ldap\n",
 		"ldap no groups":             "auth:\n  mode: ldap\n  ldap: {url: ldap://x, user_base_dn: dc=x}\n",
 		"ldap bad attr":              "auth:\n  mode: ldap\n  ldap: {url: ldap://x, user_base_dn: dc=x, user_attribute: 'uid)(x', reader_groups: [cn=r]}\n",
@@ -710,5 +710,58 @@ func TestMetricsTokenFile(t *testing.T) {
 	}
 	if _, err := Parse([]byte("server:\n  metrics_token_file: " + dir + "/missing\n")); err == nil {
 		t.Error("an unreadable token file must be an error")
+	}
+}
+
+func TestOIDCConfig(t *testing.T) {
+	ok := "auth:\n  mode: oidc\n  oidc: {issuer: https://idp.example.org/realm, client_id: kc, redirect_url: https://kc.example.org/api/v1/login/oidc/callback, reader_groups: [kafka-readers]"
+	cfg, err := Parse([]byte(ok + "}\n"))
+	if err != nil {
+		t.Fatalf("valid oidc: %v", err)
+	}
+	o := cfg.Auth.OIDC
+	if o.UsernameClaim != "preferred_username" || o.GroupsClaim != "groups" || strings.Join(o.Scopes, " ") != "openid profile email" {
+		t.Errorf("oidc defaults: %+v", o)
+	}
+	for _, loop := range []string{"http://localhost:8090", "http://127.0.0.1:8090", "http://[::1]:8090"} {
+		y := "auth:\n  mode: oidc\n  oidc: {issuer: '" + loop + "/r', client_id: kc, redirect_url: '" + loop + "/cb', reader_groups: [g]}\n"
+		if _, err := Parse([]byte(y)); err != nil {
+			t.Errorf("loopback %s: %v", loop, err)
+		}
+	}
+	bad := map[string]struct{ yaml, want string }{
+		"no issuer":        {"auth:\n  mode: oidc\n  oidc: {client_id: kc, redirect_url: https://x/cb, reader_groups: [g]}\n", "issuer"},
+		"http issuer":      {"auth:\n  mode: oidc\n  oidc: {issuer: http://idp.example.org, client_id: kc, redirect_url: https://x/cb, reader_groups: [g]}\n", "issuer"},
+		"no redirect":      {"auth:\n  mode: oidc\n  oidc: {issuer: https://idp, client_id: kc, reader_groups: [g]}\n", "redirect_url"},
+		"http redirect":    {"auth:\n  mode: oidc\n  oidc: {issuer: https://idp, client_id: kc, redirect_url: http://kc.example.org/cb, reader_groups: [g]}\n", "redirect_url"},
+		"no client id":     {"auth:\n  mode: oidc\n  oidc: {issuer: https://idp, redirect_url: https://x/cb, reader_groups: [g]}\n", "client_id"},
+		"no group":         {"auth:\n  mode: oidc\n  oidc: {issuer: https://idp, client_id: kc, redirect_url: https://x/cb}\n", "operator_groups"},
+		"unknown field":    {ok + ", nope: 1}\n", "nope"},
+		"group, no access": {"auth:\n  mode: oidc\n  oidc: {issuer: https://idp, client_id: kc, redirect_url: https://x/cb}\nclusters:\n  - id: a\n    bootstrap: [a]\n", "operator_groups"},
+	}
+	for name, c := range bad {
+		if _, err := Parse([]byte(c.yaml)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want an error about %q, got %v", name, c.want, err)
+		}
+	}
+	// Every cluster with its own groups: no global group needed.
+	y := "auth:\n  mode: oidc\n  oidc: {issuer: https://idp, client_id: kc, redirect_url: https://x/cb}\nclusters:\n  - id: a\n    bootstrap: [a]\n    access: {reader_groups: [g]}\n"
+	if _, err := Parse([]byte(y)); err != nil {
+		t.Errorf("clusters with access: %v", err)
+	}
+}
+
+func TestOIDCSecretFile(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(f, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	y := "auth:\n  mode: oidc\n  oidc: {issuer: https://idp, client_id: kc, redirect_url: https://x/cb, reader_groups: [g], client_secret_file: " + f + "}\n"
+	cfg, err := Parse([]byte(y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.OIDC.ClientSecret != "s3cret" {
+		t.Errorf("secret = %q", cfg.Auth.OIDC.ClientSecret)
 	}
 }

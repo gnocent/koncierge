@@ -23,6 +23,7 @@
 <div class="identity" data-testid="group-identity">
   <span class="fig">{stateWord(identity.state)}</span>
   {#each kind as k}<span class="fact">{k}</span>{/each}
+  {#if identity.epoch !== undefined}<span class="fact" data-testid="group-identity-epoch">{t('group.target.epoch', { epoch: identity.epoch })}</span>{/if}
   {#if membersText}<span class="fact" data-testid="group-summary-members"><a href={href('members')}>{membersText}</a></span>{/if}
   {#if identity.topics !== null}<span class="fact">{tn('group.identity.topics', identity.topics)}</span>{/if}
   {#if identity.partitions !== null}<span class="fact">{tn('group.identity.partitions', identity.partitions)}</span>{/if}

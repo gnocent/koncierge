@@ -44,6 +44,10 @@ type Cluster struct {
 	restarts restartsMemo
 	Cfg      config.Cluster
 
+	// counts is the memo of the morning check: the findings by severity of the topology read at counts.At.
+	countsMu sync.Mutex
+	counts   *morningConfig
+
 	// logWaits is, by line of levels, why the last attempt of the return waited when the line itself does not say (the journal refused).
 	logWaits sync.Map
 

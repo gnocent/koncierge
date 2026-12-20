@@ -50,12 +50,13 @@ func (c *Client) ShareMembers(ctx context.Context, groups map[string]int32) (map
 			if g.ErrorCode == kerr.UnsupportedVersion.Code || refusedGroup(errs, g.GroupID, g.ErrorCode) {
 				continue
 			}
-			v := GroupView{ProtocolType: "share", Protocol: g.Assignor, State: g.GroupState, Coordinator: sh.Meta.NodeID}
+			v := GroupView{ProtocolType: "share", Protocol: g.Assignor, State: g.GroupState, Coordinator: sh.Meta.NodeID, Epoch: g.GroupEpoch}
 			for _, m := range g.Members {
 				mm := Member{ID: m.MemberID, ClientID: m.ClientID, ClientHost: strings.TrimPrefix(m.ClientHost, "/"), Assigned: make(map[string][]int32, len(m.Assignment.TopicPartitions))}
 				if m.RackID != nil {
 					mm.Rack = *m.RackID
 				}
+				mm.Epoch = m.MemberEpoch
 				for _, tp := range m.Assignment.TopicPartitions {
 					mm.Assigned[tp.Topic] = slices.Sorted(slices.Values(tp.Partitions))
 				}

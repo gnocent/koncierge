@@ -133,6 +133,7 @@ func Register(s *api.Server, reg *Registry) {
 	s.Handle("GET /api/v1/clusters/{id}/grid", api.Reader, h.grid)
 	s.Handle("GET /api/v1/clusters/{id}/activity", api.Reader, h.activity)
 	registerHome(s, h)
+	registerCleanup(s, h)
 	registerBrokerInside(s, h)
 	registerBrokerImpact(s, h)
 	registerBrokerRuns(s, h)

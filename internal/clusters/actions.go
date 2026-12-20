@@ -311,6 +311,9 @@ type executeBody struct {
 	// Reason is the optional line that goes with a request for approval, when the action
 	// is of a family that the cluster submits (actions.approval); it is ignored otherwise.
 	Reason string `json:"reason,omitempty"`
+	// RequireApproval says that the caller means the action to wait for a second operator: when the cluster would run it at
+	// once instead, it is refused with 409 approval_not_required and nothing runs.
+	RequireApproval bool `json:"require_approval,omitempty"`
 	// ExecutionToken is the one the preview of a message.produce gave: the gesture runs once, and a second call with
 	// the same token never writes (see produce_once.go). Ignored by the other kinds.
 	ExecutionToken string `json:"execution_token,omitempty"`

@@ -132,8 +132,8 @@ test.describe('livrés', () => {
   test('the zone of the shipped problems says where each is followed, here ringed, and folds the quiet ones', async ({ page }) => {
     await login(page, 'supa');
     const view = await (await page.request.get('/api/v1/clusters/banc/rules')).json();
-    // 58 problems (46, the 2 of B3b and the 3 of E3b, future_timestamp of C3b, the 3 of E4, eager_rebalances of R34 B21) and, since the v31 (lot D2b), the 4 shipped thresholds (3, and broker_restarts of A2b) that the route lists with them.
-    expect(view.shipped).toHaveLength(62);
+    // 59 problems (46, the 2 of B3b and the 3 of E3b, future_timestamp of C3b, the 3 of E4, eager_rebalances of R34 B21, group_member_lagging of the 0.54) and, since the v31 (lot D2b), the 4 shipped thresholds (3, and broker_restarts of A2b) that the route lists with them.
+    expect(view.shipped).toHaveLength(63);
     expect(view.environment).toBe('production');
     await page.goto('/c/banc/alerts?view=rules');
     const zone = page.getByTestId('shipped-section');
@@ -141,14 +141,14 @@ test.describe('livrés', () => {
     // The strip counts the problems: active here, left out by alerts.exclude, cut.
     const active = view.shipped.filter((r: { active: boolean }) => r.active).length;
     const excluded = view.shipped.filter((r: { excluded: boolean }) => r.excluded).length;
-    await expect(page.getByTestId('rules-strip-shipped')).toContainText('62');
-    await expect(page.getByTestId('rules-strip-shipped')).toContainText(`${active} actifs ici · ${excluded} n’alertent pas (Réglages) · ${62 - active - excluded} coupés`);
+    await expect(page.getByTestId('rules-strip-shipped')).toContainText('63');
+    await expect(page.getByTestId('rules-strip-shipped')).toContainText(`${active} actifs ici · ${excluded} n’alertent pas (Réglages) · ${63 - active - excluded} coupés`);
     // Folded: the cards that say something; all of them, once opened.
     const shown = await zone.getByTestId('shipped-rule').count();
     expect(shown).toBeGreaterThan(0);
-    expect(shown).toBeLessThan(62);
+    expect(shown).toBeLessThan(63);
     await zone.getByTestId('shipped-more').click();
-    await expect(zone.getByTestId('shipped-rule')).toHaveCount(62);
+    await expect(zone.getByTestId('shipped-rule')).toHaveCount(63);
     // The group emptied is shipped cut everywhere; the environment of the cluster is ringed on a card that is followed.
     const emptied = zone.locator('[data-testid="shipped-rule"][data-kind="group_emptied"]');
     await expect(emptied).toHaveAttribute('data-active', 'false');

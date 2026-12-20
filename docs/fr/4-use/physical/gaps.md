@@ -11,8 +11,7 @@ moyenne (bande claire ± 25 %, orange dès 25 %, rouge dès 50 %). Les données 
 
 En dessous :
 
-- **Configurations qui diffèrent** : sur les clés suivies, une grille des brokers pour chaque clé dont la valeur n'est pas la
-  même partout, avec la valeur majoritaire ; les autres clés sont comptées comme identiques.
+- **Configurations qui diffèrent** : un raccourci vers [Contrôles](../operations/config-checks.md), qui détaille les brokers dont un réglage s'écarte de la majorité.
 - **Versions mélangées** : les brokers qui ne font pas tourner la même version, ou « même version partout ».
 
 La synthèse y renvoie par son lien **Écarts ↗** ([overview.md](overview.md)).

@@ -28,6 +28,7 @@ const (
 	ModeNone  = "none"  // everybody is an operator (warning banner)
 	ModeLocal = "local" // local accounts
 	ModeLDAP  = "ldap"  // directory accounts
+	ModeOIDC  = "oidc"  // accounts of an OpenID Connect identity provider
 )
 
 // Role of an account.
@@ -64,6 +65,7 @@ func RoleName(r Role) string {
 const (
 	SourceLocal = "local"
 	SourceLDAP  = "ldap"
+	SourceOIDC  = "oidc"
 )
 
 // CookieName is the session cookie.
@@ -97,6 +99,14 @@ type User struct {
 	// never for a personal token, and the calls in process of the assistant and the MCP server
 	// take it off (see api.Server.Call).
 	Super bool
+	// Source is the source of the account: local, ldap or oidc.
+	Source string
+	// Expires is the absolute end of the session; zero for a caller without one.
+	Expires time.Time
+	// RoleGroup and ClusterGroups say which group of the identity provider gave the global role and the role on each cluster. Only for
+	// a session opened by an OIDC sign-in, empty otherwise.
+	RoleGroup     string
+	ClusterGroups map[string]string
 	// Rescue says that the caller is the rescue account, signed in while the server was started
 	// with KONCIERGE_BOOTSTRAP_PASSWORD in directory mode (see rescue.go).
 	Rescue bool
@@ -180,6 +190,14 @@ type Service struct {
 	// rescueHash is the hash of KONCIERGE_BOOTSTRAP_PASSWORD when the rescue account is open (see
 	// rescue.go): never stored. Set once by Bootstrap, before the first request.
 	rescueHash string
+	// oidcRT is the provider once its discovery succeeded (oidcProvider).
+	oidcMu sync.Mutex
+	oidcRT *oidcRuntime
+	// oidcWait is open while one discovery runs (the others wait for it); oidcFailUntil is the end of the delay in which a failed
+	// discovery is answered again without asking the provider.
+	oidcWait      chan struct{}
+	oidcFailUntil time.Time
+	oidcFlows     oidcFlowStore
 	// The cadences of recheck; the tests of the real directory shorten them.
 	recheckEvery, retryEvery, outageGrace time.Duration
 }
@@ -215,12 +233,25 @@ func (s *Service) SetClusters(clusters []config.Cluster) {
 // Mode returns the authentication mode.
 func (s *Service) Mode() string { return s.cfg.Mode }
 
+// OIDCIssuer names the identity provider for a person: the host of the issuer followed by its path when it has one (no scheme, no
+// query), as in sso.example.org/realms/production-kafka. Empty outside the oidc mode.
+func (s *Service) OIDCIssuer() string {
+	if s.cfg.Mode != ModeOIDC {
+		return ""
+	}
+	u, err := url.Parse(s.cfg.OIDC.Issuer)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Host + strings.TrimRight(u.EscapedPath(), "/")
+}
+
 // Bootstrap applies KONCIERGE_BOOTSTRAP_PASSWORD at the first start in local
 // mode: when no account exists, it creates the operator "admin" with that
 // password. Afterwards the variable is ignored. In directory mode the variable
 // opens the rescue account instead, at every start that has it: see rescue.go.
 func (s *Service) Bootstrap(ctx context.Context, password string) error {
-	if s.cfg.Mode == ModeLDAP {
+	if s.cfg.Mode == ModeLDAP || s.cfg.Mode == ModeOIDC {
 		return s.openRescue(ctx, password)
 	}
 	if s.cfg.Mode != ModeLocal || password == "" {
@@ -365,7 +396,7 @@ func (s *Service) localAccount(ctx context.Context, name string) (u store.User, 
 // Login checks the credentials and opens a session: local accounts in
 // local mode, the directory in LDAP mode, nothing in mode none.
 func (s *Service) Login(ctx context.Context, w http.ResponseWriter, r *http.Request, name, password string) (User, error) {
-	if strings.TrimSpace(name) == "" || s.cfg.Mode == ModeNone {
+	if strings.TrimSpace(name) == "" || s.cfg.Mode == ModeNone || (s.cfg.Mode == ModeOIDC && !s.rescueName(name)) {
 		return User{}, ErrInvalid
 	}
 	at, err := s.reserve(r, name)
@@ -378,7 +409,7 @@ func (s *Service) Login(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		hash   string
 		rescue bool
 	)
-	if s.cfg.Mode == ModeLDAP {
+	if s.cfg.Mode == ModeLDAP || s.cfg.Mode == ModeOIDC {
 		if !s.rescueName(name) {
 			return s.ldapLogin(ctx, w, r, name, password, at)
 		}
@@ -755,12 +786,12 @@ func (s *Service) caller(ctx context.Context, u store.User) (User, error) {
 	// The accounts named in the configuration are read from it each time, so
 	// that a name taken off stops exempting after a restart; the groups, from
 	// the last check of the directory, which stored them.
-	out := User{Name: u.Name, Role: role, Rescue: s.isRescue(u)}
+	out := User{Name: u.Name, Role: role, Rescue: s.isRescue(u), Source: u.Source}
 	out.Super = s.cfg.Mode != ModeNone && s.namedSuper(u.Name, u.Source)
 	switch {
 	case s.namedExempt(u.Name):
 		out.Unmasked, out.ExemptBy = true, "user"
-	case u.Source == SourceLDAP && u.Unmasked:
+	case (u.Source == SourceLDAP || u.Source == SourceOIDC) && u.Unmasked:
 		out.Unmasked, out.ExemptBy = true, "group"
 	}
 	set := func(id, spelling string) {
@@ -769,7 +800,7 @@ func (s *Service) caller(ctx context.Context, u store.User) (User, error) {
 		}
 		out.Clusters[id], _ = ParseRole(spelling)
 	}
-	if u.Source == SourceLDAP {
+	if u.Source == SourceLDAP || u.Source == SourceOIDC {
 		for id := range s.access {
 			set(id, stored[id])
 		}
@@ -787,7 +818,7 @@ func (s *Service) caller(ctx context.Context, u store.User) (User, error) {
 // Origin header proves nothing, but lying only yields a cookie that the
 // liar's own browser will not send back; X-Forwarded-Proto is not read.
 func (s *Service) secureCookie(r *http.Request) bool {
-	if s.secure || r.TLS != nil {
+	if s.secure || r.TLS != nil || (s.cfg.Mode == ModeOIDC && s.oidcSecure()) {
 		return true
 	}
 	u, err := url.Parse(r.Header.Get("Origin"))
@@ -795,6 +826,11 @@ func (s *Service) secureCookie(r *http.Request) bool {
 }
 
 func (s *Service) open(ctx context.Context, w http.ResponseWriter, r *http.Request, u store.User) (User, error) {
+	return s.openFrom(ctx, w, r, u, Origin{})
+}
+
+// openFrom opens the session, with the groups that gave the roles when an identity provider did.
+func (s *Service) openFrom(ctx context.Context, w http.ResponseWriter, r *http.Request, u store.User, origin Origin) (User, error) {
 	// An account whose role the program does not know gets a session that
 	// Resolve then refuses.
 	me, err := s.caller(ctx, u)
@@ -804,7 +840,7 @@ func (s *Service) open(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	token, csrf := RandomToken(32), RandomToken(24)
 	now := s.clock.Now()
 	if err := s.st.CreateSession(ctx, store.Session{TokenHash: hashToken(token), User: u.Name, CSRF: csrf,
-		CreatedMs: now.UnixMilli(), LastSeenMs: now.UnixMilli(), ExpiresMs: now.Add(s.cfg.Session.Max).UnixMilli()}); err != nil {
+		CreatedMs: now.UnixMilli(), LastSeenMs: now.UnixMilli(), ExpiresMs: now.Add(s.cfg.Session.Max).UnixMilli(), Origin: origin.encode()}); err != nil {
 		return User{}, err
 	}
 	if err := s.st.SetLastLogin(ctx, u.Name); err != nil {
@@ -814,6 +850,8 @@ func (s *Service) open(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		SameSite: http.SameSiteStrictMode})
 	s.st.Audit(ctx, u.Name, "login", "", nil)
 	me.Name, me.CSRF = u.Name, csrf
+	me.Expires = now.Add(s.cfg.Session.Max)
+	me.RoleGroup, me.ClusterGroups = origin.Group, origin.Clusters
 	return me, nil
 }
 
@@ -982,13 +1020,21 @@ func (s *Service) resolve(ctx context.Context, r *http.Request, touch bool) (Use
 		s.touch(ctx, "session", h, me.Name, now, func() error { return s.st.TouchSession(ctx, h, now.UnixMilli()) })
 	}
 	me.CSRF = se.CSRF
+	me.Expires = time.UnixMilli(se.ExpiresMs)
+	if u.Source == SourceOIDC {
+		o := decodeOrigin(se.Origin)
+		me.RoleGroup, me.ClusterGroups = o.Group, o.Clusters
+	}
 	return me, nil
 }
 
 // source is the account source of the mode.
 func (s *Service) source() string {
-	if s.cfg.Mode == ModeLDAP {
+	switch s.cfg.Mode {
+	case ModeLDAP:
 		return SourceLDAP
+	case ModeOIDC:
+		return SourceOIDC
 	}
 	return SourceLocal
 }

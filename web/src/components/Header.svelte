@@ -8,6 +8,7 @@
   import { prefs } from '../lib/prefs.svelte';
   import { SEND_DELAY_SECONDS } from '../lib/dictation.svelte';
   import { offsetText } from '../lib/localDate';
+  import { shortDate, shortTime } from '../lib/format';
   import { t, tk } from '../lib/i18n';
   import PasswordDialog from './PasswordDialog.svelte';
   import TokensDialog from './TokensDialog.svelte';
@@ -73,6 +74,18 @@
   // Without authentication the menu has the three preferences only, and no name.
   const named = $derived(session.info?.mode !== 'none' && !!session.info?.user);
   const shut = () => menu && (menu.open = false);
+  // Signed in through the identity provider: the menu says by whom, what gave the role, and until when. A line without its data is not shown.
+  const sso = $derived(session.info?.signed_in_by === 'oidc' ? session.info : null);
+  const ssoHost = $derived.by(() => {
+    const raw = sso?.oidc_issuer ?? '';
+    if (!raw) return '';
+    try {
+      return new URL(raw).host;
+    } catch {
+      return raw;
+    }
+  });
+  const ssoClusters = $derived((sso?.cluster_roles ?? []).filter((c) => c.cluster && c.role));
 
   function closeMenu(e: MouseEvent) {
     if (menu?.open && !menu.contains(e.target as Node)) menu.open = false;
@@ -161,6 +174,28 @@
     <div class="menu">
       {#if named}
         <span class="who" data-testid="menu-who">{[session.info?.user, role ? tk(`role.${role}`) : '', session.info?.super ? t('settings.superBadge') : ''].filter(Boolean).join(' · ')}</span>
+        {#if sso}
+          <div class="origin" data-testid="menu-origin">
+            {#if ssoHost}
+              <div class="l" data-testid="menu-origin-issuer"><span>{t('user.by')}</span><span title={sso.oidc_issuer}>{ssoHost}</span></div>
+            {/if}
+            {#if sso.role_group}
+              <div class="l" data-testid="menu-origin-group"><span>{t('user.group')}</span><span class="mono cut" title={sso.role_group}>{sso.role_group}</span></div>
+            {/if}
+            {#each ssoClusters.slice(0, 3) as c (c.cluster)}
+              <div class="l" data-testid="menu-origin-cluster">
+                <span>{t('user.onCluster', { name: c.cluster })}</span>
+                <span>{c.group ? t('user.roleBy', { role: tk(`role.${c.role}`) }) : tk(`role.${c.role}`)}{#if c.group}&nbsp;<span class="mono cut" title={c.group}>{c.group}</span>{/if}</span>
+              </div>
+            {/each}
+            {#if ssoClusters.length > 3}
+              <div class="l" data-testid="menu-origin-more"><span>{t('user.more', { n: ssoClusters.length - 3 })}</span></div>
+            {/if}
+            {#if sso.expires_ms}
+              <div class="l" data-testid="menu-origin-until"><span>{t('user.until')}</span><span>{t('user.untilAt', { date: shortDate(sso.expires_ms), time: shortTime(sso.expires_ms) })}</span></div>
+            {/if}
+          </div>
+        {/if}
       {/if}
       <!-- The preferences stay open on a click: the menu shows what was chosen. -->
       <span class="zone" use:tip={t('tz.help', { zone: zoneName() })} data-testid="zone-pick">
@@ -441,6 +476,40 @@
   .menu > label.mesh:hover {
     text-decoration: none;
     background: var(--surface-2);
+  }
+  .origin {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.25rem 0.6rem 0.4rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 0.25rem;
+    /* Wide enough for a label, a group name and a date each on one line. */
+    min-width: 18rem;
+  }
+  .origin .l > span:first-child {
+    white-space: nowrap;
+  }
+  .origin .l {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .origin .l > span:last-child {
+    color: var(--text);
+    text-align: right;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .origin .cut {
+    display: inline-block;
+    max-width: 11rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
   .badge.super {
     background: color-mix(in srgb, var(--warn) 22%, var(--surface));

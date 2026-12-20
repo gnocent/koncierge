@@ -188,6 +188,11 @@
     font-size: var(--t1);
     white-space: nowrap;
   }
+  /* The headings take two lines: the figures never push the last column out, and the name keeps a word. */
+  .dense :global(th) {
+    white-space: normal;
+    vertical-align: bottom;
+  }
   /* The name takes the room: the figures stay together, on the right. */
   .dense :global(td:first-child) {
     width: 100%;

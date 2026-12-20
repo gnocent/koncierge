@@ -145,7 +145,7 @@ func (a args) given(name string) bool {
 // noListFilters refuses a filter of the lists on a screen that is none.
 // screenOwnFilters are the filters of the lists that a screen reads for itself: the alerts, connect and the flow read as (?as=table, checked
 // where each is opened).
-var screenOwnFilters = map[string][]string{"alerts": {"as"}, "approvals": {"state", "as"}, "audit": {"nature", "as"}, "clusters": {"q", "sort"}, "connect": {"as", "q", "state", "type", "class", "sort"}, "events": {"as"}, "flow": {"as"}, "journal": {"nature", "as"}, "moves": {"as"}, "operations": {"as"}, "replays": {"as"}, "schemas": {"as"}, "teams": {"as", "team", "open", "type"}, "notes": {"as", "q"}}
+var screenOwnFilters = map[string][]string{"alerts": {"as"}, "approvals": {"state", "as"}, "cleanup": {"as", "idle"}, "audit": {"nature", "as"}, "clusters": {"q", "sort"}, "connect": {"as", "q", "state", "type", "class", "sort"}, "events": {"as"}, "flow": {"as"}, "journal": {"nature", "as"}, "moves": {"as"}, "operations": {"as"}, "replays": {"as"}, "schemas": {"as"}, "teams": {"as", "team", "open", "type"}, "notes": {"as", "q"}}
 
 func noListFilters(a args, screen string) error {
 	for _, f := range listFilters {

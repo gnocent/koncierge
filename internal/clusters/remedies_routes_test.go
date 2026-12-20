@@ -135,7 +135,7 @@ func TestRemedCatalogRoute(t *testing.T) {
 		} `json:"items"`
 	}
 	status, body := rr.must("root", localPassword).do("GET", "/api/v1/remedies/catalog", nil)
-	if status != 200 || json.Unmarshal([]byte(body), &all) != nil || len(all.Items) != 59 {
+	if status != 200 || json.Unmarshal([]byte(body), &all) != nil || len(all.Items) != 60 {
 		t.Fatalf("%d %s", status, body)
 	}
 	if status, _ := rr.must("root", localPassword).do("GET", "/api/v1/remedies/catalog?kind=disk_full", nil); status != 200 {

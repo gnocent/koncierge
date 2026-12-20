@@ -41,6 +41,7 @@
   import LagFigures from './group/LagFigures.svelte';
   import FilBand from './group/FilBand.svelte';
   import { groupBand, identityOf } from '../lib/groupFilBand';
+  import { groupTarget } from '../lib/groupTarget';
   import { groupFigures } from '../lib/groupSummary';
   import Icon from '../components/Icon.svelte';
   import StreamMention from '../components/StreamMention.svelte';
@@ -175,6 +176,14 @@
   $effect(() => {
     void [view, cluster, name];
     memberPicked = null;
+  });
+  // The address can name the member to open (`member=`, the shortcut of the advice): chosen once it exists, ignored otherwise.
+  const askedMember = $derived.by(() => {
+    const id = router.query.get('member');
+    return id && members.some((m) => m.id === id) ? id : null;
+  });
+  $effect(() => {
+    if (askedMember) memberPicked = askedMember;
   });
   let changes = $state.raw<StoredEvent[]>([]);
   // The rebalances of the period, read apart (their types only, many more than the lines of the changes): the bands and the tab hold them.
@@ -450,7 +459,30 @@
         });
       }
     }
-    return { niveau: tone === 'bad' || tone === 'warn' || tone === 'ok' ? tone : 'mute', texte: verdictWord(verdict.name), conseils };
+    // A member behind the epoch of the group (consumer protocol): the verdict says « À surveiller » whatever the lag says, and the advice names the member (a check, nothing is written).
+    const behind = Object.keys(group.lagging ?? {});
+    const watch = behind.length > 0 && levelOf(group.summary).cause === 'group_member_lagging';
+    if (watch) {
+      const model = groupTarget(group.group);
+      for (const id of behind) {
+        const m = members.find((x) => x.id === id);
+        const named = m?.client_id ?? id;
+        const mt = model?.members.find((x) => x.id === id);
+        const since = duration(Date.now() - (group.lagging?.[id] ?? Date.now()));
+        // What it still holds that is no longer in its target (to_give_up) when the collection knows it, else only its epoch against the group's.
+        const gives = (mt?.cells ?? []).filter((c) => c.kind === 'give').map((c) => `${c.topic} ${c.partition}`);
+        const detail = gives.length
+          ? tn('group.advice.lagging.holds', gives.length, { list: gives.join(', ') })
+          : t('group.advice.lagging.unknown', { epoch: mt?.epoch ?? '?', group: model?.epoch ?? '?' });
+        conseils.push({
+          texte: `${t('group.advice.lagging.title', { member: named, since })} ${detail} ${t('remedy.group_member_lagging.fix')}`,
+          texteTestid: 'group-advice-member-lagging',
+          // A snippet takes its parameters as getters once compiled (the types hide it): `id` alone would be called as a function and throw in the column.
+          suite: ((anchor: unknown) => (memberLink as unknown as (a: unknown, id: () => string) => void)(anchor, () => id)) as unknown as NonNullable<Etat['conseils']>[number]['suite'],
+        });
+      }
+    }
+    return { niveau: tone === 'bad' || tone === 'warn' || tone === 'ok' ? tone : 'mute', texte: watch && verdict.name === 'healthy' ? t('frame.state.warn') : verdictWord(verdict.name), conseils };
   });
   // What lags and no longer moves: the server says it (`stalled`), by partition from the stream, by topic from the captures.
   // A manual group is told so while it runs (a stopped one is stopped as a whole: its verdict says so); a coordinated one always.
@@ -808,6 +840,10 @@
   );
 </script>
 
+{#snippet memberLink(id: string)}
+  {' '}<a href={keep(`${base}/g/${enc(name)}`, { view: 'members', member: id })} data-testid="group-advice-member-link" data-member={id}><CurveIcon name="people" size={12} testid="group-advice-member-icon" /> {t('group.advice.memberLink')} ↗</a>
+{/snippet}
+
 {#snippet title()}
   <h1 class="name" title={name}><Icon name="group" size={20} /> <span>{name}</span></h1>
 {/snippet}
@@ -913,6 +949,7 @@
   <div class="row head">
     <span class="pill {beyondGroup ? 'warn' : level === 'mute' ? 'none' : level}" data-testid="group-state" data-state={level === 'mute' ? 'none' : level} use:tip={stateTip(group.summary.state, leaderName)}><i></i>{stateWord(group.summary.state)}</span>
     <GroupType type={group.summary.type} protocol={group.summary.protocol} />
+    {#if group.group.type === 'consumer' && group.group.epoch !== undefined}<span class="badge" data-testid="group-epoch">{t('group.target.epoch', { epoch: group.group.epoch })}</span>{/if}
     {#if manual}
       <span class="badge" data-testid="group-manual">{t('group.manual')}</span>
       {#if activity === 'unknown'}
@@ -1009,7 +1046,7 @@
   {/if}
   {#if group && figures && filBand && (filOn || (!share && topic === undefined && view !== 'description' && view !== 'topics'))}
     <GroupIdentity identity={identityOf(group)} href={bandHref} />
-    <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} cap={level} pin={{ cluster, group: name }} />
+    <FilBand band={filBand} {figures} target={at === undefined ? groupTarget(group.group) : null} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} cap={level} pin={{ cluster, group: name }} />
   {/if}
 
   {#if filOn && group}<GroupFil {pins} onSpread={(s) => (balanceSerie = s)} {flow} {group} {name} {at} {cluster} {base} {keep} margin={filMargin} selected={router.query.get('lu') || null} />{/if}

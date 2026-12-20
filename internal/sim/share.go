@@ -53,8 +53,14 @@ func (c *Cluster) describeType(g *group, out *source.Group) {
 		out.Type, out.ProtocolType, out.Protocol = "streams", "streams", ""
 	case "share":
 		out.Type, out.ProtocolType, out.Protocol = "share", "share", "simple"
+		// The epoch of the group is the one of its stable members.
+		out.Epoch = int32(g.generation) + 1
 		if len(out.Members) > 0 {
 			c.shareMembers(g, out.Members)
+			for i := range out.Members {
+				ep := out.Epoch
+				out.Members[i].MemberEpoch = &ep
+			}
 		}
 	}
 }

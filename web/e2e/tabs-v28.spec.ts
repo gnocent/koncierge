@@ -37,7 +37,7 @@ test.describe('the five domains and their screens', () => {
     ['physique', ['tab-overview', 'tab-moves', 'tab-versions', 'tab-spread']],
     ['donnees', ['tab-org', 'org-tab-topics', 'tab-messages', 'tab-schemas']],
     ['consommation', ['tab-flow', 'org-tab-groups', 'tab-streams', 'tab-connect']],
-    ['exploitation', ['tab-alerts', 'tab-events', 'tab-operations', 'tab-replays', 'tab-approvals', 'tab-journal']],
+    ['exploitation', ['tab-alerts', 'tab-events', 'tab-operations', 'tab-replays', 'tab-cleanup', 'tab-approvals', 'tab-checks', 'tab-journal']],
     ['organisation', ['org-tab-teams', 'tab-security', 'org-tab-notes']],
   ];
 
@@ -87,7 +87,7 @@ test.describe('the five domains and their screens', () => {
       await page.goto('/c/atelier/approvals');
       const tops = (sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
       await expect(page.locator('nav.domains a')).toHaveCount(5);
-      await expect(page.locator('[data-testid="menu-band"] nav a')).toHaveCount(6);
+      await expect(page.locator('[data-testid="menu-band"] nav a')).toHaveCount(8);
       expect(new Set(await tops('nav.domains a')).size).toBe(1);
       expect(new Set(await tops('[data-testid="menu-band"] nav a')).size).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"koncierge/internal/diag"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -51,6 +52,7 @@ func groupTools() []*Tool {
 			Description: "One consumer group: state, members, and for each topic it reads its lag in messages, its delay in seconds " +
 				"(how far behind in time, between two bounds), its read rate and health; the partitions most behind; its team when it has " +
 				"one; critical when an operator marked it so in Koncierge; the session timeout of each member when the stream of __consumer_offsets gives it. " +
+				"For a group of the consumer protocol, lagging gives the members behind the epoch of the group, or holding what is no longer in their target, by member id with the date each was first seen so (live only; absent when none is; a member that only waits for partitions is never in it), and the member says its id; behind_epoch counts the members behind the epoch. A member behind also gives to_give_up, the partitions it must still give up by topic ({} for none), deduced from the last assignment Koncierge saw it hold while up to date, less its target; absent when Koncierge started during the move and never saw it up to date. " +
 				"Live, activity gives the last commit and the last member Koncierge saw, kept without a limit, and since when it watches the cluster (a signal with no date was not seen since then, not necessarily never). With topic, the verdict on that crossing. The first call to answer \"why is this group late?\". " +
 				"A group that reads two topics or more and is late has a flow: the lag by topic, from the topics to the group, a chart." + chartHint,
 			Params: object([]string{"group"}, map[string]any{"cluster": argCluster, "group": prop("string", "Name of the group."),
@@ -341,17 +343,29 @@ func groupDetail(x *exec, a args) (any, error) {
 			} `json:"blocked"`
 			coordination
 		} `json:"summary"`
+		// Lagging: the members of a group of the consumer protocol that are behind its epoch, or hold what is no longer in their
+		// target, by member id, with the date (ms) they were first seen so. Live only; absent when none is.
+		Lagging  map[string]int64     `json:"lagging"`
 		Roles    rolesIn              `json:"roles"`
 		Balance  balanceFullIn        `json:"balance"`
 		Timeouts map[string]timeoutIn `json:"timeouts"`
 		Group    struct {
 			Coordinator int32 `json:"coordinator"`
-			Members     []struct {
+			// Epoch is the epoch of the group (consumer and share protocols), 0 for a classic group.
+			Epoch int32 `json:"epoch"`
+			// AssignmentEpoch is the epoch of the target assignment, 0 when not given.
+			AssignmentEpoch int32 `json:"assignment_epoch"`
+			Members         []struct {
 				ID         string                     `json:"id"`
 				ClientID   string                     `json:"client_id"`
 				ClientHost string                     `json:"client_host"`
 				InstanceID string                     `json:"instance_id"`
 				Assigned   map[string]json.RawMessage `json:"assigned"`
+				// MemberEpoch and Target: absent for a classic group; a target {} is a member that must give everything up.
+				MemberEpoch *int32              `json:"member_epoch"`
+				Target      *map[string][]int32 `json:"target"`
+				// ToGiveUp: what a member behind must still give up, when known (see the same field of the member in the route).
+				ToGiveUp *map[string][]int32 `json:"to_give_up"`
 			} `json:"members"`
 		} `json:"group"`
 		// One page of the positions, the most behind; the lag of each topic is that of its readings.
@@ -483,6 +497,8 @@ func groupDetail(x *exec, a args) (any, error) {
 	}
 	sort.SliceStable(ps, func(i, j int) bool { return ps[i].Lag > ps[j].Lag })
 	type member struct {
+		// ID is said only for a member in lagging, to match the two.
+		ID       string `json:"id,omitempty"`
 		ClientID string `json:"client_id"`
 		Host     string `json:"host"`
 		// InstanceID is the static identity of the member (group.instance.id), absent for a dynamic member: what group.remove_member names.
@@ -493,10 +509,62 @@ func groupDetail(x *exec, a args) (any, error) {
 		// RebalanceTimeoutS is the delay the member declared to give its partitions up in a rebalance; the high ones are said.
 		RebalanceTimeoutS float64 `json:"rebalance_timeout_s,omitempty"`
 		LongDelays        string  `json:"long_delays,omitempty"`
+		// MemberEpoch is the epoch the member has reached (consumer and share protocols); behind the one of the group, it has not
+		// taken the last assignment yet. Target is the assignment the group decided for it (consumer protocol): {} when it must give
+		// everything up. Both absent for a classic group.
+		MemberEpoch *int32              `json:"member_epoch,omitempty"`
+		Target      *map[string][]int32 `json:"target,omitempty"`
+		// TargetPartitions is the total of the target, always said when the member has one; Target itself is said only for a member
+		// behind the epoch or whose target differs from its assignment (otherwise it is the assignment), cut at maxTargetPartitions.
+		TargetPartitions *int `json:"target_partitions,omitempty"`
+		// ToGiveUp is what a member behind must still give up (topic -> partitions, {} for nothing), deduced from the last
+		// assignment the collection saw it hold up to date; absent for a member up to date and when that is not known.
+		ToGiveUp *map[string][]int32 `json:"to_give_up,omitempty"`
 	}
+	const maxTargetPartitions = 200
 	ms := []member{}
-	for _, m := range top(g.Group.Members, 15) {
-		mb := member{ClientID: m.ClientID, Host: m.ClientHost, InstanceID: m.InstanceID, Partitions: len(m.Assigned), SessionTimeoutS: float64(g.SessionTimeouts[m.ID]) / 1000}
+	// The members behind the epoch of the group come first, so that the cut never hides one.
+	members := slices.Clone(g.Group.Members)
+	target := g.Group.AssignmentEpoch
+	if target == 0 {
+		target = g.Group.Epoch
+	}
+	isBehind := func(e *int32) bool { return e != nil && *e >= 0 && *e < target }
+	behindEpoch := 0
+	for _, m := range members {
+		if isBehind(m.MemberEpoch) {
+			behindEpoch++
+		}
+	}
+	sort.SliceStable(members, func(i, j int) bool { return isBehind(members[i].MemberEpoch) && !isBehind(members[j].MemberEpoch) })
+	for _, m := range top(members, 15) {
+		mb := member{ClientID: m.ClientID, Host: m.ClientHost, InstanceID: m.InstanceID, Partitions: len(m.Assigned), SessionTimeoutS: float64(g.SessionTimeouts[m.ID]) / 1000,
+			MemberEpoch: m.MemberEpoch, ToGiveUp: m.ToGiveUp}
+		if _, ok := g.Lagging[m.ID]; ok {
+			mb.ID = m.ID
+		}
+		if m.Target != nil {
+			total := 0
+			for _, ps := range *m.Target {
+				total += len(ps)
+			}
+			mb.TargetPartitions = &total
+			if isBehind(m.MemberEpoch) || !sameAsAssigned(*m.Target, m.Assigned) {
+				cut := map[string][]int32{}
+				left := maxTargetPartitions
+				for _, tp := range slices.Sorted(maps.Keys(*m.Target)) {
+					if left == 0 {
+						break
+					}
+					ps := (*m.Target)[tp]
+					if len(ps) > left {
+						ps = ps[:left]
+					}
+					cut[tp], left = ps, left-len(ps)
+				}
+				mb.Target = &cut
+			}
+		}
 		if t, ok := g.Timeouts[m.ID]; ok {
 			mb.RebalanceTimeoutS = float64(t.RebalanceMs) / 1000
 			switch {
@@ -528,6 +596,22 @@ func groupDetail(x *exec, a args) (any, error) {
 	}
 	if flowID != "" {
 		ans["chart_id"] = flowID
+	}
+	if g.Group.Epoch > 0 {
+		ans["epoch"] = g.Group.Epoch
+		if g.Group.AssignmentEpoch > 0 {
+			ans["assignment_epoch"] = g.Group.AssignmentEpoch
+		}
+	}
+	if behindEpoch > 0 {
+		ans["behind_epoch"] = behindEpoch
+	}
+	if len(g.Lagging) > 0 {
+		dated := map[string]string{}
+		for id, at := range g.Lagging {
+			dated[id] = x.date(at)
+		}
+		ans["lagging"] = dated
 	}
 	if a.flag("holders") {
 		ans["holders"], ans["holders_total"] = x.groupHolders(id, name, q)
@@ -1320,4 +1404,32 @@ func (x *exec) holdersOut(h holdersAnswer) (any, any) {
 		out = append(out, holder{w.Topic, w.Partition, w.Member, w.Instance, x.date(w.Since), w.Exact, w.AtLeast})
 	}
 	return out, len(h.Holders)
+}
+
+// sameAsAssigned says whether a target is exactly the assignment of the member (the partitions of each topic, in any order).
+func sameAsAssigned(target map[string][]int32, assigned map[string]json.RawMessage) bool {
+	nonEmpty := 0
+	for _, ps := range target {
+		if len(ps) > 0 {
+			nonEmpty++
+		}
+	}
+	got := 0
+	for topic, raw := range assigned {
+		var ps []int32
+		if json.Unmarshal(raw, &ps) != nil {
+			return false
+		}
+		if len(ps) == 0 {
+			continue
+		}
+		got++
+		want := slices.Clone(target[topic])
+		slices.Sort(ps)
+		slices.Sort(want)
+		if !slices.Equal(ps, want) {
+			return false
+		}
+	}
+	return got == nonEmpty
 }

@@ -87,7 +87,7 @@ func withSheets(fs []finding) []map[string]string {
 // groupKinds are the problems about consumer groups; brokerKinds those
 // about brokers or Koncierge itself: neither names a topic.
 var (
-	groupKinds  = []string{"stopped_with_lag", "growing_lag", "retention_risk", "group_stuck", "group_no_position", "group_rebalancing", "group_emptied", "group_coordinator_lost", "members_unbalanced", "eager_rebalances"}
+	groupKinds  = []string{"stopped_with_lag", "growing_lag", "retention_risk", "group_stuck", "group_no_position", "group_rebalancing", "group_emptied", "group_coordinator_lost", "members_unbalanced", "eager_rebalances", "group_member_lagging"}
 	brokerKinds = []string{"broker_mute", "log_dir_offline", "disk_full", "disk_imbalance", "collection_failed", "collection_partial", "cluster_changed", "reading_incomplete", "storage_failed", "move_paused", "replay_paused", "connector_failed", "connect_unreachable", "connector_dlq", "connect_worker_unusable", "connect_tasks_unassigned", "metadata_log_unreadable", "quorum_unreadable",
 		"agent_silent", "host_agent_silent", "request_threads_saturated", "host_disk_full", "disk_saturation", "host_disk_saturation", "cert_expiring", "controllers_active"}
 )

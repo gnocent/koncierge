@@ -26,11 +26,13 @@ import * as remedies from './i18n/remedies';
 import * as refusals from './i18n/refusals';
 import * as compose from './i18n/compose';
 import * as zones from './i18n/zones';
+import * as checks from './i18n/checks';
 import * as frame from './i18n/frame';
 import * as bricks from './i18n/bricks';
 import * as donnees from './i18n/donnees';
 import * as physique from './i18n/physique';
 import * as sujets from './i18n/sujets';
+import * as menage from './i18n/menage';
 
 const fr = {
   ...common.fr,
@@ -57,11 +59,13 @@ const fr = {
   ...refusals.fr,
   ...compose.fr,
   ...zones.fr,
+  ...checks.fr,
   ...frame.fr,
   ...bricks.fr,
   ...donnees.fr,
   ...physique.fr,
   ...sujets.fr,
+  ...menage.fr,
 };
 
 type Key = keyof typeof fr;
@@ -95,11 +99,13 @@ const en: Record<Key, string> = {
   ...refusals.en,
   ...compose.en,
   ...zones.en,
+  ...checks.en,
   ...frame.en,
   ...bricks.en,
   ...donnees.en,
   ...physique.en,
   ...sujets.en,
+  ...menage.en,
 };
 
 const catalogues: Record<'fr' | 'en', Record<Key, string>> = { fr, en };

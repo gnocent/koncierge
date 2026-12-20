@@ -23,3 +23,11 @@ func TestAlertsExcludeByDefault(t *testing.T) {
 		t.Errorf("an empty list stands: %v %v", cfg.Alerts.Exclude, err)
 	}
 }
+
+// A member that lags behind the epoch of its group is a thing to watch, not a notification.
+func TestAMemberLaggingIsNotNotifiedByDefault(t *testing.T) {
+	cfg, err := Parse([]byte("clusters:\n  - {id: a, sim: small}\n"))
+	if err != nil || !slices.Contains(cfg.Alerts.Exclude, "group_member_lagging") {
+		t.Errorf("notified by default: %v %v", cfg.Alerts.Exclude, err)
+	}
+}

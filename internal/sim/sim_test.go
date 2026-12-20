@@ -239,6 +239,43 @@ func TestPresets(t *testing.T) {
 	}
 }
 
+// The preset cleanup is the demo plus four topics and a group that no longer serve, and one more step of the script.
+func TestCleanupPreset(t *testing.T) {
+	c, _ := preset(t, "cleanup")
+	d, _ := preset(t, "demo")
+	if len(c.script) != len(d.script)+1 {
+		t.Errorf("cleanup script: %d steps, demo %d", len(c.script), len(d.script))
+	}
+	if a, b := read(t, c).Counts(), read(t, d).Counts(); a.Topics != b.Topics+4 || a.Groups != b.Groups+1 || a.Brokers != b.Brokers {
+		t.Errorf("cleanup: %+v, demo: %+v", a, b)
+	}
+}
+
+// The preset checks is small with a family of six topics (one keeps a day instead of a week) and a broker that keeps its
+// logs 3 days; the retention of every topic is read.
+func TestPresetChecks(t *testing.T) {
+	c, _ := preset(t, "checks")
+	topo := read(t, c)
+	if n := len(topo.Topics); n != 14 {
+		t.Errorf("%d topics", n)
+	}
+	if tp := topo.Topic("metrics.eu.f"); !tp.RetentionRead || tp.RetentionMs != 24*3600*1000 {
+		t.Errorf("metrics.eu.f: %+v", tp.RetentionMs)
+	}
+	if tp := topo.Topic("metrics.eu.a"); !tp.RetentionRead || tp.RetentionMs != 7*24*3600*1000 {
+		t.Errorf("metrics.eu.a: %+v", tp.RetentionMs)
+	}
+	for _, b := range topo.Brokers {
+		want := "168"
+		if b.ID == 7 {
+			want = "72"
+		}
+		if got := b.Config["log.retention.hours"]; got != want {
+			t.Errorf("broker %d: log.retention.hours=%q, want %s", b.ID, got, want)
+		}
+	}
+}
+
 // The preset wide: a group that reads 2,000 topics, with members, and two
 // others beside it.
 func TestWidePreset(t *testing.T) {

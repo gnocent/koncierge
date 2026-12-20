@@ -36,6 +36,8 @@
   import Versions from './Versions.svelte';
   import Spread from './Spread.svelte';
   import Approvals from './Approvals.svelte';
+  import Menage from './Menage.svelte';
+  import Checks from './Checks.svelte';
   import Replays from './Replays.svelte';
   import Messages from './Messages.svelte';
   import Teams from './Teams.svelte';
@@ -390,7 +392,7 @@
   onplay={play}
   onstop={() => player.stop()}
   foldable
-  off={view === 'journal' || view === 'compare' || view === 'alerts' || view === 'moves' || view === 'replays' || view === 'messages' || view === 'approvals' || view === 'security' || view === 'schemas' ? t(`band.off.${view}` as Key) : undefined}
+  off={view === 'journal' || view === 'compare' || view === 'alerts' || view === 'moves' || view === 'replays' || view === 'messages' || view === 'approvals' || view === 'cleanup' || view === 'checks' || view === 'security' || view === 'schemas' ? t(`band.off.${view}` as Key) : undefined}
 />
 {/snippet}
 <Foot>{@render timeBand()}</Foot>
@@ -452,8 +454,12 @@
     <Replays {cluster} {base} {keep} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'messages'}
     <Messages {cluster} screenId={screen?.id ?? ''} {fil} {banners} />
+  {:else if view === 'cleanup'}
+    <Menage {cluster} {base} {keep} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'approvals'}
     <Approvals {cluster} {base} {keep} screenId={screen?.id ?? ''} {fil} {banners} />
+  {:else if view === 'checks'}
+    <Checks {cluster} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'security'}
     <Security {cluster} {base} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'schemas'}

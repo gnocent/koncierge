@@ -59,6 +59,7 @@ func (c *Cluster) rebalanced(g *group, at time.Time, now, went []string) {
 	g.generation++
 	if g.rebal.consumer {
 		g.rebal.epoch++
+		g.rebal.since = at
 	}
 	if c.offsets == nil || !g.telling() { // the stream does not tell a group of the consumer protocol, nor a share or a streams one
 		return

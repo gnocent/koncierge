@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"koncierge/internal/auth"
+	"koncierge/internal/config"
 )
 
 // koncierge check says, in the modes that tell accounts apart, when auth.super_admins names nobody:
@@ -85,4 +88,15 @@ func lineWith(text, needle string) string {
 		}
 	}
 	return ""
+}
+
+// The note on the rescue account holds in oidc mode too.
+func TestCheckSaysWhenTheRescueAccountCannotRepairTheProvider(t *testing.T) {
+	for supers, want := range map[string]bool{"alice": true, "admin": false} {
+		var out strings.Builder
+		checkSuper(config.Auth{Mode: auth.ModeOIDC, SuperAdmins: []string{"alice", supers}}, "", &out)
+		if got := strings.Contains(out.String(), "the rescue account"); got != want {
+			t.Errorf("super_admins with %s: note %v, want %v: %q", supers, got, want, out.String())
+		}
+	}
 }

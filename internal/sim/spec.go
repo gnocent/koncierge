@@ -70,6 +70,12 @@ type Spec struct {
 	// BrokerConfig sets keys of the configuration of every broker, over the defaults (the preset rolling turns the
 	// automatic rebalance of the leaders off).
 	BrokerConfig map[string]string
+	// BrokerOverrides sets keys of the configuration of single brokers, by broker id, over BrokerConfig: a broker that
+	// differs from its peers.
+	BrokerOverrides map[int32]map[string]string
+	// ResolveRetention makes the reading give the retention in force of every topic (source.Topic.RetentionRead), as a real
+	// cluster does; by default only the topics that the future-timestamp diagnosis needs have it.
+	ResolveRetention bool
 	// Security gives the cluster an authorizer with its ACLs, SCRAM accounts and
 	// quotas; nil leaves it without one.
 	Security *SecuritySpec
@@ -170,6 +176,10 @@ type GroupSpec struct {
 	// Consumer makes it a group of the consumer protocol (KIP-848): type "consumer", and an epoch that
 	// rises at each rebalance, which the stream of __consumer_offsets does not tell.
 	Consumer bool
+	// Converging freezes a group of the consumer protocol with four members in the scene of convergence.go: stable with three
+	// members, then a fourth arrives: two members at the epoch of the group on their target, one behind that holds only what it
+	// keeps, one arrived that waits for the partition the third must give up.
+	Converging bool
 	// Type is the type of the group: "classic" (default), "consumer" (the same as Consumer), "streams"
 	// (KIP-1071: no assignor, its commits are those of any group) or "share" (see share.go).
 	Type string

@@ -56,7 +56,7 @@ func (s *Service) rescueName(name string) bool {
 // isRescue says whether an account is the rescue account, open: the local row "admin" in directory
 // mode with the variable set.
 func (s *Service) isRescue(u store.User) bool {
-	return s.rescueHash != "" && s.cfg.Mode == ModeLDAP && u.Source == SourceLocal && u.Name == RescueName
+	return s.rescueHash != "" && (s.cfg.Mode == ModeLDAP || s.cfg.Mode == ModeOIDC) && u.Source == SourceLocal && u.Name == RescueName
 }
 
 // namedSuper says whether auth.super_admins makes the account a super administrator: it names it,

@@ -238,8 +238,13 @@ func checkAlice(t *testing.T, alice *person) {
 	if status, body := alice.do("POST", "/api/v1/alerts/silences", map[string]any{"cluster": "a", "minutes": 5}); status != 201 {
 		t.Errorf("silence on a: %d %s", status, body)
 	}
-	// The session itself: no global role for her.
-	if _, body := alice.do("GET", "/api/v1/session", nil); strings.Contains(body, `"role"`) {
+	// The session itself: no global role for her, and her roles by cluster.
+	_, body := alice.do("GET", "/api/v1/session", nil)
+	var session map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &session); err != nil {
+		t.Fatalf("session of alice: %v %s", err, body)
+	}
+	if _, global := session["role"]; global || !strings.Contains(string(session["cluster_roles"]), `{"cluster":"a","role":"operator"}`) {
 		t.Errorf("session of alice: %s", body)
 	}
 }

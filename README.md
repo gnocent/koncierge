@@ -34,7 +34,8 @@ family of topics down to a partition.</i></p>
   model, [dictation](docs/en/4-use/voice-dictation.md)): it answers with the cluster's own figures and
   opens the right screen.
 - **Open.** REST API, MCP access for your own assistants, export of metrics and events to OTLP and Elasticsearch, alerts by
-  webhook (Teams, Mattermost; secret headers, TLS) or mail, and a Prometheus `/metrics` page that can carry the state of Kafka behind a token.
+  webhook (Teams, Mattermost; secret headers, TLS) or mail, a Prometheus `/metrics` page that can carry the state of Kafka behind a token,
+  and sign-in with local accounts, LDAP or [OpenID Connect](docs/en/3-configure/oidc-sign-in.md).
 - **One binary.** Collection, local storage, web interface and API: nothing else to install.
 - **No telemetry.** No update check, nothing loaded from a third party: [security and trust](docs/en/1-understand/security-and-trust.md).
 
@@ -70,6 +71,9 @@ a rack and a machine.
 
 **A dashboard of your own.** Say what you want to watch, by keyboard or by voice: the assistant composes the page from the same
 drawings, block by block, and each of its writes can be undone. [My dashboard](docs/en/4-use/dashboard.md) says how.
+
+**What no longer serves, what has drifted.** [Cleanup](docs/en/4-use/operations/cleanup.md) lists the topics and consumer groups with no sign
+of life and files their deletion for approval; [Checks](docs/en/4-use/operations/config-checks.md) shows the settings that differ from the rest of the cluster.
 
 Website: <https://koncierge.dev>
 
@@ -119,15 +123,15 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.47, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
-bench of 12 brokers dates from version 0.34, the last run of the whole interface suite from version 0.46. It has not run on a production cluster yet:
+Version 0.54, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
+bench of 12 brokers dates from version 0.34, the last run of the whole interface suite from version 0.54. It has not run on a production cluster yet:
 [limits](docs/en/1-understand/limits.md) says what remains to be seen, and the [releases](https://github.com/gnocent/koncierge/releases)
 say what each version brought.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- A cleanup of what no longer serves, checks of the configuration and OIDC sign-in.
+- A richer dashboard of your own: more kinds of drawings, and blocks that fit together better.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
 questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.

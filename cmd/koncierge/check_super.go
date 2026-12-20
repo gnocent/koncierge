@@ -26,8 +26,8 @@ func checkSuper(a config.Auth, only string, w io.Writer) {
 	if a.Mode != auth.ModeNone && len(a.SuperAdmins) == 0 {
 		fmt.Fprintln(w, "note: auth.super_admins names no account: there is no super administrator and no screen of the settings")
 	}
-	if a.Mode == auth.ModeLDAP && !slices.Contains(a.SuperAdmins, auth.RescueName) {
-		fmt.Fprintf(w, "note: auth.mode is ldap and auth.super_admins does not name %s: the rescue account (%s, opened by the variable KONCIERGE_BOOTSTRAP_PASSWORD) "+
-			"cannot repair the directory or the settings; add %s to auth.super_admins if it must\n", auth.RescueName, auth.RescueName, auth.RescueName)
+	if (a.Mode == auth.ModeLDAP || a.Mode == auth.ModeOIDC) && !slices.Contains(a.SuperAdmins, auth.RescueName) {
+		fmt.Fprintf(w, "note: auth.mode is %s and auth.super_admins does not name %s: the rescue account (%s, opened by the variable KONCIERGE_BOOTSTRAP_PASSWORD) "+
+			"cannot repair the directory or the settings; add %s to auth.super_admins if it must\n", a.Mode, auth.RescueName, auth.RescueName, auth.RescueName)
 	}
 }

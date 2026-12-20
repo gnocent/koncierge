@@ -31,6 +31,7 @@
     testid,
     rowTestid,
     rowTitle,
+    chosen,
     corner,
     nocap = false,
     fitStyle,
@@ -60,6 +61,8 @@
     testid?: string;
     rowTestid?: string;
     rowTitle?: string;
+    /** The tile of the one the screen shows below it (a band that chooses): underlined, `aria-current`. Absent on every other band. */
+    chosen?: boolean;
     /** An action in the corner (a pin): shown on hover or focus of the tile, above the stretched link. */
     corner?: Snippet;
     /** Without its first line (a dashboard block says the label in its title). */
@@ -80,12 +83,12 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div onclick={lead} style={fitStyle} data-fit={fitLayout} class="tile {state ? '' : (niveau ?? '')}" class:none={state === 'none'} class:error={state === 'error'} data-testid={testid} data-niveau={state ? undefined : niveau} data-indisponible={state === 'none' ? 'true' : undefined}>
+<div onclick={lead} style={fitStyle} data-fit={fitLayout} class="tile {state ? '' : (niveau ?? '')}" class:none={state === 'none'} class:error={state === 'error'} class:chosen data-chosen={chosen ? 'true' : undefined} data-testid={testid} data-niveau={state ? undefined : niveau} data-indisponible={state === 'none' ? 'true' : undefined}>
   {#if !nocap}<div class="cap">
     <LevelMark niveau={state === 'none' ? 'mute' : niveau} testid={markTestid} />
     <span class="name">{@render label()}</span>
     {#if corner}<span class="corner">{@render corner()}</span>{/if}
-    {#if href}<a class="go" {href} aria-label={goLabel} title={goTitle ?? rowTitle} data-testid={goTestid}>↗</a>{/if}
+    {#if href}<a class="go" {href} aria-label={goLabel} aria-current={chosen ? 'true' : undefined} title={goTitle ?? rowTitle} data-testid={goTestid}>↗</a>{/if}
   </div>{/if}
   <div class="row" title={href ? undefined : rowTitle} data-testid={state ? undefined : rowTestid}>
     <div class="main">
@@ -127,6 +130,20 @@
   }
   .tile.none {
     background: var(--mute-hatch);
+  }
+  .tile.chosen {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .tile.chosen::after {
+    content: '';
+    position: absolute;
+    left: var(--s2);
+    right: var(--s2);
+    bottom: 0;
+    height: 3px;
+    border-radius: var(--r1) var(--r1) 0 0;
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 35%, transparent));
   }
   .tile.error {
     --tone: var(--bad);

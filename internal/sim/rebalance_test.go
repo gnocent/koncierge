@@ -1,12 +1,14 @@
 package sim
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
 	"koncierge/internal/clock"
 	"koncierge/internal/offsetstream"
+	"koncierge/internal/source"
 )
 
 func stormCluster(t *testing.T) (*Cluster, *clock.Manual, *OffsetStream) {
@@ -127,6 +129,40 @@ func TestTheDurationAndTheLoopCanBeChanged(t *testing.T) {
 	for _, bad := range []error{c.SetRebalanceTook("nobody", time.Second), c.SetRebalanceTook("billing", -1), c.SetRebalanceLoop("nobody", time.Second), c.SetRebalanceLoop("billing", -1)} {
 		if bad == nil {
 			t.Error("accepted")
+		}
+	}
+}
+
+// A group of the consumer protocol shows the epoch of each member and its target. At rest they are the
+// epoch of the group and the assignment; while a rebalance lasts, a member is behind, with a target that
+// is not its assignment; after it, all agree again. A classic group shows none, a share group the epoch.
+func TestTheMembersOfAConsumerGroupCatchUpWithTheEpochAfterARebalance(t *testing.T) {
+	c, clk, _ := stormCluster(t)
+	agree := func(g source.Group) {
+		t.Helper()
+		for _, m := range g.Members {
+			if m.MemberEpoch == nil || *m.MemberEpoch != g.Epoch || m.Target == nil || !reflect.DeepEqual(*m.Target, m.Assigned) {
+				t.Fatalf("member %s at epoch %v, target %v: the group is at %d, assigned %v", m.ID, m.MemberEpoch, m.Target, g.Epoch, m.Assigned)
+			}
+		}
+	}
+	agree(groupOf(read(t, c), "fraud-scorer-v2"))
+	clk.Advance(61 * time.Second) // the member left at 60 s, the rebalance lasts 3 s
+	g := groupOf(read(t, c), "fraud-scorer-v2")
+	late := 0
+	for _, m := range g.Members {
+		if *m.MemberEpoch < g.Epoch && !reflect.DeepEqual(*m.Target, m.Assigned) {
+			late++
+		}
+	}
+	if late == 0 {
+		t.Errorf("during a rebalance, nobody is behind: %+v", g.Members)
+	}
+	clk.Advance(10 * time.Second) // the member is back at 63 s, and the rebalance is over by 66 s
+	agree(groupOf(read(t, c), "fraud-scorer-v2"))
+	for _, m := range groupOf(read(t, c), "stock-reservations").Members {
+		if m.MemberEpoch != nil || m.Target != nil {
+			t.Errorf("a classic member has an epoch or a target: %+v", m)
 		}
 	}
 }

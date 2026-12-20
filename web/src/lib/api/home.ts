@@ -344,6 +344,7 @@ export type IssueKind =
   | 'host_disk_saturation'
   | 'rule_crossed'
   | 'group_rebalancing'
+  | 'group_member_lagging'
   | 'group_stuck'
   | 'controller_lost'
   | 'controllers_active'

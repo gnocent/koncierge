@@ -426,6 +426,7 @@ export const fr = {
   // v15, piste C : arrêt de la collecte.
   'event.collection_gap': 'Collecte interrompue',
   'events.gapStopped': 'Koncierge n’a rien lu pendant {d} : ce qui s’est passé entre les deux captures n’est connu que par ce qu’elles disent',
+  'alerts.kind.group_member_lagging': 'Consumer groups avec un membre en retard sur l’époque',
   'alerts.kind.group_rebalancing': 'Consumer groups qui se rééquilibrent sans cesse',
   'alerts.kind.producer_silent': 'Topics muets',
   'alerts.kind.future_timestamp': 'Messages datés dans le futur',
@@ -1729,6 +1730,7 @@ export const en: Record<keyof typeof fr, string> = {
   // v15, track C: the collection stopped.
   'event.collection_gap': 'Collection stopped',
   'events.gapStopped': 'Koncierge read nothing for {d}: what happened between the two captures is known only by what they say',
+  'alerts.kind.group_member_lagging': 'Consumer groups with a member behind the epoch',
   'alerts.kind.group_rebalancing': 'Consumer groups that keep rebalancing',
   'alerts.kind.producer_silent': 'Silent topics',
   'alerts.kind.future_timestamp': 'Messages dated in the future',

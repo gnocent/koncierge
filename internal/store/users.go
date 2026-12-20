@@ -20,6 +20,9 @@ type User struct {
 	// check, of its right to read the masked fields in the clear. The accounts
 	// named in the configuration are not marked here.
 	Unmasked bool
+	// Subject binds an account of the identity provider to the person it was made for: the issuer and the
+	// sub of the ID token, joined by a space. Empty for the other sources. SaveUser keeps it when empty.
+	Subject string
 	// Clusters, when not nil, replaces the roles of the account on the
 	// clusters that have their own (cluster to reader, operator or none) as
 	// CreateUser and SaveUser write it. The readings leave it empty: see
@@ -27,11 +30,11 @@ type User struct {
 	Clusters map[string]string
 }
 
-const userCols = `name, role, source, coalesce(password, ''), created_ms, coalesce(last_login_ms, 0), coalesce(prefs, ''), unmasked`
+const userCols = `name, role, source, coalesce(password, ''), created_ms, coalesce(last_login_ms, 0), coalesce(prefs, ''), unmasked, coalesce((SELECT subject FROM user_oidc WHERE user_oidc.name = user.name), '')`
 
 func scanUser(r interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := r.Scan(&u.Name, &u.Role, &u.Source, &u.Password, &u.CreatedMs, &u.LastLoginMs, &u.Prefs, &u.Unmasked)
+	err := r.Scan(&u.Name, &u.Role, &u.Source, &u.Password, &u.CreatedMs, &u.LastLoginMs, &u.Prefs, &u.Unmasked, &u.Subject)
 	return u, err
 }
 
@@ -113,6 +116,9 @@ func (s *Store) CreateUser(ctx context.Context, u User) error {
 	return tx.Commit()
 }
 
+// ErrSubjectBound: the account is already bound to another subject of an identity provider; nothing was written.
+var ErrSubjectBound = errors.New("the account is bound to another subject")
+
 // SaveUser creates or updates an account: role, source and Unmasked are replaced,
 // the password is kept when empty (directory accounts at each login), the
 // roles on the clusters are replaced when u.Clusters is not nil.
@@ -127,6 +133,26 @@ func (s *Store) SaveUser(ctx context.Context, u User) error {
 		password = coalesce(excluded.password, user.password), unmasked = excluded.unmasked`,
 		u.Name, u.Role, u.Source, nullStr(u.Password), s.clock.Now().UnixMilli(), u.Unmasked); err != nil {
 		return err
+	}
+	if u.Subject != "" {
+		// The binding of a name to a subject is written once; another subject already there refuses the whole save.
+		var bound string
+		if _, err := tx.ExecContext(ctx, `INSERT INTO user_oidc(name, subject) VALUES (?,?)
+			ON CONFLICT(name) DO NOTHING`, u.Name, u.Subject); err != nil {
+			// The subject unique index refuses a subject already bound under another name (a concurrent sign-in):
+			// that is a refusal, not a failure of the store.
+			var other string
+			if tx.QueryRowContext(ctx, `SELECT name FROM user_oidc WHERE subject = ? AND name <> ?`, u.Subject, u.Name).Scan(&other) == nil {
+				return ErrSubjectBound
+			}
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT subject FROM user_oidc WHERE name = ?`, u.Name).Scan(&bound); err != nil {
+			return err
+		}
+		if bound != u.Subject {
+			return ErrSubjectBound
+		}
 	}
 	if u.Clusters != nil {
 		if err := putClusterRoles(ctx, tx, u.Name, u.Clusters); err != nil {

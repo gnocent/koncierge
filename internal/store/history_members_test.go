@@ -38,3 +38,35 @@ func TestAChangeOfMembersWithoutArrivalOrDepartureIsNotJournaled(t *testing.T) {
 		t.Fatalf("%s", ev.Details)
 	}
 }
+
+// The epoch of a member and its target move at each reconciliation of a group of the consumer protocol:
+// they open no interval of members, and the history does not give them back.
+func TestTheEpochAndTheTargetOfAMemberOpenNoInterval(t *testing.T) {
+	e, first := exactEnv(t)
+	ep1, ep2 := int32(3), int32(4)
+	t1, t2 := map[string][]int32{"orders": {0}}, map[string][]int32{}
+	members := func(ep *int32, target *map[string][]int32) []source.Member {
+		return []source.Member{{ID: "m1", ClientID: "c", ClientHost: "/10.0.0.1", Assigned: map[string][]int32{"orders": {0}}, MemberEpoch: ep, Target: target}}
+	}
+	first.Group("billing").Members = members(&ep1, &t1)
+	e.ingestWith(first, nil)
+	second := next(first, 30*time.Second)
+	second.Group("billing").Members = members(&ep2, &t2)
+	e.ingestWith(second, nil)
+	got, _, err := e.h.StateAt(e.ctx, second.At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := got.Group("billing").Members
+	if len(m) != 1 || m[0].MemberEpoch != nil || m[0].Target != nil {
+		t.Fatalf("the history gives back the epoch or the target: %+v", m)
+	}
+	if a, b := jsonMembers(members(&ep1, &t1)), jsonMembers(members(&ep2, &t2)); a != b {
+		t.Fatalf("the epoch or the target changes the key of the interval:\n%s\n%s", a, b)
+	}
+	in := members(&ep1, &t1)
+	jsonMembers(in)
+	if in[0].MemberEpoch == nil || in[0].Target == nil {
+		t.Fatal("jsonMembers changed the members it was given")
+	}
+}

@@ -11,8 +11,7 @@ RAM), group **By** broker or rack, and **Sort** by gap or by number. Each broker
 
 Below:
 
-- **Configurations that differ**: over the tracked keys, a grid of the brokers for each key whose value is not the same on
-  all of them, with the majority value; the other keys are counted as identical.
+- **Configurations that differ**: a shortcut to [Checks](../operations/config-checks.md), which details the brokers with a setting apart from the majority.
 - **Mixed versions**: the brokers that do not run the same version, or "Same version everywhere".
 
 The overview links here with its **Spread ↗** link ([overview.md](overview.md)).

@@ -36,7 +36,8 @@ d'une famille de topics jusqu'à la partition.</i></p>
   (un modèle local de transcription, [dictée](docs/fr/4-use/voice-dictation.md)) : il répond avec les
   chiffres du cluster et ouvre le bon écran.
 - **Ouvert.** API REST, accès MCP pour vos propres assistants, export des métriques et des événements vers OTLP et
-  Elasticsearch, alertes par webhook (Teams, Mattermost ; en-têtes secrets, TLS) ou par courriel, et une page Prometheus `/metrics` qui peut porter l'état de Kafka derrière un jeton.
+  Elasticsearch, alertes par webhook (Teams, Mattermost ; en-têtes secrets, TLS) ou par courriel, une page Prometheus `/metrics` qui peut porter l'état de Kafka derrière un jeton,
+  et la connexion par comptes locaux, LDAP ou [OpenID Connect](docs/fr/3-configure/oidc-sign-in.md).
 - **Un seul binaire.** Collecte, stockage local, interface web et API : rien d'autre à installer.
 - **Aucune télémétrie.** Aucune vérification de mise à jour, rien chargé chez un tiers : [sécurité et confiance](docs/fr/1-understand/security-and-trust.md).
 
@@ -72,6 +73,9 @@ consumer group, un broker, un rack et une machine.
 
 **Un tableau à vous.** Dites ce que vous voulez surveiller, au clavier ou à la voix : l'assistant compose la page avec les
 mêmes dessins, bloc par bloc, et chacune de ses écritures s'annule. [Mon tableau](docs/fr/4-use/dashboard.md) dit comment.
+
+**Ce qui ne sert plus, ce qui a dévié.** [Ménage](docs/fr/4-use/operations/cleanup.md) liste les topics et les consumer groups sans signe de
+vie et dépose leur suppression en approbation ; [Contrôles](docs/fr/4-use/operations/config-checks.md) montre les réglages qui diffèrent du reste du cluster.
 
 Site : <https://koncierge.dev>
 
@@ -121,15 +125,15 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.47, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
-passage complet au banc de 12 brokers date de la version 0.34, celui de la suite d'interface entière de la version 0.46. Koncierge n'a pas encore tourné sur un cluster de production :
+Version 0.54, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
+passage complet au banc de 12 brokers date de la version 0.34, celui de la suite d'interface entière de la version 0.54. Koncierge n'a pas encore tourné sur un cluster de production :
 [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir, et les [releases](https://github.com/gnocent/koncierge/releases)
 disent ce que chaque version a apporté.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- Un ménage de ce qui ne sert plus, des contrôles de la configuration et la connexion OIDC.
+- Un tableau à vous plus riche : plus de sortes de dessins, et des blocs qui s'emboîtent mieux.
 
 Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)
 pour les avis et les questions, les [issues](https://github.com/gnocent/koncierge/issues) pour les bugs.

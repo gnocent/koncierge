@@ -46,6 +46,8 @@ var screens = map[string]struct {
 	"spread":     {path: "/spread"},
 	"replays":    {path: "/replays"},
 	"approvals":  {path: "/approvals"},
+	"cleanup":    {path: "/cleanup"},
+	"checks":     {path: "/checks"},
 	"teams":      {path: "/org"},
 	"notes":      {path: "/org"},
 	// The screens of Koncierge itself, outside any cluster.
@@ -85,7 +87,7 @@ func guidanceTool() *Tool {
 			"highlighted on the map of health cards), rack, machine, broker, moves (the reassignments), compare (two dates); " +
 			"data: topics (list), families (list), topic (on one of its tabs), messages, schemas; consumption: flow, groups (list), " +
 			"group (on one of its views), streams (list), stream (one application, app), connect (the list of the connectors), connector (one connector, on its flow, config or history); operations: alerts, events, " +
-			"operations, replays, approvals, journal; organization: teams, acls, accounts, quotas (lists of the security), notes (the notes by keyword, subject or list), note (a note " +
+			"operations, replays, approvals, cleanup (the topics and consumer groups that no longer serve), checks (the settings that differ or are risky), journal; organization: teams, acls, accounts, quotas (lists of the security), notes (the notes by keyword, subject or list), note (a note " +
 			"of the organization, from the guide); outside any cluster: settings, audit, courriers, health (of Koncierge), rights. " +
 			"Use it when the person should look at " +
 			"something, after answering. For the consumer groups that read a topic: screen topic, highlight flow (its producers, the topic " +
@@ -481,9 +483,19 @@ func openScreen(x *exec, a args) (any, error) {
 		if err := replaysAddress(a, q); err != nil {
 			return nil, err
 		}
+	case "cleanup":
+		path += "/cleanup"
+		if err := cleanupAddress(a, q); err != nil {
+			return nil, err
+		}
 	case "approvals":
 		path += "/approvals"
 		if err := approvalsAddress(a, q); err != nil {
+			return nil, err
+		}
+	case "checks":
+		path += "/checks"
+		if err := checksAddress(a, q); err != nil {
 			return nil, err
 		}
 	case "journal":

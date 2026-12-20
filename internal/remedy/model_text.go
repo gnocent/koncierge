@@ -74,6 +74,8 @@ var ModelText = map[string]string{
 	"eager_rebalances.cooperative":       "Move the clients of the group to the cooperative-sticky assignor (or to the consumer protocol of Kafka 4), so that a rebalance no longer stops every member. Outside Koncierge; no gesture is prepared.",
 	"group_no_position.members":          "Check the members of the group and the topics on which it has no position.",
 	"group_no_position.fix":              "Restart the consumers; a consumer that never commits by choice is told too. Outside Koncierge.",
+	"group_member_lagging.member":        "Check the member named: its epoch against the epoch of the group, and the partitions it still holds that are no longer in its target assignment.",
+	"group_member_lagging.fix":           "Find why the client does not hand back what it must: processing stuck or too long (max.poll.interval.ms), an instance that does not answer. Outside Koncierge.",
 	"group_rebalancing.rebalances":       "Check the rebalances of the last hour: how many, how long, which member comes and goes most.",
 	"group_rebalancing.static":           "Workaround: static membership (group.instance.id) makes a restart of a member rebalance nothing. Outside Koncierge.",
 	"group_rebalancing.fix":              "Find why members come and go (session timeout, long processing, crashes). Outside Koncierge.",

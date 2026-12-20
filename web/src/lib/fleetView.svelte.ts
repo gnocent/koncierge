@@ -1,7 +1,7 @@
 // The state of the home screen of the fleet: what GET /api/v1/fleet says (every 10 s, from the memo of the server), the bodies
 // of the blocks in view (GET /api/v1/fleet/blocks, the visible ones only), and the filters. The server filters, searches and
 // orders: nothing is sorted here.
-import { api, FLEET_SORTS, type Fleet, type FleetSpan, type FleetBlock, type FleetQuery, type FleetSort } from './api';
+import { api, FLEET_SORTS, type ChecksMorning, type Fleet, type FleetSpan, type FleetBlock, type FleetQuery, type FleetSort } from './api';
 import { fleetViewOf, openedOf, spanOf, spanParam, viewParams, type FleetViewName } from './fleetAddress';
 import { Poll } from './poll.svelte';
 
@@ -19,6 +19,11 @@ class FleetView {
   error = $state('');
   /** When the reading began to fail, without a success since (Unix ms); 0 while it goes through. */
   failingSince = $state(0);
+
+  /** The morning check of every cluster (one call for the whole page); null before the first answer or when the call failed. */
+  morning = $state<ChecksMorning | null>(null);
+  /** True when the last call of the morning check failed: the lines « Configuration » say the configuration is not read. */
+  morningFailed = $state(false);
 
   env = $state<string[]>([]);
   q = $state('');
@@ -60,6 +65,7 @@ class FleetView {
     this.poll.start(async (signal) => {
       try {
         this.fleet = await api.fleet(this.query, signal);
+        await this.loadMorning(signal);
         await this.loadBlocks(signal);
         this.error = '';
         this.failingSince = 0;
@@ -68,6 +74,18 @@ class FleetView {
         throw e;
       }
     }, true);
+  }
+
+  /** The morning check, asked for in the reading of the fleet; a failure is the lines' own, the rest of the screen stays. */
+  private async loadMorning(signal: AbortSignal) {
+    try {
+      this.morning = await api.checksMorning(signal);
+      this.morningFailed = false;
+    } catch {
+      if (signal.aborted) return;
+      this.morning = null;
+      this.morningFailed = true;
+    }
   }
 
   stop() {

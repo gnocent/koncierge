@@ -14,6 +14,7 @@ Commencez par [yaml-and-database](yaml-and-database.md) : il dit quel fichier o
 | [export](export.md) | Comment télécharger une liste en CSV ou en JSON ? |
 | [observability-export](observability-export.md) | Comment pousser métriques et événements vers un point OTLP ou Elasticsearch ? |
 | [security-and-approvals](security-and-approvals.md) | Comment ouvrir les changements d'ACL, de comptes et de quotas, et demander l'accord d'un second opérateur ? |
+| [oidc-sign-in](oidc-sign-in.md) | Comment se connecter par un fournisseur d'identité, et quelles sont les limites ? |
 | [masking](masking.md) | Comment masquer des champs de messages, et qui en est exempté ? |
 | [teams-and-catalogue](teams-and-catalogue.md) | Comment dire qui possède un topic ou un groupe, et décrire les topics ? |
 | [schema-registry](schema-registry.md) | Comment connecter un registre, et que peut en faire Koncierge ? |

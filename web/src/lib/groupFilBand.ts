@@ -55,6 +55,8 @@ export interface Identity {
   partitions: number | null;
   coordinator: { id: number; rack: string | null; unreachable: boolean } | null;
   team: string | null;
+  /** The epoch of a group of the consumer protocol (Kafka 4.x); left out for the others and when the broker does not tell it. */
+  epoch?: number;
 }
 export interface GroupBand { load: LoadTile; flow: FlowTile | null; lag: LagTile | null; size: SizeTile | null; balance: BalanceTile | null; identity: Identity }
 
@@ -86,6 +88,7 @@ export function identityOf(g: GroupDetail): Identity {
     partitions: s.partitions ?? fin(g.positions_total),
     coordinator: co ? { id: co.id, rack: co.rack ?? null, unreachable: !!co.unreachable } : s.coordinator !== undefined ? { id: s.coordinator, rack: s.coordinator_rack ?? null, unreachable: !!s.coordinator_unreachable } : null,
     team: s.team ?? null,
+    ...(g.group.type === 'consumer' && fin(g.group.epoch) !== null ? { epoch: g.group.epoch } : {}),
   };
 }
 

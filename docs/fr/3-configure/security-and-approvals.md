@@ -54,6 +54,10 @@ Un changement qui retire un droit au compte avec lequel Koncierge se connecte es
 - États : En attente, En cours, Exécutées, Échouées, Refusées, Retirées, Expirées (24 h sans décision).
 - Une demande SCRAM ne garde que le dérivé, effacé dès que la demande quitte l'état En attente. Un cluster avec un seul opérateur laisse les demandes expirer ; avec `auth.mode: none`, aucune ne peut être approuvée.
 
+## Connexion OIDC
+
+Avec `auth.mode: oidc`, on se connecte par un fournisseur d'identité et les rôles viennent de ses groupes : réglages, exemple Keycloak, compte de secours et limites sont dans [Connexion OIDC](oidc-sign-in.md).
+
 ## Redirections
 
 Les clients qui portent des identifiants (Kafka Connect, Schema Registry, Elasticsearch, serveurs MCP, commentaires d'alerte, transcription, modèle de l'assistant, lecture Prometheus) ne suivent une redirection que vers la même origine (de http à https sur le même hôte permis, jamais de https à http), 5 sauts au plus.

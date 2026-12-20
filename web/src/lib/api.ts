@@ -18,6 +18,8 @@ export * from './api/operations';
 export * from './api/compose';
 export * from './api/chronicle';
 export * from './api/zones';
+export * from './api/cleanup';
+export * from './api/checks';
 export * from './api/dashboard';
 import { commonApi } from './api/common';
 import { homeApi } from './api/home';
@@ -36,6 +38,8 @@ import { operationsApi, versionsApi } from './api/operations';
 import { composeApi } from './api/compose';
 import { chronicleApi } from './api/chronicle';
 import { zonesApi } from './api/zones';
+import { cleanupApi } from './api/cleanup';
+import { checksApi } from './api/checks';
 import { dashboardApi } from './api/dashboard';
 
 /** Every call of the API, by name; each domain keeps its own in web/src/lib/api/<domain>.ts. */
@@ -58,5 +62,7 @@ export const api = {
   ...platformBaseApi,
   ...composeApi,
   ...zonesApi,
+  ...cleanupApi,
+  ...checksApi,
   ...dashboardApi,
 };

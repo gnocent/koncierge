@@ -668,4 +668,14 @@ CREATE INDEX message_sent_draft ON message_sent (draft);  -- a draft is sent whe
 CREATE TABLE dashboard_version (id INTEGER PRIMARY KEY, user TEXT NOT NULL, scope TEXT NOT NULL, ts INTEGER NOT NULL, actor TEXT NOT NULL,
   source TEXT NOT NULL, batch TEXT NOT NULL DEFAULT '', undoes TEXT NOT NULL DEFAULT '', parent INTEGER, doc BLOB NOT NULL, bytes INTEGER NOT NULL, sha TEXT NOT NULL);
 CREATE INDEX dashboard_version_by ON dashboard_version (user, scope, id);
+`, `
+-- v0.53, sign-in with an identity provider (OIDC): the account is bound at its first sign-in to the issuer and the sub of
+-- the ID token, joined by a space. A person with another sub under the same name is refused. A table of its own, created if
+-- missing, so that the tests that rewind the migrations of the tables before it still apply.
+CREATE TABLE IF NOT EXISTS user_oidc (name TEXT PRIMARY KEY, subject TEXT NOT NULL);
+-- One subject, one name: the same person under another name would take the name of another account.
+CREATE UNIQUE INDEX IF NOT EXISTS user_oidc_subject ON user_oidc (subject);
+`, `
+-- v0.53, the group that gave the roles of an OIDC session, as JSON ({"g": global group, "c": {cluster: group}}); empty for the other sources.
+ALTER TABLE session ADD COLUMN role_origin TEXT NOT NULL DEFAULT '';
 `}

@@ -45,14 +45,21 @@ func NewFamilies(cfg config.Families) *Families {
 // Topic returns the family of a topic: the first rule that matches, with
 // its groups expanded in the name, else the first segments of the name.
 func (f *Families) Topic(name string) string {
+	fam, _ := f.TopicDeclared(name)
+	return fam
+}
+
+// TopicDeclared is Topic and tells whether the family comes from a rule of the configuration (declared) rather than
+// from the first segments of the name.
+func (f *Families) TopicDeclared(name string) (family string, declared bool) {
 	for _, r := range f.rules {
 		if m := r.re.FindStringSubmatchIndex(name); m != nil {
 			if out := r.re.ExpandString(nil, r.name, name, m); len(out) > 0 {
-				return string(out)
+				return string(out), true
 			}
 		}
 	}
-	return prefix(name, f.depth)
+	return prefix(name, f.depth), false
 }
 
 // Group returns the family of a consumer group.

@@ -304,7 +304,8 @@ test.describe('the cards of the accounts', () => {
   });
 
   test('the table of the accounts says the ACLs that name each one and the quotas that apply to it, as the server gives them', async ({ page }) => {
-    const answer = page.waitForResponse((r) => /\/clusters\/atelier\/security\/users/.test(r.url()) && r.ok());
+    // The list itself: the count of the accounts with no ACL asks the same route, for one row (no_acl=true&limit=1).
+    const answer = page.waitForResponse((r) => /\/clusters\/atelier\/security\/users\?/.test(r.url()) && !r.url().includes('no_acl=true') && r.ok());
     await page.goto('/c/atelier/security?tab=users&as=table');
     const body = (await (await answer).json()) as { items: { name: string; acl_count?: number; quotas?: Record<string, { default: boolean }> }[] };
     await expect(page.getByTestId('security-users')).toBeVisible();

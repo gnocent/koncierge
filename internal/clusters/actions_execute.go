@@ -224,6 +224,10 @@ func (h *handlers) actionExecute(w http.ResponseWriter, r *http.Request) {
 		h.submit(w, r, c, p, body.Reason, body.Password)
 		return
 	}
+	if body.RequireApproval {
+		h.s.Fail(w, r, api.Error(http.StatusConflict, "approval_not_required", "this cluster does not submit "+p.plan.Kind+" to approval: it would run at once, so nothing was run"))
+		return
+	}
 	if p.plan.Kind == actProduce {
 		switch {
 		case once == nil:

@@ -20,7 +20,7 @@ alerts:
 - Il y a une alerte par problème, jamais une par partition : perdre une machine fait une seule notification.
 - Une alerte attend `min_duration` (2 min par défaut), et sa fin aussi, pour qu'un problème qui va et vient ne sonne pas à chaque capture.
 - Une alerte qui grossit sonne de nouveau quand un objet de plus, ou une gravité plus haute, a duré aussi longtemps. Au-delà de 50 objets, seul leur nombre est dit.
-- Certains types ne notifient pas par défaut (`alerts.exclude`) : `no_reader`, `disk_imbalance`, `collection_partial`, `leaders_not_preferred`, `members_unbalanced`, `leadership_away`, `eager_rebalances`.
+- Certains types ne notifient pas par défaut (`alerts.exclude`) : `no_reader`, `disk_imbalance`, `collection_partial`, `leaders_not_preferred`, `members_unbalanced`, `leadership_away`, `eager_rebalances`, `group_member_lagging` (un membre d'un groupe du protocole consumer en retard sur son époque, ou qui tient ce qui n'est plus dans sa cible, depuis une minute).
 - L'état est en base : un redémarrage ne répète rien, et une cible en panne est réessayée pendant environ un jour.
 - `type` d'un canal webhook : `generic` (défaut), `teams`, `mattermost` ou `template` (votre propre corps JSON, 16 Kio au plus). `max_per_hour` regroupe le surplus dans un seul résumé ; les alertes sévères et les demandes d'approbation passent toujours. `reminder` (5m à 24h) répète les alertes que personne n'a prises.
 - `min_duration`, `notify` et les règles s'appliquent à l'enregistrement ; les connexions `webhook` et `mail`, `exclude` et `certificates` au prochain redémarrage.

@@ -17,7 +17,7 @@
       "type": "string"
     },
     "as": {
-      "description": "Screen teams: portfolios = the portfolios of the teams, objects = the inventory of what the teams own; the flow is the default. Screen notes: subjects = the notes by subject, list = the list; the notes by keyword are the default. List topics or families: the view. map = the map of the surfaces (the view of office, same as no value), time = the rates over the period, table = the table; for the screen flow, only table = the list of its pairs; for the topics only, split = the view Découpage (the topics under and over partitioned, the heaviest partitions and the concentrated topics). Screen alerts: only table (the alerts in progress as a table). Screen events: only list (the table; the frieze is the default). Screen operations: only table (the history as a table). Screen moves: only table (the jobs as a table; the frieze is the default). Screen schemas: only table (the subjects as a table; the blocks are the default). Screens journal and audit: only table (the table; the frieze is the default). Screen replays: advance = the advance of the replays, table = the table; the flow is the default. Screen approvals: kinds = the requests by kind of gesture, table = the table; the requests due are the default. List groups: blocks = the blocks (the view of office, left out of the address), time, topology = the topology of the consumers, table. Screen connect: workers, table ; the tiles are the default.",
+      "description": "Screen teams: portfolios = the portfolios of the teams, objects = the inventory of what the teams own; the flow is the default. Screen notes: subjects = the notes by subject, list = the list; the notes by keyword are the default. List topics or families: the view. map = the map of the surfaces (the view of office, same as no value), time = the rates over the period, table = the table; for the screen flow, only table = the list of its pairs; for the topics only, split = the view Découpage (the topics under and over partitioned, the heaviest partitions and the concentrated topics). Screen alerts: only table (the alerts in progress as a table). Screen events: only list (the table; the frieze is the default). Screen operations: only table (the history as a table). Screen moves: only table (the jobs as a table; the frieze is the default). Screen schemas: only table (the subjects as a table; the blocks are the default). Screens journal and audit: only table (the table; the frieze is the default). Screen replays: advance = the advance of the replays, table = the table; the flow is the default. Screen approvals: kinds = the requests by kind of gesture, table = the table; the requests due are the default. List groups: blocks = the blocks (the view of office, left out of the address), time, topology = the topology of the consumers, table. Screen connect: workers, table ; the tiles are the default. Screen cleanup: frieze, table; the map is the default.",
       "enum": [
         "map",
         "time",
@@ -31,7 +31,8 @@
         "advance",
         "kinds",
         "portfolios",
-        "subjects"
+        "subjects",
+        "frieze"
       ],
       "type": "string"
     },
@@ -94,6 +95,18 @@
       "description": "Screen connector: the connector, by its exact name as connectors gives it; its sheet opens (the view: flow, config or history; none for its summary).",
       "type": "string"
     },
+    "control": {
+      "description": "Screen checks: the check whose drawing is chosen (the one with the most serious findings is the default).",
+      "enum": [
+        "broker_config_differs",
+        "listeners_differ",
+        "unclean_election",
+        "min_isr_one",
+        "auto_create",
+        "family_outlier"
+      ],
+      "type": "string"
+    },
     "coordinator": {
       "description": "List groups: those that this broker coordinates, by its identifier (7).",
       "type": "string"
@@ -149,6 +162,15 @@
     },
     "host": {
       "description": "List groups: those with a member on this client address (10.20.3.14).",
+      "type": "string"
+    },
+    "idle": {
+      "description": "Screen cleanup: the delay without a write after which a topic counts as idle, in days (30 when left out).",
+      "enum": [
+        "7",
+        "30",
+        "90"
+      ],
       "type": "string"
     },
     "job": {
@@ -392,6 +414,8 @@
         "approvals",
         "audit",
         "broker",
+        "checks",
+        "cleanup",
         "clusters",
         "compare",
         "connect",

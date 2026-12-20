@@ -805,6 +805,8 @@ export const screens: Screen[] = [
   },
   { name: 'settings-alerts-objective', cluster: '-', path: '/settings?section=alerts', who: 'supa', ready: '[data-testid^="settings-target:"]' },
   { name: 'journal-changes-atelier', cluster: 'atelier', path: '/c/atelier/journal?show=changes&period=all&as=table', ready: '[data-testid="journal"], [data-testid="journal-none-shown"], [data-testid="journal-empty"]' },
+  // v50: the cleanup screen on the preset `cleanup` (replayed over 40 days), at the default delay of 30 days: the map, once its history is long enough to judge.
+  { name: 'menage-cleanup', cluster: 'cleanup', path: '/c/cleanup/cleanup', ready: '[data-testid="menage-map"]' },
   // --- v31, F2a: the operations declared on a cluster (the cluster maintenance plays a rolling restart of its six machines) ---------
   { name: 'operations-maintenance', cluster: 'maintenance', path: '/c/maintenance/operations', ready: testid('operation-launch-elect') },
   // The form to declare, with its preview (unit by unit, the topic whose minimum equals its factor).
@@ -852,6 +854,11 @@ export const screens: Screen[] = [
   },
   // --- v32, F2b: the frieze with what was seen without declaration, and the bands of the work on the curves -----------------------
   { name: 'operations-frieze-maintenance', cluster: 'maintenance', path: '/c/maintenance/operations?block=history&win=24h', ready: testid('operation-frieze') },
+  // --- v52: the screen Exploitation > Contrôles, one drawing per check (the grid of the brokers, the axis of the families, the triads) and the all-clear sentence ---
+  { name: 'checks-brokers', cluster: 'drift', path: '/c/drift/checks?control=broker_config_differs', ready: testid('checks-broker-grid') },
+  { name: 'checks-families', cluster: 'dense', path: '/c/dense/checks?control=family_outlier', ready: testid('checks-family-axis') },
+  { name: 'checks-triads', cluster: 'suite', path: '/c/suite/checks?control=min_isr_one', ready: testid('checks-triad') },
+  { name: 'checks-clear', cluster: 'wide', path: '/c/wide/checks', ready: testid('checks-clear') },
   { name: 'evolution-bands-maintenance', cluster: 'maintenance', path: '/c/maintenance?map=evolution&measure=replicas', ready: testid('evolution') },
 
   // --- v32, E3b: Kafka Connect, the sequel (rebut: the preset cycle with the simulated Connect; histoire: fifteen days of the journal) ---
@@ -889,6 +896,7 @@ export const screens: Screen[] = [
   { name: 'group-roles-unbalanced-topologie', cluster: 'topologie', path: groupUrl('topologie', 'orders-enricher', 'members'), ready: testid('group-balance-banner') },
   { name: 'group-roles-idle-topologie', cluster: 'topologie', path: groupUrl('topologie', 'notifications-dispatcher', 'members'), ready: testid('group-balance-idle') },
   { name: 'group-roles-consumer-topologie', cluster: 'topologie', path: '/c/topologie/g/inventory-sync', ready: testid('group-leader-none') },
+  { name: 'group-members-convergence', cluster: 'convergence', path: groupUrl('convergence', 'orders-enrichment', 'members', { sub: 'messages' }), ready: async (p) => { await p.getByTestId('group-member-target').nth(3).waitFor(); await p.locator('[data-testid="group-target-cell"][data-kind="give"]').first().waitFor(); await p.getByTestId('group-epoch-rail-since').waitFor(); } },
   { name: 'group-members-delays-topologie', cluster: 'topologie', path: '/c/topologie/g/report-builder?view=members&sub=messages', ready: testid('group-member-rebalance') },
   { name: 'flow-physical-roles-topologie', cluster: 'topologie', path: '/c/topologie/flow?group=orders-enricher&view=physical&members=1', ready: '[data-testid^="flow-coordinator-"]' },
   // --- v32, lot B3b: the zoom on a rack and its groups, the shortcut of the page of a broker, the page of a group with its brokers (the preset suite) ---
@@ -906,7 +914,7 @@ export const screens: Screen[] = [
   { name: 'spread-table-jbod', cluster: 'jbod', path: '/c/jbod/spread?as=table', ready: testid('spread-table') },
   { name: 'spread-sheet-jbod', cluster: 'jbod', path: '/c/jbod/spread?b=1', ready: testid('broker-sheet') },
   { name: 'spread-noagent-atelier', cluster: 'atelier', path: '/c/atelier/spread?measure=cpu', ready: testid('spread-noagent') },
-  // The v34 (lot P5d): the block of the settings that differ (the matrix of the keys followed, as the cluster's collect read them: with a difference or without) and the mixed versions of the climb.
+  // The v34 (lot P5d): the section of the settings that differ (a shortcut to the checks, whatever the cluster's collect read) and the mixed versions of the climb.
   { name: 'spread-configs-jbod', cluster: 'jbod', path: '/c/jbod/spread', ready: testid('spread-configs') },
   { name: 'spread-configs-upgrade', cluster: 'upgrade', path: '/c/upgrade/spread', ready: testid('spread-configs') },
   { name: 'spread-versions-upgrade', cluster: 'upgrade', path: '/c/upgrade/spread', ready: testid('spread-versions-line') },

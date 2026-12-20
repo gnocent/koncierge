@@ -154,6 +154,14 @@ export const pictos = {
     `<path class="k" d="M8.3 18.9C8.9 16.7 10.5 15.7 12 15.5C13.5 15.7 15.1 16.7 15.7 18.9Z" fill="${pink}"/>` +
     `<rect class="k" x="4.4" y="2.4" width="15.2" height="2.7" rx="1" fill="${indigo}"/>` +
     `<rect class="k" x="4.4" y="18.9" width="15.2" height="2.7" rx="1" fill="${indigo}"/>`,
+  // A broom sweeping a few specks: the cleanup of what no longer serves.
+  broom:
+    `<path class="k" d="M14.6 2.6L18.2 6.2L12.4 12L8.8 8.4Z" fill="${indigo}"/>` +
+    `<path class="k" d="M8.8 8.4L12.4 12L9.2 15.2C7.6 16.8 5.2 17.2 3.4 16.4C4.8 15.4 5 13.6 5.6 12.2Z" fill="${pink}"/>` +
+    `<path stroke="${violet}" stroke-width="1.5" d="M6.4 13.4L9.6 16.6M5 15.6L7.2 17.8"/>` +
+    `<circle cx="16.4" cy="17.4" r="1.7" fill="${sky}" stroke="none"/>` +
+    `<circle cx="20" cy="14.6" r="1.2" fill="${fuchsia}" stroke="none"/>` +
+    `<circle cx="19.4" cy="19.8" r="1.1" fill="${blue}" stroke="none"/>`,
   // A seal with a tick, and its ribbons: a commit is a validation.
   stamp:
     `<path class="k" d="M8.6 15.2L6.4 22.4L9.4 20.8L11.2 23L12.6 16Z" fill="${pink}"/>` +
@@ -161,6 +169,16 @@ export const pictos = {
     `<polygon class="k" fill="${indigo}" points="12,1.5 13.69,3.09 15.96,2.55 16.62,4.78 18.85,5.44 18.31,7.71 19.91,9.4 18.31,11.09 18.85,13.36 16.62,14.02 15.96,16.25 13.69,15.71 12,17.3 10.31,15.71 8.04,16.25 7.38,14.02 5.15,13.36 5.69,11.09 4.09,9.4 5.69,7.71 5.15,5.44 7.38,4.78 8.04,2.55 10.31,3.09"/>` +
     `<circle class="k" cx="12" cy="9.4" r="4.9" fill="${blueSoft}"/>` +
     '<path class="a" d="M9.5 9.6L11.4 11.5L14.8 7.7"/>',
+  // A clipboard with a ticked line and two to read: the checks of the settings.
+  checklist:
+    `<path class="k w" d="M4.6 4.6H19.4V22H4.6Z"/>` +
+    `<rect class="k" x="8.4" y="2" width="7.2" height="4.2" rx="1.2" fill="${indigo}"/>` +
+    `<path class="a" d="M7.2 10.3L8.5 11.6L10.8 8.8" stroke="${sky}"/>` +
+    `<path stroke="${violet}" stroke-width="1.8" stroke-linecap="round" d="M12.4 10.2H16.6"/>` +
+    `<circle class="k" cx="8.9" cy="15.4" r="1.7" fill="${pink}"/>` +
+    `<path stroke="${violet}" stroke-width="1.8" stroke-linecap="round" d="M12.4 15.4H16.6"/>` +
+    `<circle class="k" cx="8.9" cy="19.2" r="1.7" fill="${fuchsiaSoft}"/>` +
+    `<path stroke="${violet}" stroke-width="1.8" stroke-linecap="round" d="M12.4 19.2H15"/>`,
   // A certificate: a sheet with its lines and the seal that signs it, for the certificates that end.
   certificate:
     `<path class="k w" d="M2.5 3.5H21.5V16.2H2.5Z"/>` +

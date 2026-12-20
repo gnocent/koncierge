@@ -192,7 +192,7 @@ test.describe('the page of the gaps', () => {
   const GAPS = '**/api/v1/clusters/jbod/brokers/config-gaps*';
   const posed = (gaps: object[], tracked = 30) => ({ at: 1, live: true, tracked, brokers: 6, compared: [1, 2, 3, 4, 5, 6], read_at: 1, gaps });
 
-  test('two keys differ: two lines, the right dots full, the head of a broker that differs leads to its summary, the others are counted', async ({ page }) => {
+  test('two keys differ: the section is a shortcut to the check of the settings, the tile counts the two keys, a click opens the check', async ({ page }) => {
     await page.route(GAPS, (route) =>
       route.fulfill({
         json: posed([
@@ -202,27 +202,30 @@ test.describe('the page of the gaps', () => {
       }),
     );
     await page.goto('/c/jbod/spread?measure=replicas');
-    await expect(page.getByTestId('spread-configs-title')).toContainText('30');
-    await expect(page.locator('[data-testid^="spread-config-"]:not([data-testid^="spread-config-col-"])')).toHaveCount(2);
-    const full = (key: string) => page.getByTestId(`spread-config-${key}`).locator('[data-differs="true"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.broker));
-    expect(await full('log.retention.hours')).toEqual(['2']);
-    expect(await full('num.io.threads')).toEqual(['2', '5']);
-    await expect(page.getByTestId('spread-configs-others')).toContainText('28');
-    await page.getByTestId('spread-config-col-2').click();
-    await expect(page).toHaveURL(/\/c\/jbod\/b\/2/);
+    await expect(page.getByTestId('spread-configs-title')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('spread-ind-cfg')).toContainText('2');
+    await expect(page.locator('[data-testid^="spread-config-"]:not([data-testid^="spread-configs"])')).toHaveCount(0);
+    const link = page.getByTestId('spread-configs').getByTestId('spread-checks-link');
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', /\/c\/jbod\/checks\?.*control=broker_config_differs/);
+    await link.click();
+    await expect(page).toHaveURL(/\/c\/jbod\/checks\?.*control=broker_config_differs/);
   });
 
-  test('no difference: the block says it is identical on the tracked keys', async ({ page }) => {
+  test('no difference: the tile says 0 and the section still leads to the check', async ({ page }) => {
     await page.route(GAPS, (route) => route.fulfill({ json: posed([], 12) }));
     await page.goto('/c/jbod/spread?measure=replicas');
-    await expect(page.getByTestId('spread-configs-same')).toContainText('12');
+    await expect(page.getByTestId('spread-ind-cfg')).toContainText('0', { timeout: 60_000 });
+    await expect(page.getByTestId('spread-ind-cfg')).toHaveAttribute('data-niveau', 'ok');
+    await expect(page.getByTestId('spread-configs').getByTestId('spread-checks-link')).toHaveAttribute('href', /\/c\/jbod\/checks\?.*control=broker_config_differs/);
     await expect(page.locator('[data-testid^="spread-config-col-"]')).toHaveCount(0);
   });
 
-  test('the route fails: the block says so and the rest of the screen stays', async ({ page }) => {
+  test('the route fails: the tile is a dash, the shortcut stays and the rest of the screen stays', async ({ page }) => {
     await page.route(GAPS, (route) => route.fulfill({ status: 500, json: { error: 'boom' } }));
     await page.goto('/c/jbod/spread?measure=replicas');
-    await expect(page.getByTestId('spread-configs-failed')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('spread-ind-cfg')).toHaveAttribute('data-niveau', 'mute', { timeout: 60_000 });
+    await expect(page.getByTestId('spread-configs').getByTestId('spread-checks-link')).toBeVisible();
     await expect(page.getByTestId('spread-row')).toHaveCount(6);
   });
 
@@ -259,7 +262,7 @@ test.describe('the page of the gaps', () => {
     await expect(page.getByTestId('spread-versions-line')).toContainText(/Aucune version lue|No version read/);
   });
   // v34 P5d j6: the band of six indicators.
-  test('the band has six indicators, each a link: a gap sets its measure on the screen, the settings lead to the block, the versions to Versions', async ({ page }) => {
+  test('the band has six indicators, each a link: a gap sets its measure on the screen, the settings lead to the check, the versions to Versions', async ({ page }) => {
     await page.route(GAPS, (route) => route.fulfill({ json: posed([{ key: 'a', majority: '1', differ: [{ broker: 2, value: '5' }] }, { key: 'b', majority: '1', differ: [{ broker: 3, value: '5' }] }], 30) }));
     await page.route(VERSIONS, (route) => route.fulfill({ json: { from: 1, to: 0, mixed_since: Date.now() - 3600_000, brokers: [broker(1, span('3.9.0')), broker(2, span('3.8.1'))], groups: [] } }));
     await page.goto('/c/jbod/spread?measure=replicas');
@@ -267,7 +270,7 @@ test.describe('the page of the gaps', () => {
     for (const id of ids) await expect(page.getByTestId(`spread-ind-${id}`)).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-testid="spread-indicators"] a.go')).toHaveCount(6);
     await expect(page.getByTestId('spread-ind-cfg')).toContainText('2');
-    await expect(page.getByTestId('spread-ind-cfg').locator('a.go')).toHaveAttribute('href', /#spread-configs$/);
+    await expect(page.getByTestId('spread-ind-cfg').locator('a.go')).toHaveAttribute('href', /\/c\/jbod\/checks\?.*control=broker_config_differs/);
     await expect(page.getByTestId('spread-ind-ver')).toContainText('2');
     await expect(page.getByTestId('spread-ind-leaders').locator('a.go')).toHaveAttribute('href', /measure=leaders/);
     await page.getByTestId('spread-ind-leaders').locator('a.go').click();
@@ -286,15 +289,11 @@ test.describe('the page of the gaps', () => {
     await expect(page.getByTestId('spread-ind-ver')).toContainText('—', { timeout: 60_000 });
   });
   // v34 P5d j7: the awkward states.
-  test('a key of 60 characters stays in its cell: it is cut with its full name in a bubble, the page does not scroll sideways', async ({ page }) => {
-    const long = 'log.cleaner.some.really.long.key.that.goes.on.and.on.and.on.xx';
-    expect(long.length).toBe(62);
-    await page.route(GAPS, (route) => route.fulfill({ json: posed([{ key: long, majority: '1', differ: [{ broker: 2, value: '5' }] }]) }));
+  test('1280 px: the section of the settings holds in the page, the shortcut visible, the page does not scroll sideways', async ({ page }) => {
+    await page.route(GAPS, (route) => route.fulfill({ json: posed([{ key: 'log.cleaner.some.really.long.key.that.goes.on.and.on.and.on.xx', majority: '1', differ: [{ broker: 2, value: '5' }] }]) }));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/c/jbod/spread?measure=replicas');
-    const row = page.getByTestId(`spread-config-${long}`);
-    await expect(row).toBeVisible({ timeout: 60_000 });
-    await expect(row.locator('.key')).toHaveAttribute('title', long);
+    await expect(page.getByTestId('spread-configs').getByTestId('spread-checks-link')).toBeVisible({ timeout: 60_000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
@@ -306,7 +305,7 @@ test.describe('the page of the gaps', () => {
       return route.fulfill({ json: posed([], 12) });
     });
     await page.goto(`/c/jbod/spread?measure=replicas&at=${at}`);
-    await expect(page.getByTestId('spread-configs-same')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('spread-ind-cfg')).toHaveAttribute('data-niveau', 'ok', { timeout: 60_000 });
     expect(asked.length).toBeGreaterThan(0);
     expect(asked[0]).toContain(`at=${at}`);
     await expect(page.getByTestId('spread-indicators')).toBeVisible();
@@ -364,11 +363,9 @@ test.describe('the criteria of the screen of the gaps', () => {
       const text = (await page.getByTestId(`spread-ind-${id}`).innerText()).replace(/[\d\s.,%+\-−–—]/g, '');
       expect(words.test(text), `the indicator ${id} has a label`).toBe(true);
     }
-    // The matrix: a line is its key and its majority; a point carries its broker and a bubble when it differs.
-    for (const row of await page.locator('[data-testid^="spread-config-"]:not([data-testid^="spread-config-col-"])').all()) {
-      expect(words.test(await row.locator('.key').innerText())).toBe(true);
-    }
-    await expect(page.getByTestId('spread-configs-title')).toContainText(/clés suivies/);
+    // The section of the settings: a title and a shortcut with words.
+    await expect(page.getByTestId('spread-configs-title')).toContainText(/diffèrent|differ/);
+    expect(words.test(await page.getByTestId('spread-checks-link').innerText())).toBe(true);
     await page.getByTestId('spread-view-table').click();
     const cells = await page.locator('[data-testid^="spread-table-replicas-"]').allInnerTexts();
     expect(cells.length).toBeGreaterThan(0);
@@ -387,14 +384,12 @@ test.describe('the criteria of the screen of the gaps', () => {
     await expect(page.getByTestId('spread')).toHaveAttribute('data-measure', 'replicas');
   });
 
-  test('one line per zone: EC-1 (the bars, one per broker) and EC-2 (the head of a differing broker leads to its summary)', async ({ page }) => {
+  test('one line per zone: EC-1 (the bars, one per broker) and the settings that differ lead to the check of the brokers settings', async ({ page }) => {
     await page.route(GAPS, (route) => route.fulfill({ json: posed(two) }));
     await page.goto('/c/jbod/spread?measure=replicas');
     await expect(page.getByTestId('spread-row')).toHaveCount(6, { timeout: 60_000 });
     await expect(page.getByTestId('spread-configs')).toBeVisible();
-    await expect(page.getByTestId('spread-config-col-2')).toHaveAttribute('href', /\/b\/2/);
-    await expect(page.getByTestId('spread-config-col-5')).toHaveAttribute('href', /\/b\/5/);
-    await expect(page.getByTestId('spread-config-col-1')).not.toHaveAttribute('href', /.*/);
+    await expect(page.getByTestId('spread-configs').getByTestId('spread-checks-link')).toHaveAttribute('href', /\/c\/jbod\/checks\?.*control=broker_config_differs/);
   });
 });
 
@@ -410,4 +405,16 @@ test('the menu of the broker card is closed by default and holds its entries onc
   await expect(sheet.getByTestId('broker-sheet-replicas')).toBeHidden();
   await openMenu(sheet);
   await expect(sheet.locator('[role="menu"]').getByTestId('broker-sheet-replicas')).toBeVisible();
+});
+
+test('the settings that differ lead to the check of the brokers\' settings of the same cluster', async ({ page }) => {
+  await login(page);
+  await page.goto('/c/jbod/spread?measure=replicas');
+  const link = page.getByTestId('spread-checks-link');
+  await expect(link).toBeVisible({ timeout: 60_000 });
+  await expect(link.getByTestId('spread-checks-link-picto')).toHaveAttribute('data-icon', 'checklist');
+  await expect(link).toHaveAttribute('href', /\/c\/jbod\/checks\?.*control=broker_config_differs/);
+  await link.click();
+  await expect(page).toHaveURL(/\/c\/jbod\/checks\?.*control=broker_config_differs/);
+  await expect(page.getByTestId('checks-tiles')).toBeVisible({ timeout: 45_000 });
 });

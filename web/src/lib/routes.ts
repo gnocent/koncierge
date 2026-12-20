@@ -43,7 +43,9 @@ export const patterns: [string, RegExp, string[]][] = [
   ['replays', /^\/c\/([^/]+)\/replays\/?$/, ['cluster']],
   // The reading of the messages of a topic, at the level of the cluster (the page of a topic keeps its own tab).
   ['messages', /^\/c\/([^/]+)\/messages\/?$/, ['cluster']],
+  ['cleanup', /^\/c\/([^/]+)\/cleanup\/?$/, ['cluster']],
   ['approvals', /^\/c\/([^/]+)\/approvals\/?$/, ['cluster']],
+  ['checks', /^\/c\/([^/]+)\/checks\/?$/, ['cluster']],
   ['security', /^\/c\/([^/]+)\/security\/?$/, ['cluster']],
   ['schemas', /^\/c\/([^/]+)\/schemas\/?$/, ['cluster']],
   ['connect', /^\/c\/([^/]+)\/connect\/?$/, ['cluster']],

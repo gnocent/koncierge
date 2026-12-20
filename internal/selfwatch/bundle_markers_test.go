@@ -190,6 +190,11 @@ func seed(t *testing.T, cfg *config.Config) []string {
 			plain[p] = true
 		}
 	}
+	// The addresses, by their decision and not by their name: the issuer of OIDC is one.
+	address := map[string]bool{}
+	for _, p := range config.DecisionPaths(config.URL) {
+		address[p] = true
+	}
 	var marks []string
 	var fill func(v reflect.Value, path string, depth int)
 	fill = func(v reflect.Value, path string, depth int) {
@@ -230,7 +235,7 @@ func seed(t *testing.T, cfg *config.Config) []string {
 				return
 			}
 			m := fmt.Sprintf("SEEDMARK%03d", len(marks))
-			if strings.HasSuffix(path, "url") || strings.HasSuffix(path, "urls") {
+			if address[path] || strings.HasSuffix(path, "url") || strings.HasSuffix(path, "urls") {
 				v.SetString(fmt.Sprintf("https://seedhost%03d.example/SEEDPATH%03d?q=SEEDQUERY%03d", len(marks), len(marks), len(marks)))
 				marks = append(marks, fmt.Sprintf("SEEDPATH%03d", len(marks)), fmt.Sprintf("SEEDQUERY%03d", len(marks)))
 				return

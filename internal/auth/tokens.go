@@ -25,8 +25,13 @@ const TokenLifetime = 90 * 24 * time.Hour
 func (s *Service) CreateToken(ctx context.Context, name, label string) (string, store.Token, error) {
 	raw := TokenPrefix + RandomToken(32)
 	now := s.clock.Now()
+	life := TokenLifetime
+	// The roles of an account of an identity provider are not asked again: its token does not outlive a session.
+	if u, err := s.st.User(ctx, name); err == nil && u.Source == SourceOIDC && s.cfg.Session.Max > 0 {
+		life = min(life, s.cfg.Session.Max)
+	}
 	t := store.Token{Hash: hashToken(raw), User: name, Name: label, CreatedMs: now.UnixMilli(),
-		ExpiresMs: now.Add(TokenLifetime).UnixMilli()}
+		ExpiresMs: now.Add(life).UnixMilli()}
 	id, err := s.st.CreateToken(ctx, t)
 	if err != nil {
 		return "", t, err

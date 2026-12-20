@@ -204,6 +204,8 @@ func headlineFR(iss diag.Issue) string {
 		return fmt.Sprintf("%s %s par la rétention : des messages non lus sont en train d’être supprimés.", whichFR(iss, "groupe", true), pick("est rattrapé", "sont rattrapés"))
 	case diag.KindRebalancing:
 		return fmt.Sprintf("%s %s trop souvent ou trop longtemps.", whichFR(iss, "groupe", true), pick("se rééquilibre", "se rééquilibrent"))
+	case diag.KindMemberLagging:
+		return fmt.Sprintf("%s %s un membre en retard sur l’époque du groupe, ou qui tient encore ce qui n’est plus dans sa cible.", whichFR(iss, "groupe", true), pick("a", "ont"))
 	case diag.KindNoReader:
 		return fmt.Sprintf("%s %s des données qu’aucun groupe ne lit.", whichFR(iss, "topic", true), pick("contient", "contiennent"))
 	case diag.KindDiskFull:

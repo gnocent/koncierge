@@ -20,7 +20,7 @@ alerts:
 - There is one alert per problem, never one per partition: losing a machine is one notification.
 - An alert waits `min_duration` (2 min by default), and so does its end, so that a problem going on and off does not ring at each capture.
 - An alert that grows rings again once one more object or a higher severity has lasted as long. Past 50 objects, only their number tells.
-- Some kinds do not notify by default (`alerts.exclude`): `no_reader`, `disk_imbalance`, `collection_partial`, `leaders_not_preferred`, `members_unbalanced`, `leadership_away`, `eager_rebalances`.
+- Some kinds do not notify by default (`alerts.exclude`): `no_reader`, `disk_imbalance`, `collection_partial`, `leaders_not_preferred`, `members_unbalanced`, `leadership_away`, `eager_rebalances`, `group_member_lagging` (a member of a consumer-protocol group behind its epoch or holding what is no longer in its target for a minute).
 - The state is in the database: a restart repeats nothing, and a target that is down is tried again for about a day.
 - `type` of a webhook channel: `generic` (default), `teams`, `mattermost` or `template` (your own JSON body, 16 KiB at most). `max_per_hour` holds the surplus in one digest; severe alerts and approval requests always go through. `reminder` (5m to 24h) repeats the alerts nobody has taken.
 - `min_duration`, `notify` and the rules apply when saved; the `webhook` and `mail` connections, `exclude` and `certificates` apply at the next restart.

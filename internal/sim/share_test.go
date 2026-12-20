@@ -84,3 +84,26 @@ func TestOtherPresetsHaveNoShareGroup(t *testing.T) {
 		})
 	}
 }
+
+// A share group gives the epoch of each member and no target; a classic group gives neither.
+func TestShareMembersHaveAnEpochAndNoTarget(t *testing.T) {
+	c, _ := preset(t, "kafka4")
+	topo := read(t, c)
+	g := topo.Group("notifications-mail-dispatch")
+	if len(g.Members) == 0 {
+		t.Fatal("no member")
+	}
+	for _, m := range g.Members {
+		if m.MemberEpoch != nil && *m.MemberEpoch != g.Epoch {
+			t.Errorf("share member %s: epoch %d, the group is at %d", m.ID, *m.MemberEpoch, g.Epoch)
+		}
+		if m.MemberEpoch == nil || m.Target != nil {
+			t.Errorf("share member %s: epoch %v, target %v", m.ID, m.MemberEpoch, m.Target)
+		}
+	}
+	for _, m := range topo.Group("fraud-scorer").Members {
+		if m.MemberEpoch != nil || m.Target != nil {
+			t.Errorf("classic member %s has an epoch or a target", m.ID)
+		}
+	}
+}

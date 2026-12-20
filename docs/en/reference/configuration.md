@@ -13,7 +13,7 @@ Two files show the configuration, at the root of the repository:
 | Section | What it holds |
 |---|---|
 | `server` | listen address, TLS of the server, `data_dir`, `secrets_dir`, `metrics_token_file` (the file of the token that `/metrics` requires; it then adds the state of Kafka) |
-| `auth` | mode (`none`, `local`, `ldap`), sessions, `super_admins`, the directory |
+| `auth` | mode (`none`, `local`, `ldap`, `oidc`), sessions, `super_admins`, the directory (`ldap`), the identity provider (`oidc`: `issuer`, `client_id`, `client_secret_file`, `redirect_url`, `ca_file`, `scopes`, `username_claim`, `groups_claim`, `operator_groups`, `reader_groups`; see [OIDC sign-in](../3-configure/oidc-sign-in.md)) |
 | `alerts` | minimum duration, saturation days, disk target, silent topics, notification channels, certificates, rules of your own, procedures |
 | `teams` | owners of topics, groups and principals by name |
 | `export` | OTLP and Elasticsearch targets |

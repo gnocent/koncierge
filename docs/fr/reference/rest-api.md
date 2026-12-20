@@ -8,7 +8,7 @@ L'API REST parle JSON sous `/api/v1`. L'interface web en est le seul client : t
 
 Le document OpenAPI 3 est servi par le serveur en marche à `/api/v1/openapi.yaml`. Ses sources sont dans `internal/api/openapi/` : un
 `head.yaml` (les conventions ci-dessous), `components.yaml` (schémas partagés) et un fichier par domaine dans `domains/` (home, topics, groups,
-actions, alerts, flow, messages, operations, schemas, ecosystem, security, settings, platform…). Lisez le document servi pour la
+actions, alerts, flow, messages, operations, cleanup, schemas, ecosystem, security, settings, platform…). Lisez le document servi pour la
 liste des routes : cette page ne la répète pas.
 
 ## Authentification
@@ -17,6 +17,7 @@ liste des routes : cette page ne la répète pas.
   jeton CSRF.
 - **Requêtes qui modifient l'état** (tout sauf GET et HEAD) : elles portent le jeton dans `X-CSRF-Token`, un corps JSON avec
   `Content-Type: application/json` (ou l'en-tête `X-Requested-With: koncierge` sans corps), et ne doivent pas annoncer une autre origine.
+- **Mode `oidc`** : `GET /api/v1/login/oidc` envoie le navigateur chez le fournisseur d'identité, et `GET /api/v1/login/oidc/callback` termine la connexion, pose le cookie de session et redirige vers `/` ; un refus redirige vers `/login?error=flow|state|provider|token|denied|failed` ([connexion OIDC](../3-configure/oidc-sign-in.md)).
 - **Mode `none`** : ni session ni jeton ; chacun est un opérateur anonyme.
 - **`/mcp`** prend un jeton personnel (`kc_...`) ou un secret de plateforme (`kcp_...`) en `Authorization: Bearer`
   ([outils MCP](mcp-tools.md)).
@@ -26,7 +27,7 @@ liste des routes : cette page ne la répète pas.
 - Les erreurs sont `{"error": message, "code": code}`, avec des codes comme `bad_request`, `unauthenticated`, `forbidden` (rôle d'opérateur
   requis), `not_found`, `throttled`, `storage_full`.
 - Un cluster où la personne n'a aucun rôle répond 404, comme s'il n'existait pas.
-- Les dates sont en millisecondes epoch ou en RFC 3339 ; `at` vaut maintenant par défaut et donne la vue à une date passée.
+- Les dates sont en millisecondes epoch ou en RFC 3339 ; `at` vaut maintenant par défaut et donne la vue à une date passée (les contrôles de configuration, `/clusters/{id}/checks`, refusent `at` : ils jugent le dernier relevé seulement).
 - Les listes prennent `limit` et `offset` et répondent `{"total", "offset", "items"}`.
 - Les gestes suivent aperçu, confirmation, trace : une route de plan renvoie l'aperçu, puis l'action s'exécute au nom de la personne.
 

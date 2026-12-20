@@ -34,7 +34,7 @@ var linkClasses = map[string]LinkClass{
 	KindLogDirOffline: LinkNever, KindLeadersNotPreferred: LinkNever, KindLeadershipAway: LinkNever, KindControllerLost: LinkNever,
 	KindThreadsSaturated: LinkNever, KindConnectUnreachable: LinkNever,
 	// Never linked.
-	KindMembersUnbalanced: LinkNever, KindEagerRebalances: LinkNever, KindControllersActive: LinkNever, KindDiskFull: LinkNever, KindDiskImbalance: LinkNever,
+	KindMembersUnbalanced: LinkNever, KindMemberLagging: LinkNever, KindEagerRebalances: LinkNever, KindControllersActive: LinkNever, KindDiskFull: LinkNever, KindDiskImbalance: LinkNever,
 	KindDiskSaturation: LinkNever, KindHostDiskFull: LinkNever, KindHostDiskSaturation: LinkNever, KindCertExpiring: LinkNever, KindBrokersVersionsMixed: LinkNever,
 	KindExposedBroker: LinkNever, KindExposedMachine: LinkNever, KindExposedRack: LinkNever, KindMovePaused: LinkNever,
 	KindReplayPaused: LinkNever, KindCollectionFailed: LinkNever, KindCollectionPartial: LinkNever, KindStorageFailed: LinkNever,

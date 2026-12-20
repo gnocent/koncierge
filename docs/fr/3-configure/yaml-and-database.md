@@ -7,7 +7,7 @@ Cette page répond à : où règle-t-on quoi, et comment changer un réglage sa
 Seules deux sections sont toujours lues dans le fichier YAML :
 
 - `server` : adresse d'écoute, TLS du serveur, `data_dir`, `secrets_dir`.
-- `auth` : mode (`none`, `local`, `ldap`), sessions, `super_admins`.
+- `auth` : mode (`none`, `local`, `ldap`, `oidc`), sessions, `super_admins`.
 
 Les changer demande un redémarrage.
 

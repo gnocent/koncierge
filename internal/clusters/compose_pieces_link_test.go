@@ -15,3 +15,20 @@ func TestThePhotoLinkTakesTheScreensOfV34(t *testing.T) {
 		}
 	}
 }
+
+// The checks of the configuration (0.52) are photographed with the check that is open, and nothing else of the address.
+func TestThePhotoLinkOfTheChecksKeepsTheOpenCheckOnly(t *testing.T) {
+	for link, want := range map[string]string{
+		"/c/a/checks": "/c/a/checks",
+		"/c/a/checks?control=listeners_differ&value=X": "/c/a/checks?control=listeners_differ",
+		"/c/a/checks?control=Bad%20Word":               "/c/a/checks",
+		"/c/a/spread?control=listeners_differ":         "/c/a/spread",
+	} {
+		if got, err := remakeLink(link, []string{"a"}); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", link, got, err, want)
+		}
+	}
+	if _, err := remakeLink("/c/b/checks", []string{"a"}); err == nil {
+		t.Error("the checks of a cluster that is not of the photo: accepted")
+	}
+}

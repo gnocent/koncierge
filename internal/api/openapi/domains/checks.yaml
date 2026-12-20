@@ -1,0 +1,147 @@
+paths:
+  /api/v1/clusters/{id}/checks:
+    get:
+      summary: The configurations found abnormal on a cluster
+      description: "Judges the configuration that the collection holds (from the latest reading; the cluster is never asked, and a past state is refused with `at`) and lists what is abnormal: a setting that a broker holds against its peers (`broker_config_differs`, the throttle rates and `process.roles` left out), listeners that differ (`listeners_differ`), `unclean.leader.election.enable` or `auto.create.topics.enable` in force, `min.insync.replicas=1` on topics replicated three times or more, and the topics of a family that differ from the 80 % of it. Each finding has an identifier, a severity, a scope, its objects (50 at most, `total` says how many there were), what was expected and what was found. A check that could not be judged (configuration not read, no majority) is in `skipped` with the reason, never a finding. Nothing is written and nothing becomes an alert."
+      tags: [checks]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The findings and the checks not judged.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Dated"
+                  - $ref: "#/components/schemas/ChecksReport"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/checks/morning:
+    get:
+      summary: The morning check, of one cluster or of all
+      description: "Says in one reading what is wrong. For each cluster the caller has a role on (or the one named), ordered by name: its state, its level, its problems and their counts, its totals and its last contact, as the memo of the fleet holds them (the diagnosis is not made again); the alerts going on; and the number of configuration findings by severity (`config`, absent when no topology was read, with `at`, the time of the reading judged). The cluster is never asked. A cluster named that the caller has no role on is answered as an unknown one."
+      tags: [checks]
+      security:
+        - session: []
+      parameters:
+        - {name: cluster, in: query, schema: {type: string}, description: "The id of one cluster; without it, every cluster the caller has a role on."}
+      responses:
+        "200":
+          description: The morning check.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [at, clusters]
+                properties:
+                  at: {type: integer, format: int64, description: When the answer was made (epoch ms).}
+                  clusters:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, environment, state, level, counts, issues, totals, alerts]
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        environment: {type: string}
+                        state: {type: string, description: The state of the cluster in the fleet (ok, unreachable, never, reading, failed).}
+                        level:
+                          type: object
+                          required: [state]
+                          properties:
+                            state: {type: string}
+                            cause: {type: string}
+                        counts:
+                          type: object
+                          required: [severe, warn, info, upcoming]
+                          properties:
+                            severe: {type: integer}
+                            warn: {type: integer}
+                            info: {type: integer}
+                            unjudged: {type: integer, description: "How many of the six checks could not be judged on this reading (skipped, or the broker checks when no broker configuration was read). Above 0, no finding does not mean all judged."}
+                            upcoming: {type: integer}
+                        issues: {type: array, items: {type: object, additionalProperties: true}, description: The problems of an ok cluster, as the fleet memo holds them.}
+                        totals: {type: object, additionalProperties: true, description: The counters of the last reading.}
+                        last_contact: {type: integer, format: int64}
+                        error: {type: string}
+                        alerts:
+                          type: array
+                          items:
+                            type: object
+                            required: [alert, kind, severity, total, opened]
+                            properties:
+                              alert: {type: string}
+                              kind: {type: string}
+                              severity: {type: string}
+                              subject: {type: string}
+                              total: {type: integer}
+                              opened: {type: integer, format: int64}
+                        config:
+                          type: object
+                          required: [at, severe, warn, info, unjudged]
+                          description: Configuration findings by severity.
+                          properties:
+                            at: {type: integer, format: int64, description: When the reading judged was made (epoch ms).}
+                            severe: {type: integer}
+                            warn: {type: integer}
+                            info: {type: integer}
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    ChecksReport:
+      type: object
+      required: [findings, skipped]
+      properties:
+        findings:
+          type: array
+          items:
+            type: object
+            required: [check, severity, scope, objects, total, expected, found]
+            properties:
+              check: {type: string, enum: [broker_config_differs, listeners_differ, unclean_election, min_isr_one, auto_create, family_outlier], description: Stable identifier of the check.}
+              severity: {type: string, enum: [severe, warn, info]}
+              scope: {type: string, enum: [cluster, broker, topic, family]}
+              objects: {type: array, items: {type: string}, description: Names of the objects (broker ids, topics, families), 50 at most.}
+              total: {type: integer, description: How many objects there were.}
+              expected: {type: string}
+              found: {type: string}
+              remedy: {type: string, description: Code of the catalog of the remedies, when one fits.}
+              key: {type: string, description: The setting concerned (`listeners` for listeners_differ).}
+              values:
+                type: array
+                description: Each value found that departs from the majority (the value found, for a boolean held by the cluster), with the objects that carry it. A broker can differ in several ways.
+                items:
+                  type: object
+                  required: [value, objects, total]
+                  properties:
+                    value: {type: string}
+                    absent: {type: boolean, description: "True when the setting is not set on these objects (value is then empty)."}
+                    objects: {type: array, items: {type: string}, description: 50 at most.}
+                    total: {type: integer}
+              majority_value: {type: string, description: The value most objects hold, when there is a majority.}
+              majority_absent: {type: boolean, description: True when the majority holds no value for the key.}
+              majority_count: {type: integer, description: How many objects hold the majority value; absent when there is no majority (a tie).}
+              of: {type: integer, description: How many objects were compared.}
+              tie: {type: boolean, description: "broker_config_differs: true when no value is held by more brokers than every other (no majority)."}
+              family: {type: string, description: "family_outlier only: the name of the family."}
+              declared: {type: boolean, description: "family_outlier only: true when a rule gave the family, false when it was guessed from the name."}
+              value_ms: {type: integer, format: int64, description: "family_outlier on a retention: the retention found in ms; absent when without limit."}
+              majority_ms: {type: integer, format: int64, description: "family_outlier on a retention: the majority's retention in ms; absent when without limit."}
+              excluded: {type: array, items: {type: string}, description: "family_outlier only: the topics of the family left out of the comparison (dead letter, retry), 50 at most."}
+              excluded_total: {type: integer, description: How many topics were left out.}
+              object_partitions: {type: object, additionalProperties: {type: integer}, description: "min_isr_one only: the number of partitions of each topic of objects."}
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [check, reason]
+            properties:
+              check: {type: string}
+              reason: {type: string, enum: [config_unread, no_majority, no_broker_read, replication_unread]}
+              detail: {type: string}

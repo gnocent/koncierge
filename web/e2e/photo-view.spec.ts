@@ -40,6 +40,8 @@ const ROUTES: Record<string, { open: string | null; path?: string; kept?: string
   operations: { open: '/c/banc/operations', path: '/c/banc/operations', kept: ['at'] },
   replays: { open: '/c/banc/replays', path: '/c/banc/replays', kept: [] },
   messages: { open: '/c/banc/messages', path: '/c/banc/messages', kept: [] },
+  cleanup: { open: '/c/banc/cleanup' },
+  checks: { open: '/c/banc/checks', path: '/c/banc/checks', kept: ['control'] },
   approvals: { open: '/c/banc/approvals', path: '/c/banc/approvals', kept: ['at'] },
   security: { open: '/c/banc/security', path: '/c/banc/security', kept: ['at'] },
   schemas: { open: '/c/banc/schemas', path: '/c/banc/schemas', kept: ['at', 'win'] },

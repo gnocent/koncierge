@@ -8,6 +8,7 @@ The Operations menu answers: what is going wrong, what happened, what is being d
 | [Events](events.md) | What happened on the cluster, in order? |
 | [Operations](operations.md) | Which maintenance is declared or running, and how did it go? |
 | [Replays](replays.md) | Which replays of a topic range are running, paused or done? |
+| [Cleanup](cleanup.md) | Which topics and groups no longer serve? Read on the screen, by MCP and by the API. |
 | [Approvals](approvals.md) | Which requests wait for a second operator? |
 | [Journal](journal.md) | Who did what on this cluster? |
 
@@ -19,6 +20,7 @@ which follow the present, and the Journal, which lists every action.
 
 ## See also
 
+- [Configuration checks](config-checks.md)
 - [Organization](../organization/README.md)
 - [Alerts and thresholds](../../3-configure/alerts-and-thresholds.md)
 - [Journeys](../../5-journeys/README.md)

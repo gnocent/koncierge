@@ -39,9 +39,9 @@ Koncierge also writes down what it refuses: a request without a session, from an
 
 ## Who can sign in
 
-`auth.mode` is `none`, `local` (accounts in Koncierge) or `ldap` (a directory, groups give the roles). Roles: reader
-and operator, per cluster; the super administrator alone reaches the settings ([first run](../2-install/first-
-run.md)).
+`auth.mode` is `none`, `local` (accounts in Koncierge), `ldap` (a directory, groups give the roles) or `oidc` (an identity
+provider, groups give the roles too: [OIDC sign-in](../3-configure/oidc-sign-in.md)). Roles: reader
+and operator, per cluster; the super administrator alone reaches the settings ([first run](../2-install/first-run.md)).
 
 Without authentication, Koncierge refuses to start unless it listens on `127.0.0.1` (or `::1`, `localhost`). Elsewhere
 you must set `auth.allow_unauthenticated_network: true`, and it warns. With authentication but no `server.tls` outside
@@ -50,7 +50,7 @@ a loopback address, it warns that passwords travel in clear.
 ## Where it connects
 
 Only to what you configure: your Kafka clusters, Connect workers, schema registries, metrics agents, the directory
-(LDAP), exports (OTLP, Elasticsearch), mail, webhooks and the assistant's model. Nothing else.
+(LDAP), the identity provider (OIDC), exports (OTLP, Elasticsearch), mail, webhooks and the assistant's model. Nothing else.
 
 No telemetry, no update check, no font or script loaded from a third party.
 

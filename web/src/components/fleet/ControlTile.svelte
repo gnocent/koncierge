@@ -12,7 +12,8 @@
   import { clusterLevel, isUnseen } from '../../lib/fleet';
   import { fleetView } from '../../lib/fleetView.svelte';
   import { brokerGrid, ringArcsWithUpcoming } from '../../lib/fleetRing';
-  import { bytes, dateTime, duration, num, rate } from '../../lib/format';
+  import { ageText, configLine, ICONS_MAX } from '../../lib/checks';
+  import { bytes, dateTime, duration, num, rate, timeOfDay } from '../../lib/format';
   import { failureLabel } from '../../lib/issues';
   import { t, tn, type Key, type PluralKey } from '../../lib/i18n';
   import { enc, href, router } from '../../lib/router.svelte';
@@ -55,6 +56,12 @@
   const ago = $derived(c.last_contact ? t('fleet.syn.ago', { d: duration(Math.max(0, nowMs - c.last_contact)) }) : '');
   // The 48 points of 30 min end now: the series start 24 h before the last of them.
   const from = $derived(Math.round(nowMs / 1000) - 48 * 1800);
+  // The line « Configuration »: the counts of the morning check, asked for once for the whole page (fleetView.morning).
+  const tr = { t: (k: string, v?: Record<string, string | number>) => t(k as Key, v), tn: (k: string, n: number, v?: Record<string, string | number>) => tn(k as never, n, v) };
+  const morning = $derived(fleetView.morning?.clusters.find((x) => x.id === c.id));
+  const cfg = $derived(fleetView.morning && morning ? configLine(morning, fleetView.morning.at) : null);
+  const cfgState = $derived(fleetView.morningFailed ? 'failed' : !fleetView.morning ? 'loading' : !cfg || cfg.unread ? 'unread' : cfg.rows.length > 0 ? 'findings' : cfg.clear ? 'clear' : 'unjudged');
+  const CFG_PICTO = { severe: 'critical', warn: 'caution', info: 'annotation' } as const;
   const topRate = $derived(Math.max(0, ...(block?.rates?.produced ?? []).map((v) => v ?? 0), ...(block?.rates?.read ?? []).map((v) => v ?? 0)));
 </script>
 
@@ -172,6 +179,37 @@
     {#if block}<FleetLines {c} body={block} notes />{:else}<span class="ph wait wide"></span>{/if}
   </section>
 
+  <section class="cfg" data-testid="fleet-ctl-config" data-state={cfgState} data-stale={cfg?.stale ? '' : undefined}>
+    <a class="cfgl" href={href(`/c/${enc(c.id)}/checks`)} data-testid="fleet-ctl-config-link">
+      <span class="k">{t('checks.home.title')}</span>
+      {#if cfgState === 'failed' || cfgState === 'unread'}
+        <span class="muted" data-testid="fleet-ctl-config-none">{t(cfgState === 'failed' ? 'checks.home.notRead' : 'checks.home.unread')}</span>
+      {:else if cfgState === 'loading' || !cfg}
+        <span class="ph wait wide"></span>
+      {:else}
+        {#if cfg.rows.length > 0}
+          <span class="levels" class:hatched={cfg.stale}>
+            {#each cfg.rows as r (r.level)}
+              <span class="lv" data-testid={`fleet-ctl-config-${r.level}`} data-n={r.count} data-mode={r.mode} title={tn(`checks.tile.count`, r.count) + ' · ' + t(`checks.level.${r.level}` as Key)}>
+                {#if r.mode === 'icons'}
+                  {#each Array.from({ length: Math.min(r.count, ICONS_MAX) }) as _, i (i)}<CurveIcon name={CFG_PICTO[r.level]} size={15} testid="fleet-ctl-config-icon" />{/each}
+                {:else}
+                  <CurveIcon name={CFG_PICTO[r.level]} size={15} testid="fleet-ctl-config-icon" />
+                {/if}
+                <!-- The count is said in words too: a lone pictogram does not say what it counts. -->
+                <b>{r.count}</b> <span class="muted">{t(`checks.level.${r.level}` as Key)}</span>
+              </span>
+            {/each}
+          </span>
+        {:else if cfg.clear}
+          <span class="clear" data-testid="fleet-ctl-config-clear"><b>{t('checks.home.clear')}</b> <span class="muted">{t('checks.home.clearText')}</span></span>
+        {/if}
+        {#if cfg.unjudged > 0}<span class="muted" data-testid="fleet-ctl-config-unjudged">{tn('checks.home.unjudged', cfg.unjudged)}</span>{/if}
+        <span class="muted" data-testid="fleet-ctl-config-age">{cfg.stale ? t('checks.home.stale', { age: ageText(cfg.ageMs, tr) }) : t('checks.reading', { time: timeOfDay(morning!.config!.at) })}</span>
+      {/if}
+    </a>
+  </section>
+
   <section class="foot">
     <span class="cdot" class:bad={old}></span>
     <span class="when muted" data-testid="fleet-ctl-when" title={c.last_contact ? dateTime(c.last_contact) : undefined}>{#if c.last_contact}{old ? t('fleet.lastContact', { at: dateTime(c.last_contact) }) : t('fleet.ctl.collected', { at: ago })}{/if}</span>
@@ -187,7 +225,7 @@
   .tile {
     --hue: var(--border-strong);
     --up: color-mix(in srgb, var(--accent) 50%, #c23fe0);
-    grid-row: span 7;
+    grid-row: span 8;
     display: grid;
     grid-template-rows: subgrid;
     row-gap: 0;
@@ -594,6 +632,46 @@
     background: none;
     border-style: dashed;
     border-color: var(--border-strong);
+  }
+  .cfgl {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    color: inherit;
+    font-size: var(--t1);
+  }
+  .cfgl:hover {
+    text-decoration: none;
+  }
+  .cfgl:hover .k {
+    color: var(--accent);
+  }
+  .levels {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    padding: var(--s1);
+    border-radius: var(--r1);
+  }
+  .lv {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1);
+  }
+  .lv b {
+    font-size: var(--t2);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The counts of an old reading: hatched and dimmed, so that they do not pass for the state of now. */
+  .levels.hatched {
+    background: var(--mute-hatch);
+  }
+  .levels.hatched .lv {
+    opacity: 0.55;
+  }
+  .clear b {
+    color: var(--ok-ink);
   }
   .foot {
     display: flex;

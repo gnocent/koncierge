@@ -14,6 +14,7 @@ Start with [yaml-and-database](yaml-and-database.md): it tells you which file or
 | [export](export.md) | How do I download a list as CSV or JSON? |
 | [observability-export](observability-export.md) | How do I push metrics and events to an OTLP endpoint or Elasticsearch? |
 | [security-and-approvals](security-and-approvals.md) | How do I open ACL, account and quota changes, and ask for a second operator's agreement? |
+| [oidc-sign-in](oidc-sign-in.md) | How do people sign in through an identity provider, and what are the limits? |
 | [masking](masking.md) | How do I hide fields of messages, and who is exempted? |
 | [teams-and-catalogue](teams-and-catalogue.md) | How do I say who owns a topic or a group, and describe topics? |
 | [schema-registry](schema-registry.md) | How do I connect a registry, and what can Koncierge do with it? |

@@ -78,6 +78,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/login/oidc:
+    get:
+      summary: Start a sign-in with the identity provider
+      description: >-
+        Only in `oidc` mode (404 otherwise). Redirects the browser to the provider; a flow is kept for ten minutes and its id
+        is set in a cookie. When the provider cannot be reached, redirects to `/login?error=provider`.
+        With `other=1` the request to the provider carries `prompt=select_account`, so that it offers the choice of the account.
+      tags: [auth]
+      parameters:
+        - name: other
+          in: query
+          required: false
+          schema:
+            type: string
+          description: "`1` asks the provider to offer the choice of the account; any other value is ignored."
+      responses:
+        "302":
+          description: To the identity provider, or to `/login?error=<code>`.
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/login/oidc/callback:
+    get:
+      summary: End a sign-in with the identity provider
+      description: >-
+        The address the provider sends the browser back to (`auth.oidc.redirect_url`). Only in `oidc` mode (404 otherwise).
+        On success the session cookie is set and the browser goes to `/`. Otherwise it goes to `/login?error=<code>`, the code
+        being one of `flow` (unknown, expired or used sign-in), `state`, `provider` (unreachable, or refused),
+        `cancelled` (the provider came back with an `error`, such as `access_denied`), `token` (the ID token does not verify),
+        `denied` (no group gives a role), `account` (the account itself is refused: name not allowed or reserved, another
+        source, or a subject bound to another account) or `failed`. The failures are written to the audit trail (`login.failure`).
+      tags: [auth]
+      responses:
+        "302":
+          description: To `/` or to `/login?error=<code>`.
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/logout:
     post:
       summary: Log out
@@ -1219,7 +1255,7 @@ components:
       properties:
         mode:
           type: string
-          enum: [none, local, ldap]
+          enum: [none, local, ldap, oidc]
           description: Authentication mode; `none` deserves a warning banner.
         authenticated:
           type: boolean
@@ -1255,6 +1291,36 @@ components:
           $ref: "#/components/schemas/Prefs"
         version:
           type: string
+        oidc_issuer:
+          type: string
+          description: >-
+            The identity provider, host and path of the issuer without the scheme. In mode `oidc` only,
+            with or without a session.
+        signed_in_by:
+          type: string
+          enum: [oidc, ldap, local, rescue]
+          description: How the session was opened. Absent without a session.
+        role_group:
+          type: string
+          description: The group that gave the global role, for a session opened by `oidc`; absent otherwise.
+        cluster_roles:
+          type: array
+          description: The roles on the clusters that have their own, for a caller with a session.
+          items:
+            type: object
+            required: [cluster, role]
+            properties:
+              cluster: {type: string}
+              role:
+                type: string
+                enum: [reader, operator]
+              group:
+                type: string
+                description: The group that gave the role, for a session opened by `oidc`.
+        expires_ms:
+          type: integer
+          format: int64
+          description: End of the session, in milliseconds since the epoch; absent without a session.
         assistant:
           type: object
           description: Absent when the assistant is off, and for a caller without a session.

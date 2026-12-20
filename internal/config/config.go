@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -135,6 +136,15 @@ func (c *Config) defaults() {
 	if c.Auth.LDAP.GroupMemberAttribute == "" {
 		c.Auth.LDAP.GroupMemberAttribute = "member"
 	}
+	if len(c.Auth.OIDC.Scopes) == 0 {
+		c.Auth.OIDC.Scopes = []string{"openid", "profile", "email"}
+	}
+	if c.Auth.OIDC.UsernameClaim == "" {
+		c.Auth.OIDC.UsernameClaim = "preferred_username"
+	}
+	if c.Auth.OIDC.GroupsClaim == "" {
+		c.Auth.OIDC.GroupsClaim = "groups"
+	}
 	if c.Assistant.Timeout == 0 {
 		c.Assistant.Timeout = 2 * time.Minute
 	}
@@ -157,7 +167,7 @@ func (c *Config) defaults() {
 		c.Alerts.AbandonedDays = &n
 	}
 	if c.Alerts.Exclude == nil {
-		c.Alerts.Exclude = []string{"no_reader", "disk_imbalance", "collection_partial", "leaders_not_preferred", "members_unbalanced", "leadership_away", "eager_rebalances"}
+		c.Alerts.Exclude = []string{"no_reader", "disk_imbalance", "collection_partial", "leaders_not_preferred", "members_unbalanced", "leadership_away", "eager_rebalances", "group_member_lagging"}
 	}
 	if e := c.Export; e != nil {
 		if e.Interval == 0 {
@@ -318,12 +328,30 @@ func (c *Config) validate() error {
 		names[m.Name] = true
 	}
 	switch c.Auth.Mode {
-	case "none", "local", "ldap":
+	case "none", "local", "ldap", "oidc":
 	default:
-		return fmt.Errorf("auth.mode %q: expected none, local or ldap", c.Auth.Mode)
+		return fmt.Errorf("auth.mode %q: expected none, local, ldap or oidc", c.Auth.Mode)
 	}
 	if err := c.validateBootstrapKeys(); err != nil {
 		return err
+	}
+	if c.Auth.Mode == "oidc" {
+		o := c.Auth.OIDC
+		switch {
+		case o.Issuer == "":
+			return errors.New("auth.oidc.issuer is required")
+		case !secureOrLoopback(o.Issuer):
+			return errors.New("auth.oidc.issuer: expected https:// (http:// only for localhost)")
+		case o.RedirectURL == "":
+			return errors.New("auth.oidc.redirect_url is required")
+		case !secureOrLoopback(o.RedirectURL):
+			return errors.New("auth.oidc.redirect_url: expected https:// (http:// only for localhost)")
+		case o.ClientID == "":
+			return errors.New("auth.oidc.client_id is required")
+		case len(o.OperatorGroups)+len(o.ReaderGroups) == 0 && !c.everyClusterHasAccess():
+			// Clusters that all have groups of their own need no global one.
+			return errors.New("auth.oidc: operator_groups or reader_groups is required")
+		}
 	}
 	if c.Auth.Mode == "ldap" && !c.noDirectory {
 		l := c.Auth.LDAP
@@ -434,8 +462,8 @@ func (c *Config) validate() error {
 		}
 		if a := cl.Access; a != nil {
 			switch {
-			case c.Auth.Mode != "ldap":
-				return fmt.Errorf("%s.access: roles by group need auth.mode ldap", where)
+			case c.Auth.Mode != "ldap" && c.Auth.Mode != "oidc":
+				return fmt.Errorf("%s.access: roles by group need auth.mode ldap or oidc", where)
 			case len(a.OperatorGroups)+len(a.ReaderGroups) == 0:
 				return fmt.Errorf("%s.access: operator_groups or reader_groups is required", where)
 			}
@@ -537,6 +565,22 @@ func (c *Config) validate() error {
 
 // everyClusterHasAccess says that the clusters, at least one, all have groups of
 // their own: nobody needs a global role then.
+// secureOrLoopback accepts an https URL, or an http one whose host is a loopback name or address.
+func secureOrLoopback(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		h := u.Hostname()
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	}
+	return false
+}
+
 func (c *Config) everyClusterHasAccess() bool {
 	return len(c.Clusters) > 0 && !slices.ContainsFunc(c.Clusters, func(cl Cluster) bool { return cl.Access == nil })
 }
@@ -562,6 +606,11 @@ func (c *Config) readSecrets(only ...string) error {
 	}
 	if !c.noDirectory && want(ldapKey) {
 		if err := read("auth.ldap.bind_password_file", c.Auth.LDAP.BindPasswordFile, &c.Auth.LDAP.BindPassword); err != nil {
+			return err
+		}
+	}
+	if c.Auth.Mode == "oidc" && want("auth") {
+		if err := read("auth.oidc.client_secret_file", c.Auth.OIDC.ClientSecretFile, &c.Auth.OIDC.ClientSecret); err != nil {
 			return err
 		}
 	}

@@ -111,6 +111,8 @@ export interface ProducedPreview {
 
 /** What to do. Each kind takes its fields. */
 export interface ActionBody {
+  /** The action must wait for a second operator: refused with 409 `approval_not_required` (nothing runs) when the cluster would run it at once. Sent with the execution. */
+  require_approval?: boolean;
   /** The action: topic.delete, offsets.reset, group.delete (a group with no member), group.remove_member (a static member)... */
   kind: string;
   /** A preview that tries nothing on the cluster: the panel asks one without a click. */

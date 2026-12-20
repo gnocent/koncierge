@@ -239,6 +239,8 @@ func headline(iss diag.Issue) string {
 		return fmt.Sprintf("%s %s caught up by the retention: unread messages are being deleted.", which(iss, "Group", "groups"), is)
 	case diag.KindRebalancing:
 		return fmt.Sprintf("%s %s rebalancing too often or for too long.", which(iss, "Group", "groups"), is)
+	case diag.KindMemberLagging:
+		return fmt.Sprintf("%s %s a member behind the epoch of the group, or still holding what is no longer in its target assignment.", which(iss, "Group", "groups"), plural(iss.Total, "has", "have"))
 	case diag.KindNoReader:
 		return fmt.Sprintf("%s %s data that no consumer group reads.", which(iss, "Topic", "topics"), plural(iss.Total, "holds", "hold"))
 	case diag.KindDiskFull:
@@ -703,7 +705,7 @@ func (d *diagnosing) issueFacts(iss diag.Issue) {
 		d.fact("Groups", d.objectNames(iss, 3, false), "")
 		count("Total lag", c.Lag)
 		return
-	case diag.KindRebalancing:
+	case diag.KindRebalancing, diag.KindMemberLagging:
 		d.fact("Groups", d.objectNames(iss, 3, false), "")
 		return
 	}

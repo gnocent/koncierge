@@ -167,6 +167,9 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if v.Live {
+		g = withToGiveUp(g, c.coll.ToGiveUp(g.Name))
+	}
 	// Whether the group is a Kafka Streams application, by the deduction of the route of the applications: the
 	// page asks for its topology only then, and no longer asks about every group to be told 404.
 	streamsApp := c.groupIsStreams(r.Context(), v, in, g)
@@ -195,10 +198,14 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 	// Readings bound its delay live only: the bounds come from what the
 	// collection remembers of the ends.
 	api.WriteJSON(w, http.StatusOK, struct {
-		At              int64             `json:"at"`
-		Live            bool              `json:"live"`
-		Summary         groupOut          `json:"summary"`
-		Group           *source.Group     `json:"group"`
+		At      int64         `json:"at"`
+		Live    bool          `json:"live"`
+		Summary groupOut      `json:"summary"`
+		Group   *source.Group `json:"group"`
+		// Lagging gives, by member id, the date (ms) of the first capture that saw the member behind the epoch of its group or
+		// holding what is no longer in its target; live only, left out when no member is. It stays out of Group, which is the
+		// shared topology.
+		Lagging         map[string]int64  `json:"lagging,omitempty"`
 		Positions       []positionOut     `json:"positions"`
 		PositionsTotal  int               `json:"positions_total"`
 		Topics          []topicPositions  `json:"topics"`
@@ -215,8 +222,32 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		// CoordLost is set when the group is not listed because its coordinator is not reached: the page holds what is known of it.
 		CoordLost *coordLostOut `json:"coord_lost,omitempty"`
 		groupSuite
-	}{v.At, v.Live, summary, g, pageOfPositions(all, strings.ToLower(r.URL.Query().Get("q")), limit, offset),
+	}{v.At, v.Live, summary, g, laggingOf(v, in, g.Name), pageOfPositions(all, strings.ToLower(r.URL.Query().Get("q")), limit, offset),
 		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, sessions, roles, balance, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, suite})
+}
+
+// withToGiveUp gives g with, for each member behind whose last stable assignment the collection saw, what it must still give
+// up; g is the shared topology and is not changed (a copy when there is something to say).
+func withToGiveUp(g *source.Group, giveUp map[string]map[string][]int32) *source.Group {
+	if len(giveUp) == 0 {
+		return g
+	}
+	out := *g
+	out.Members = slices.Clone(g.Members)
+	for i := range out.Members {
+		if list, ok := giveUp[out.Members[i].ID]; ok {
+			out.Members[i].ToGiveUp = &list
+		}
+	}
+	return &out
+}
+
+// laggingOf gives the members of a group that are behind, with their dates; nil in a view at a date.
+func laggingOf(v *view, in diag.Input, group string) map[string]int64 {
+	if !v.Live {
+		return nil
+	}
+	return in.Rebalancing[group].Lagging
 }
 
 // coordLostOut is what is known of a group that is not listed because its coordinator is not reached: since when (Unix ms),

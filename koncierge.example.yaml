@@ -30,7 +30,8 @@ server:
 auth:
   # none: everyone is an operator (warning banner); local: accounts in the
   # meta database (first operator "admin" from KONCIERGE_BOOTSTRAP_PASSWORD,
-  # then `koncierge user add`); ldap: the directory below.
+  # then `koncierge user add`); ldap: the directory below; oidc: the identity
+  # provider below.
   # With none, serve refuses to listen outside this machine (listen other than
   # 127.0.0.1, ::1 or localhost), unless auth.allow_unauthenticated_network: true
   # says so: it then starts with a warning (a demonstration, a closed network).
@@ -60,6 +61,23 @@ auth:
   #     - "cn=koncierge-operators,ou=groups,dc=example,dc=org"
   #   reader_groups:
   #     - "cn=koncierge-readers,ou=groups,dc=example,dc=org"
+  # With mode: oidc, people sign in at the identity provider of the company
+  # (authorization code with PKCE); the roles come from their groups, compared
+  # exactly. The local rescue account stays open, as with ldap. See
+  # docs/en/3-configure/oidc-sign-in.md.
+  # oidc:
+  #   issuer: https://sso.example.org/realms/kafka
+  #   client_id: koncierge
+  #   client_secret_file: oidc-client.secret
+  #   # The callback of this server, registered at the provider.
+  #   redirect_url: https://koncierge.example.org/api/v1/login/oidc/callback
+  #   # ca_file: sso-ca.pem
+  #   # scopes: [openid, profile, email]
+  #   # A claim the person cannot change: super_admins applies by name.
+  #   # username_claim: preferred_username
+  #   # groups_claim: groups
+  #   operator_groups: [kafka-ops]
+  #   reader_groups: [kafka-readers]
 
 clusters:
   # A simulated cluster, so that the example starts and passes `koncierge check`

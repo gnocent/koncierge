@@ -129,6 +129,8 @@ func New(o Options) *Server {
 	s.route("GET /api/v1/openapi.yaml", s.handleOpenAPI)
 	s.route("GET /api/v1/session", s.handleSession)
 	s.route("POST /api/v1/login", s.handleLogin)
+	s.route("GET /api/v1/login/oidc", s.handleOIDCStart)
+	s.route("GET /api/v1/login/oidc/callback", s.handleOIDCCallback)
 	s.Handle("POST /api/v1/logout", Reader, s.handleLogout)
 	s.Handle("GET /api/v1/me/prefs", Reader, s.handlePrefsGet)
 	s.Handle("PUT /api/v1/me/prefs", Reader, s.handlePrefsPut)

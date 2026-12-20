@@ -90,7 +90,7 @@
     dense: FleetRow,
   } as const;
   /** The rows of the grid that a tile spans (its sections sit on them, by subgrid); 0: a tile that is a flex column of its own. */
-  const SUBROWS = { controle: 7, topologie: 0, full: 0, dense: 0 } as const;
+  const SUBROWS = { controle: 8, topologie: 0, full: 0, dense: 0 } as const;
   const tiled = (v: FleetViewName): v is 'controle' | 'topologie' => v === 'controle' || v === 'topologie';
   // The right column: its panel by view; the detail of an open cluster takes the place of the panel of the three new views.
   const panelItems = $derived(fleetView.fleet?.actions.items ?? []);

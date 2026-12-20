@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -48,6 +49,18 @@ type groupWatch struct {
 	passages []diag.RebalanceEvent
 	open     bool
 	epochs   []diag.EpochSample
+	// lagging is, for a member of a group of the consumer protocol that is behind, the date (ms) of the first capture
+	// that saw it so, without a break; a member that is up to date has no entry.
+	lagging map[string]int64
+	// stable is, for each member of a group of the consumer protocol, what it was last reported to hold while it was not
+	// behind (the map of the capture, not copied: it is never changed). giveUp is, for each member that is behind and whose
+	// last stable assignment is known, what it must still give up: that assignment less its target. A member behind with no
+	// stable assignment seen (the first capture finds it so, Koncierge started during the move) is not in giveUp: unknown.
+	stable map[string]map[string][]int32
+	giveUp map[string]map[string][]int32
+	// described: the last capture described the group (it was listed and its members are known). The dates of lagging
+	// are kept through a capture that does not, but then they are not judged.
+	described bool
 }
 
 // observe takes a capture of the groups. Only the classic groups and those of the consumer protocol
@@ -59,6 +72,9 @@ func (w *rebalanceWatch) observe(topo *source.Topology) {
 	defer w.mu.Unlock()
 	if w.groups == nil {
 		w.groups = map[string]*groupWatch{}
+	}
+	for _, gw := range w.groups {
+		gw.described = false
 	}
 	listed := make(map[string]bool, len(topo.Groups))
 	for i := range topo.Groups {
@@ -88,6 +104,8 @@ func (w *rebalanceWatch) observe(topo *source.Topology) {
 			if n := len(gw.epochs); !g.Undescribed && (n == 0 || gw.epochs[n-1].Epoch != g.Epoch) {
 				gw.epochs = append(gw.epochs, diag.EpochSample{At: at, Epoch: g.Epoch, Empty: len(g.Members) == 0})
 			}
+			gw.followLagging(g, at)
+			gw.described = !g.Undescribed
 		case g.State == statePreparing:
 			if !gw.open {
 				// A group that was empty and has members joining again: a consumer that starts, or restarts. The
@@ -127,6 +145,73 @@ func (w *rebalanceWatch) observe(topo *source.Topology) {
 			delete(w.gone, name)
 		}
 	}
+}
+
+// followLagging dates, for each member of a group of the consumer protocol, the capture that first saw it behind
+// (at, ms), and forgets it as soon as it is not. A member is behind when its epoch is under that of the target
+// assignment of the group (TargetEpoch): a member that holds a partition it must give up is told by that epoch alone, as
+// the broker leaves such a partition out of what it reports the member holds. A capture that does not describe the group
+// says nothing of its members: the dates stay as they are.
+func (gw *groupWatch) followLagging(g *source.Group, at int64) {
+	if g.Undescribed {
+		return
+	}
+	var now map[string]int64
+	var stable, giveUp map[string]map[string][]int32
+	if len(g.Members) > 0 {
+		stable = make(map[string]map[string][]int32, len(g.Members))
+	}
+	for i := range g.Members {
+		m := &g.Members[i]
+		if !isBehind(g, m) {
+			stable[m.ID] = m.Assigned
+			continue
+		}
+		if now == nil {
+			now = map[string]int64{}
+		}
+		if since, ok := gw.lagging[m.ID]; ok {
+			now[m.ID] = since
+		} else {
+			now[m.ID] = at
+		}
+		// The broker leaves out of the assignment of a member behind the partitions it awaits to revoke: they are in what
+		// it held when it was last up to date, and no longer in its target.
+		last, known := gw.stable[m.ID]
+		if !known || m.Target == nil {
+			continue
+		}
+		stable[m.ID] = last
+		if giveUp == nil {
+			giveUp = map[string]map[string][]int32{}
+		}
+		giveUp[m.ID] = without(last, *m.Target)
+	}
+	gw.lagging, gw.stable, gw.giveUp = now, stable, giveUp
+}
+
+// without gives the partitions of held that are not in target, by topic (the topics with none left out), sorted.
+func without(held, target map[string][]int32) map[string][]int32 {
+	out := map[string][]int32{}
+	for t, ps := range held {
+		var rest []int32
+		for _, p := range ps {
+			if !slices.Contains(target[t], p) {
+				rest = append(rest, p)
+			}
+		}
+		if len(rest) > 0 {
+			slices.Sort(rest)
+			out[t] = rest
+		}
+	}
+	return out
+}
+
+// isBehind says that a member of a group of the consumer protocol is behind: see followLagging. A negative epoch is a
+// member that has left (-1), or a static one that left and keeps its place until its session times out (-2): it is not.
+func isBehind(g *source.Group, m *source.Member) bool {
+	return m.MemberEpoch != nil && *m.MemberEpoch >= 0 && *m.MemberEpoch < g.TargetEpoch()
 }
 
 // emptySince gives the first capture that saw the group empty, without a break: the group is empty now, or was when it
@@ -189,7 +274,7 @@ func (c *Cluster) rebalancing(s OffsetStream) map[string]diag.GroupRebalancing {
 	out := make(map[string]diag.GroupRebalancing, len(w.groups))
 	for name, gw := range w.groups {
 		gw.trim(now.UnixMilli())
-		r := diag.GroupRebalancing{State: gw.state, StateSince: gw.since}
+		r := diag.GroupRebalancing{State: gw.state, StateSince: gw.since, Lagging: maps.Clone(gw.lagging), Described: gw.described}
 		switch {
 		case gw.consumer:
 			r.Source, r.Epochs = diag.RebalanceEpoch, slices.Clone(gw.epochs)
@@ -202,6 +287,39 @@ func (c *Cluster) rebalancing(s OffsetStream) map[string]diag.GroupRebalancing {
 		out[name] = r
 	}
 	return out
+}
+
+// LaggingSince gives, for a group of the consumer protocol, the members that are behind the epoch of the group or hold
+// partitions that are no longer in their target, with the date of the first capture that saw each so, without a break.
+// It is what the collector saw since it started: nil for a group it does not follow, or whose members are all up to date.
+func (c *Cluster) LaggingSince(group string) map[string]time.Time {
+	w := &c.rebal
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	gw := w.groups[group]
+	if gw == nil || len(gw.lagging) == 0 {
+		return nil
+	}
+	out := make(map[string]time.Time, len(gw.lagging))
+	for id, ms := range gw.lagging {
+		out[id] = time.UnixMilli(ms)
+	}
+	return out
+}
+
+// ToGiveUp gives, for a group of the consumer protocol, what each member that is behind must still give up, by topic and
+// partition (sorted): the last assignment the collector saw it hold while it was up to date, less its target of the last
+// capture. A member behind that is not in the map is one whose last stable assignment was never seen (the collector started
+// during the move): unknown, where an empty map is nothing to give up. nil for a group it does not follow.
+func (c *Cluster) ToGiveUp(group string) map[string]map[string][]int32 {
+	w := &c.rebal
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	gw := w.groups[group]
+	if gw == nil || len(gw.giveUp) == 0 {
+		return nil
+	}
+	return maps.Clone(gw.giveUp)
 }
 
 // streamTells says that the stream reads the metadata of the group, so that its rebalances are all

@@ -371,7 +371,8 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		"plan_retry": `{"cluster":"atelier","job":1}`, "plan_cancel_outside": `{"cluster":"atelier"}`, "plan_unthrottle": `{"cluster":"atelier","brokers":[1]}`,
 		"plan_offsets_restore": `{"cluster":"atelier","audit_id":1}`,
 		"message_drafts":       `{}`, "message_sends": `{}`, "message_prepare": `{"template":"incident","cluster":"atelier","object":"billing"}`,
-		"versions": `{"cluster":"atelier","from":"-168h"}`, "restart_ready": `{"cluster":"atelier","broker":1}`, "leadership_away": `{"cluster":"atelier"}`,
+		"versions": `{"cluster":"atelier","from":"-168h"}`, "restart_ready": `{"cluster":"atelier","broker":1}`, "leadership_away": `{"cluster":"atelier"}`, "cleanup_candidates": `{"cluster":"atelier"}`,
+		"config_checks": `{"cluster":"atelier"}`, "morning_check": `{}`,
 		"plan_demote": `{"cluster":"atelier","brokers":[1]}`, "plan_demote_back": `{"cluster":"atelier","job":1,"ready_only":true}`,
 		"message_reading": `{"cluster":"atelier","topic":"orders","mode":"last"}`,
 		// The dashboard, in the order of the catalogue: set_block makes s1, the gestures use it, undo puts it back.

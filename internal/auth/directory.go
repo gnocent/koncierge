@@ -172,6 +172,9 @@ func (s *Service) ConfirmPassword(ctx context.Context, r *http.Request, name, pa
 	}
 	ok := false
 	switch {
+	case u.Source == SourceOIDC:
+		at.release()
+		return ErrOIDCNoPassword
 	case password == "":
 		// An empty password is never sent anywhere (a bind with it is accepted by a directory).
 	case u.Source == SourceLDAP:

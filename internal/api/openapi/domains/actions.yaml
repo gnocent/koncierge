@@ -72,6 +72,9 @@ paths:
                       type: string
                       maxLength: 200
                       description: Only for an action of a family that the cluster submits to approval (`approval` in its summary). Why, in one line of 200 characters at most (400 otherwise); ignored when the action runs at once.
+                    require_approval:
+                      type: boolean
+                      description: The caller means the action to wait for a second operator. When the cluster would run it at once (it does not submit this family to approval), nothing runs and the answer is 409 `approval_not_required`. When approval is required, nothing changes.
                     execution_token:
                       type: string
                       description: >-

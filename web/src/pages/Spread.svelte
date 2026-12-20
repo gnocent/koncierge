@@ -4,7 +4,7 @@
   import { untrack, type Snippet } from 'svelte';
   import Screen from '../components/frame/Screen.svelte';
   import BrokerSpread from '../components/BrokerSpread.svelte';
-  import ConfigMatrix from '../components/physique/ConfigMatrix.svelte';
+  import CurveIcon from '../components/CurveIcon.svelte';
   import BrokerSheet from '../components/physique/BrokerSheet.svelte';
   import { api, type ConfigGaps, type MapBroker, type Versions } from '../lib/api';
   import { BrokerHealth } from '../lib/brokerHealth.svelte';
@@ -77,11 +77,6 @@
     });
     return () => gapsPoll.stop();
   });
-  const brokerIds = $derived.by(() => {
-    const ids: number[] = [];
-    if (reading.map) eachBroker(reading.map, (b) => void ids.push(b.id));
-    return ids.sort((a, b) => a - b);
-  });
 
   // The versions in service: the last minute read, as the reminder of the pages of a cluster reads them.
   let versions = $state.raw<{ v: Versions; now: number } | null>(null);
@@ -130,6 +125,7 @@
 
   // The band: the four gaps the farthest from the mean (a click puts that measure on the screen), the settings that differ (the block below) and
   // the versions in service (the screen of the versions). A figure that cannot be said is a dash, and its bubble says why.
+  const checksHref = $derived(keep(`${base}/checks`, { control: 'broker_config_differs' }));
   const gapText = (g: number) => `${g > 0 ? '+' : g < 0 ? '−' : ''}${Math.abs(Math.round(g * 100))} %`;
   const LEVEL = { ok: 'ok', warm: 'warn', hot: 'bad', none: 'mute' } as const;
   const band = $derived.by<Indicateur[] | null>(() => {
@@ -152,7 +148,7 @@
       detail: gaps ? tn('phys.spread.ind.cfg.detail', gaps.tracked ?? 0, { n: gaps.tracked ?? 0 }) : undefined,
       niveau: differing === null ? 'mute' : differing > 0 ? 'warn' : 'ok',
       bulle: differing === null ? t('phys.spread.ind.cfg.none') : t('phys.spread.ind.cfg.tip'),
-      href: `${keep(`${base}/spread`)}#spread-configs`,
+      href: checksHref,
       testid: 'spread-ind-cfg',
     });
     const nver = vsum && vsum.versions.length > 0 ? vsum.versions.length : null;
@@ -198,7 +194,11 @@
   {#if reading.map}
     {#if band}<Indicators items={band} testid="spread-indicators" />{/if}
     <BrokerSpread {cluster} map={reading.map} health={health.summary} volume={health.volumeState} agents={hasAgents} {at} link={keep} {base} onopen={openSheet} {openId} />
-    <ConfigMatrix answer={gaps} brokers={brokerIds} {base} {keep} failed={gapsPoll.status === 'failed' ? gapsPoll.message : ''} />
+    <section class="cfg" id="spread-configs" data-testid="spread-configs" aria-label={t('phys.spread.cfg.heading')}>
+      <h3 data-testid="spread-configs-title">{t('phys.spread.cfg.heading')}</h3>
+      <p class="muted" data-testid="spread-configs-moved">{t('phys.spread.cfg.moved')}</p>
+      <p class="shortcut" data-testid="spread-checks-link-line"><a href={checksHref} data-testid="spread-checks-link"><CurveIcon name="checklist" size={14} testid="spread-checks-link-picto" /> {t('phys.spread.cfg.checks')} ↗</a></p>
+    </section>
     <section class="vers" id="spread-versions" data-testid="spread-versions" aria-label={t('phys.spread.ver.title')}>
       <h3>{t('phys.spread.ver.title')}</h3>
       {#if versionsPoll.status === 'failed' && !versions}
@@ -220,6 +220,21 @@
 </Screen>
 
 <style>
+  .cfg h3 {
+    font-size: var(--t3);
+    margin: var(--s4) 0 var(--s2);
+  }
+  .cfg p {
+    margin: var(--s2) 0 0;
+  }
+  .shortcut {
+    margin: var(--s2) 0 0;
+  }
+  .shortcut a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+  }
   .vers h3 {
     font-size: var(--t3);
     margin: var(--s4) 0 var(--s2);

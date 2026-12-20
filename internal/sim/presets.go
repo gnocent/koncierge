@@ -99,6 +99,8 @@ import (
 //   - jbod: six brokers on three racks with two log directories each and their runs told as facts: the broker 2 restarts five
 //     times (stopped, then killed, in turn), the 4 leaves cleanly and stays away, the 5 is killed and returns with its second
 //     directory gone, the 3 and the 6 have their two directories on one disk (see jbodSpec);
+//   - drift: small whose brokers differ (see driftSpec): one keeps its logs 3 days, another runs 16 I/O threads, a third announces
+//     a listener more (EXTERNAL);
 //   - topics30: small and the topics of the retention and configuration screens (lot C2 of v30), one for each verdict of the
 //     effective retention (size, time, size_soon, not_yet, unlimited, compacted), one of 96 partitions, one without message,
 //     the technical topics (Streams, Connect, MirrorMaker 2, others) and the long names (see topics30Spec).
@@ -150,6 +152,24 @@ func presetSpec(name string) (Spec, error) {
 		// The demo shows the copy a consumer reads in its rack.
 		s.ReplicaSelector = source.RackAwareSelector
 		return s, nil
+	case "cleanup":
+		return cleanupSpec(), nil
+	case "checks":
+		// small, plus what the checks of the configuration find: a family of six topics where one keeps a day instead of
+		// a week, and a broker that keeps its logs 3 days instead of 7 like its peers.
+		s := smallSpec()
+		for i, name := range []string{"a", "b", "c", "d", "e", "f"} {
+			ts := TopicSpec{Name: "metrics.eu." + name, Partitions: 2, RF: 3, Messages: 20, Retention: 7 * 24 * time.Hour}
+			if i == 5 {
+				ts.Retention = 24 * time.Hour
+			}
+			s.Topics = append(s.Topics, ts)
+		}
+		s.BrokerOverrides = map[int32]map[string]string{7: {"log.retention.hours": "72"}}
+		s.ResolveRetention = true
+		return s, nil
+	case "drift":
+		return driftSpec(), nil
 	case "rolling":
 		return rollingSpec(), nil
 	case "upgrade":
@@ -199,6 +219,8 @@ func presetSpec(name string) (Spec, error) {
 		return controllersDownSpec(3001, 3002), nil
 	case "kafka4":
 		return kafka4Spec(), nil
+	case "convergence":
+		return convergenceSpec(), nil
 	case "cycle":
 		return cycleSpec(true), nil
 	case "cycle-calm":
@@ -243,7 +265,7 @@ func presetSpec(name string) (Spec, error) {
 	case "clients-end":
 		return clientsEndSpec(), nil
 	}
-	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, rolling, upgrade, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-ams1, video-staging, video-analytics)", name)
+	return Spec{}, fmt.Errorf("sim: unknown preset %q (small, large, dense, drift, rolling, upgrade, pessimistic, pessimistic10, cycle, cycle-calm, demo, agents, thresholds, mute, swapped, partial, noposition, refuse, topologie, suite, racine, clients, clients-end, fleet, gestes, timeline, meta, controllers, controllers-down, controllers-down2, kafka4, convergence, fenced, streams, topics30, split31, topics32, manual, storm, rewind, verdicts, silent, retention, retard, showcase2, showcase3, showcase5, wide, streams33, video-prod-par1, video-prod-ams1, video-staging, video-analytics)", name)
 }
 
 // streamsSpec is small and the applications of Kafka Streams of the screen Streams: the groups
@@ -412,6 +434,28 @@ func churnScript(span time.Duration) Script {
 			Step{at, func(c *Cluster) { c.CreateTopic(TopicSpec{Name: name, Partitions: 3, RateMsgsPerSec: 30}) }},
 			Step{at + life, func(c *Cluster) { c.DeleteTopic(name) }})
 	}
+	return s
+}
+
+// cleanupSpec is the demo plus the topics and the groups that no longer serve (the cleanup screen): a topic never
+// written, one emptied by its retention (written, then stopped, and a retention of a minute erases what is left), one
+// that stopped being written and is still read by a stopped group, one that stopped and nobody reads, and that group,
+// without member. The three that stop do so at the first minute; the last two keep their messages for 90 days, so that
+// they are idle after 30 days and have no reader before.
+func cleanupSpec() Spec {
+	s := smallSpec()
+	s.Topics = append(s.Topics,
+		TopicSpec{Name: "pricing.promo-campaigns-2027", Partitions: 3, RF: 3},
+		TopicSpec{Name: "reports.quarterly-2025q3", Partitions: 3, RF: 3, Messages: 400, RateMsgsPerSec: 5, Retention: time.Minute},
+		TopicSpec{Name: "inventory.stock-adjustments", Partitions: 3, RF: 3, Messages: 800, RateMsgsPerSec: 5, Retention: 90 * 24 * time.Hour},
+		TopicSpec{Name: "geo.vehicle-positions", Partitions: 6, RF: 3, Messages: 1200, RateMsgsPerSec: 10, Retention: 90 * 24 * time.Hour})
+	s.Groups = append(s.Groups, GroupSpec{Name: "stock-reconciler", Topics: []string{"inventory.stock-adjustments"}, Behaviour: Stopped, Lag: 12})
+	s.Script = append(demoScript(), Step{time.Minute, func(c *Cluster) {
+		for _, name := range []string{"inventory.stock-adjustments", "geo.vehicle-positions", "reports.quarterly-2025q3"} {
+			c.SetTopicRate(name, 0)
+		}
+	}})
+	s.ReplicaSelector = source.RackAwareSelector
 	return s
 }
 

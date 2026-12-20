@@ -575,6 +575,15 @@ type Member struct {
 	ClientHost string
 	Rack       string
 	Assigned   map[string][]int32
+	// Epoch is the member epoch of a member of a group of the consumer or share protocol (Kafka 4.x);
+	// 0 for the others, which have none. A member whose epoch is below the epoch of its group has not
+	// yet taken the changes of the group.
+	Epoch int32
+	// Target is what the group has decided the member should hold (topic -> partitions), HasTarget that
+	// the coordinator said it: false for a group that says no target (classic, share). A member that has to
+	// give up everything has HasTarget with an empty Target, not no target.
+	Target    map[string][]int32
+	HasTarget bool
 	// Worker is what a member of a group of Connect workers says of itself (protocol type connect); nil for any other group.
 	Worker *ConnectWorker
 }
@@ -590,6 +599,9 @@ type GroupView struct {
 	// Epoch is the group epoch of a group of the consumer protocol (KIP-848), which rises at each
 	// change of its members or of its subscriptions; 0 for the others, which have no such epoch.
 	Epoch int32
+	// AssignmentEpoch is the epoch of the target assignment the coordinator has computed, the one the
+	// members converge to; it stays under Epoch until the target is computed again. 0 when not given.
+	AssignmentEpoch int32
 }
 
 // Members describes the given groups (DescribeGroups, one request per
@@ -755,7 +767,7 @@ func consumerViews(shards []kgo.ResponseShard) (map[string]GroupView, map[string
 			if refusedGroup(errs, g.Group, g.ErrorCode) {
 				continue
 			}
-			v := GroupView{ProtocolType: "consumer", Protocol: g.AssignorName, State: g.State, Coordinator: sh.Meta.NodeID, Epoch: g.Epoch}
+			v := GroupView{ProtocolType: "consumer", Protocol: g.AssignorName, State: g.State, Coordinator: sh.Meta.NodeID, Epoch: g.Epoch, AssignmentEpoch: g.AssignmentEpoch}
 			for _, m := range g.Members {
 				mm := Member{ID: m.MemberID, ClientID: m.ClientID, ClientHost: strings.TrimPrefix(m.ClientHost, "/"), Assigned: make(map[string][]int32, len(m.Assignment.TopicPartitions))}
 				if m.InstanceID != nil {
@@ -766,6 +778,11 @@ func consumerViews(shards []kgo.ResponseShard) (map[string]GroupView, map[string
 				}
 				for _, tp := range m.Assignment.TopicPartitions {
 					mm.Assigned[tp.Topic] = slices.Sorted(slices.Values(tp.Partitions))
+				}
+				mm.Epoch, mm.HasTarget = m.MemberEpoch, true
+				mm.Target = make(map[string][]int32, len(m.TargetAssignment.TopicPartitions))
+				for _, tp := range m.TargetAssignment.TopicPartitions {
+					mm.Target[tp.Topic] = slices.Sorted(slices.Values(tp.Partitions))
 				}
 				v.Members = append(v.Members, mm)
 			}

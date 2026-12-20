@@ -90,12 +90,16 @@ var pieceLinkQuery = []string{"at", "win", "tab"}
 var pieceRoutes = []*regexp.Regexp{
 	regexp.MustCompile(`^/$`),
 	regexp.MustCompile(`^/(?:settings|audit|koncierge/health|koncierge/rights)/?$`),
-	regexp.MustCompile(`^/c/([^/]+)(?:/(?:rack/[^/]+|m/[^/]+|b/\d+|flow|org|t/[^/]+|g/[^/]+(?:/t/[^/]+)?|journal|events|compare|alerts|moves|operations|replays|approvals|security|schemas|connect(?:/[^/]+/[^/]+)?|versions|spread|streams(?:/[^/]+)?))?/?$`),
+	regexp.MustCompile(`^/c/([^/]+)(?:/(?:rack/[^/]+|m/[^/]+|b/\d+|flow|org|t/[^/]+|g/[^/]+(?:/t/[^/]+)?|journal|events|compare|alerts|moves|operations|replays|approvals|security|schemas|connect(?:/[^/]+/[^/]+)?|versions|spread|checks|streams(?:/[^/]+)?))?/?$`),
 }
 var pieceMessagesRoute = regexp.MustCompile(`^/c/([^/]+)/messages/?$`)
 
 // pieceAlertsRoute is the one screen whose address keeps one more parameter: `a`, the number of the alert, an integer only.
 var pieceAlertsRoute = regexp.MustCompile(`^/c/[^/]+/alerts/?$`)
+
+// pieceChecksRoute keeps one more parameter as well: `control`, the check that is open, a word of small letters only.
+var pieceChecksRoute = regexp.MustCompile(`^/c/[^/]+/checks/?$`)
+var pieceControlName = regexp.MustCompile(`^[a-z_]{1,40}$`)
 
 func isNumber(v string) bool {
 	if v == "" || len(v) > 18 {
@@ -148,6 +152,9 @@ func remakeLink(link string, clusters []string) (string, error) {
 	}
 	if v := u.Query().Get("a"); pieceAlertsRoute.MatchString(path) && isNumber(v) {
 		q.Set("a", v)
+	}
+	if v := u.Query().Get("control"); pieceChecksRoute.MatchString(path) && pieceControlName.MatchString(v) {
+		q.Set("control", v)
 	}
 	out := path
 	if len(q) > 0 {

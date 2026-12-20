@@ -51,7 +51,7 @@ func TestRulesShippedListsTheProblemsOfTheCatalog(t *testing.T) {
 	if out.Environment != "development" || len(out.Items) != 1 || out.Items[0].Name != "cpu-hot" {
 		t.Errorf("%q %+v", out.Environment, out.Items)
 	}
-	if len(out.Shipped) != 58 {
+	if len(out.Shipped) != 59 {
 		t.Fatalf("%d shipped", len(out.Shipped))
 	}
 	by := map[string]shippedJSON{}
@@ -103,7 +103,7 @@ func TestRuleCatalogListsTheMetricsTheEnvironmentsAndTheShipped(t *testing.T) {
 	if m := by["host.net_receive_bytes"]; m.Relative || m.Series {
 		t.Errorf("a metric that keeps no series: %+v", m)
 	}
-	if len(out.Environments) != 7 || out.Environments[0] != "production" || out.Environments[6] != "undeclared" || len(out.Shipped) != 58 {
+	if len(out.Environments) != 7 || out.Environments[0] != "production" || out.Environments[6] != "undeclared" || len(out.Shipped) != 59 {
 		t.Errorf("%v %d", out.Environments, len(out.Shipped))
 	}
 }

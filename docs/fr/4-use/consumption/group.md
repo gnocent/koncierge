@@ -27,6 +27,24 @@ La page d'un groupe ; la lecture d'un topic par le groupe s'ouvre dessous. Six v
 - **Historique** : les commits (**Barres** ou **Tableau**), les rééquilibrages en entier (**Ruban**) et les événements ; les
   dates exactes viennent du topic interne des offsets quand Koncierge peut le lire, sinon des captures, et l'écran dit lesquelles.
 
+## Époque et cible (protocole consumer)
+
+Sur un groupe du protocole `consumer` (Kafka 4.x), l'onglet **Membres** montre une carte par membre : son **époque** face à
+celle du groupe, et sa **cible**, l'affectation décidée pour lui par le groupe. Trois sortes de partitions : tenues et gardées, **à
+rendre** (tenues, plus dans la cible) et **attendues** (dans la cible, pas encore reçues). Le rail des époques place les membres
+en retard à gauche de l'époque du groupe ; la ligne d'état et le résumé disent l'époque, et la tuile Équilibre dit les
+partitions sans membre.
+
+Un membre qui reste derrière l'époque de son groupe plus d'une minute lève `group_member_lagging` (À surveiller) : le verdict
+devient « À surveiller » et « Que faire ? » nomme le membre, avec un raccourci « Membre ↗ ». Un rééquilibrage normal dure
+quelques secondes et ne lève rien ; un membre qui attend seulement des partitions n'est pas en retard. Le problème s'affiche,
+mais ne notifie pas par défaut (il est dans `alerts.exclude`). L'API rend `lagging` (identifiant du membre, date du premier
+relevé qui l'a vu en retard), et chaque membre en retard porte `to_give_up`, les partitions qu'il doit encore rendre : le broker
+ne lui en rapporte que celles qu'il garde, donc c'est déduit de la dernière affectation que la collecte l'a vu tenir à jour, moins sa
+cible (absent si Koncierge a démarré pendant le rééquilibrage).
+
+Un groupe `classic` ou un share group n'a ni époque ni cible : l'écran le dit et ne dessine rien.
+
 ## Deux grandeurs, jamais mélangées
 
 L'**âge du plus ancien non lu** est borné par ce qui a été observé ; la borne haute reste ouverte (« plus de… ») plutôt que

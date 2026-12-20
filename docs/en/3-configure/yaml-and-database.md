@@ -7,7 +7,7 @@ This page answers: where do I set what, and how do I change a setting safely?
 Only two sections are always read from the YAML file:
 
 - `server`: listen address, TLS of the server, `data_dir`, `secrets_dir`.
-- `auth`: mode (`none`, `local`, `ldap`), sessions, `super_admins`.
+- `auth`: mode (`none`, `local`, `ldap`, `oidc`), sessions, `super_admins`.
 
 Changing them needs a restart.
 

@@ -581,11 +581,25 @@ func (k *Kafka) groups(ctx context.Context, t *Topology) []Group {
 		og.Undescribed = !ok
 		if ok {
 			og.ProtocolType, og.Protocol, og.State, og.Epoch = v.ProtocolType, v.Protocol, v.State, v.Epoch
+			og.AssignmentEpoch = v.AssignmentEpoch
 			if v.Coordinator != 0 {
 				og.Coordinator = v.Coordinator
 			}
 			for _, m := range v.Members {
-				og.Members = append(og.Members, Member{ID: m.ID, InstanceID: m.InstanceID, ClientID: m.ClientID, ClientHost: m.ClientHost, Rack: m.Rack, Assigned: m.Assigned, Worker: m.Worker})
+				sm := Member{ID: m.ID, InstanceID: m.InstanceID, ClientID: m.ClientID, ClientHost: m.ClientHost, Rack: m.Rack, Assigned: m.Assigned, Worker: m.Worker}
+				// Only the groups of the consumer and share types have member epochs; a classic group says none.
+				if g.Type == "consumer" || g.Type == "share" {
+					e := m.Epoch
+					sm.MemberEpoch = &e
+				}
+				if m.HasTarget {
+					tg := m.Target
+					if tg == nil {
+						tg = map[string][]int32{}
+					}
+					sm.Target = &tg
+				}
+				og.Members = append(og.Members, sm)
 			}
 		}
 		out = append(out, og)

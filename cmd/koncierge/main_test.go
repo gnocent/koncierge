@@ -59,7 +59,7 @@ func writeConfig(t *testing.T, body string) string {
 
 func TestServeRejectsInvalidConfig(t *testing.T) {
 	var errOut bytes.Buffer
-	cfg := writeConfig(t, "auth:\n  mode: oidc\n")
+	cfg := writeConfig(t, "auth:\n  mode: saml\n")
 	if code := run(context.Background(), []string{"serve", "-config", cfg}, noEnv, nil, io.Discard, &errOut); code != 1 || !strings.Contains(errOut.String(), "auth.mode") {
 		t.Errorf("code %d, stderr %q", code, errOut.String())
 	}

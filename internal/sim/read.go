@@ -209,7 +209,7 @@ func (c *Cluster) readTopics(t *source.Topology, up []bool, dirUsed [][2]int64, 
 		}
 		// A topic with a partition that says its largest timestamp (newest.go) is read in full: the diagnosis of a message dated in the
 		// future (K-2) needs the retention.
-		if slices.ContainsFunc(tp.parts, func(p partition) bool { return p.newest != nil }) {
+		if c.resolveRetention || slices.ContainsFunc(tp.parts, func(p partition) bool { return p.newest != nil }) {
 			topic.RetentionMs, topic.RetentionRead = simRetentionMs(tp.config), true
 		}
 		if tp.undescribable {
@@ -241,7 +241,7 @@ func (c *Cluster) readGroups(t *source.Topology) {
 		} else if g.behaviour != Stopped {
 			out.State, out.Protocol, out.Members = "Stable", g.protocol, c.members(g)
 		}
-		g.rebal.describe(&out)
+		g.rebal.describe(&out, c.now())
 		c.describeType(g, &out)
 		if g.state != "" {
 			out.State = g.state

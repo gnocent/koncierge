@@ -95,7 +95,7 @@
   // The alerts under way that name this topic (the shortcut « Alertes (n) » of the Résumé); undefined while unknown.
   let alertsN = $state<number | undefined>(undefined);
   // The alerts of the groups name a group, which may bear the name of a topic: they do not count here. They are read on the Résumé only.
-  const GROUP_ALERTS = new Set(['stopped_with_lag', 'growing_lag', 'group_stuck', 'group_no_position', 'group_rebalancing', 'group_emptied', 'group_coordinator_lost', 'members_unbalanced']);
+  const GROUP_ALERTS = new Set(['stopped_with_lag', 'growing_lag', 'group_stuck', 'group_no_position', 'group_rebalancing', 'group_member_lagging', 'group_emptied', 'group_coordinator_lost', 'members_unbalanced']);
 
   $effect(() => {
     const [c, n, d, th] = [cluster, name, at, filOn ? periodColumns(win) : null];

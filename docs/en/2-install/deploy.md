@@ -28,7 +28,7 @@ docker run -p 8090:8090 \
   -v koncierge-data:/var/lib/koncierge koncierge
 ```
 
-The configuration must listen on `0.0.0.0` (`server.listen: 0.0.0.0:8090`), which is not local: ask for `auth.mode: local` or `ldap`,
+The configuration must listen on `0.0.0.0` (`server.listen: 0.0.0.0:8090`), which is not local: ask for `auth.mode: local`, `ldap` or `oidc`,
 else the container stops at start (unless `auth.allow_unauthenticated_network: true`, for a closed network).
 
 The image declares a health check: every 10 seconds Docker runs `koncierge healthcheck`, which reads `server.listen` and

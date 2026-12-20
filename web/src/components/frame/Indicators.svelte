@@ -18,6 +18,8 @@
   export type Indicateur = {
     id: string;
     valeur: string;
+    /** The unit set small after the figure (« constats »); absent on every other screen. */
+    unite?: string;
     libelle: string;
     tendance?: 'up' | 'down' | 'flat';
     serie?: { cells: (number | null)[]; from: number; step: number };
@@ -30,6 +32,8 @@
     detail?: string;
     /** What follows the label on the first line (a gap to the usual, a pill): drawn by the screen, inside the link. */
     suite?: Snippet;
+    /** A drawing of the tile (48 × 28 at most, an svg) in place of the micro-curve, for a screen whose figure has a shape of its own. */
+    dessin?: Snippet;
     /** The figure in compact notation (« 1,8 M »), used by a dashboard block when the full figure does not fit. */
     court?: string;
     href: string;
@@ -38,11 +42,13 @@
     valeurTestid?: string;
     /** The value is not known (collection absent or failed): the tile shows a dash, quieter, and `bulle` says why (a default reason if none). Never a zero. */
     indisponible?: boolean;
+    /** The indicator is the one the screen shows below the band (a band that chooses): marked on the tile only; the screens that do not choose leave it out. */
+    choisi?: boolean;
   };
 
   /** `bare`: the figure alone on one discreet line (value, label, detail), without frame, background, icon or curve; for a figure a tile of the screen carries (default: the tile). */
   /** `compact`: inside a dashboard block, the tiles without frame nor padding (the block is the frame). */
-  let { items, testid = 'indicators', bare = false, compact = false }: { items: Indicateur[]; testid?: string; bare?: boolean; compact?: boolean } = $props();
+  let { items, testid = 'indicators', bare = false, compact = false, minTile }: { items: Indicateur[]; testid?: string; bare?: boolean; compact?: boolean; /** The narrowest a tile may get before the band folds in two rows (default: the band's 150 px); for a screen whose tiles carry long text. */ minTile?: number } = $props();
   // A label « name · what it adds » (« consumer groups · dont 4 à traiter ») keeps its name in the head of the tile and
   // gives the rest to the sub-line when the indicator has no detail of its own: the head of a 150 px tile cuts what is long.
   const cutLabel = (it: Indicateur): [string, string] => {
@@ -108,7 +114,7 @@
 </nav>
 {:else}
 <div class="fitbox" class:on={compact} bind:clientWidth={room.w} bind:clientHeight={room.h}>
-<Band n={items.length || 1} {cols} role="navigation" label={t('frame.indicators.label')} {testid} class={compact ? 'indicateurs compact' : 'indicateurs'}>
+<Band n={items.length || 1} {cols} min={minTile} role="navigation" label={t('frame.indicators.label')} {testid} class={compact ? 'indicateurs compact' : 'indicateurs'}>
   {#each items as it (it.id)}
     {@const f = fitOf(it)}
     {@const off = !!it.indisponible}
@@ -134,6 +140,7 @@
       niveau={off ? undefined : it.niveau}
       state={off ? 'none' : undefined}
       value={f ? f.text : it.valeur}
+      unit={off ? undefined : it.unite}
       nocap={!!f && !f.label}
       fitStyle={f ? fitStyle(f) : undefined}
       fitLayout={f?.curve}
@@ -142,11 +149,12 @@
       valueTip={off ? undefined : bubble(it, f)}
       subTitle={off ? (it.bulle ?? t('frame.indicator.unavailable')) : undefined}
       subTestid={it.detail !== undefined ? `${it.testid}-detail` : undefined}
+      chosen={it.choisi}
       href={it.href}
       goLabel={it.libelle}
       {label}
       {sub}
-      draw={curve ? curveDraw : undefined}
+      draw={off ? undefined : curve ? curveDraw : it.dessin}
     />
   {/each}
 </Band>

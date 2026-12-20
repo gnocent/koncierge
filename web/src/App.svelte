@@ -37,7 +37,7 @@
 
   // The standalone views: they have their own Screen, the generic one does not wrap them.
   const ownScreen = new Set(['bricks', 'settings', 'courriers', 'home', 'login', 'konciergeHealth', 'konciergeRights', 'audit', 'dashboardGlobal']);
-  const clusterViews = new Set(['cluster', 'rack', 'machine', 'broker', 'dashboard', 'flow', 'org', 'topic', 'group', 'journal', 'events', 'compare', 'alerts', 'moves', 'operations', 'versions', 'spread', 'replays', 'messages', 'approvals', 'security', 'schemas', 'connect', 'connector', 'streams', 'stream']);
+  const clusterViews = new Set(['cluster', 'rack', 'machine', 'broker', 'dashboard', 'flow', 'org', 'topic', 'group', 'journal', 'events', 'compare', 'alerts', 'moves', 'operations', 'versions', 'spread', 'replays', 'messages', 'cleanup', 'approvals', 'checks', 'security', 'schemas', 'connect', 'connector', 'streams', 'stream']);
   const signedIn = $derived(session.loaded && !session.needsLogin);
   const r = $derived(router.route);
 

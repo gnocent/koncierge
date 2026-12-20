@@ -13,8 +13,8 @@ import (
 )
 
 // Step 0a of the lot C2a of the v30: what Kafka answers to DescribeConfigs with the synonyms and the type, on a
-// real cluster (recette/pass-topics.sh plays 3.9.2 and 4.4.0). The facts are logged as "fact: ..." lines and
-//; no assertion on the version, only on what the plan relies on:
+// real cluster (recette/pass-topics.sh plays 3.9.2 and 4.4.0). The facts are logged as "fact: ..." lines,
+// with no assertion on the version, only on what the plan relies on:
 // the synonyms and the type are answered, and the chain of a topic setting starts with the override.
 //
 // The separator of MirrorMaker 2 is not played: the bench has no MirrorMaker; the plan keeps the names by

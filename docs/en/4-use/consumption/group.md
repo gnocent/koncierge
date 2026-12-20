@@ -27,6 +27,23 @@ The page of one group; the reading of one topic by the group opens under it. Six
 - **History**: commits (Bars or Table), rebalances in full (Ribbon) and events; the exact dates come from the internal offsets
   topic when Koncierge may read it, otherwise from the captures, and the screen says which.
 
+## Epoch and target (consumer protocol)
+
+On a group of the `consumer` protocol (Kafka 4.x), the **Members** pane shows one card per member: its **epoch** against the
+epoch of the group, and its **target**, the assignment the group decided for it. Three kinds of partition: held and kept, **to
+give up** (held, no longer in the target) and **awaited** (in the target, not yet received). The epoch rail puts the members
+behind to the left of the epoch of the group; the status line and the summary say the epoch, and the Balance tile says the
+partitions without a member.
+
+A member that stays behind the epoch of its group for more than a minute raises `group_member_lagging` (To watch): the verdict
+becomes "To watch" and "What to do?" names the member, with a "Member ↗" shortcut. A normal rebalance lasts a few seconds and
+raises nothing; a member that only awaits partitions is not behind. The problem is on screen, but it does not notify by default
+(it is in `alerts.exclude`). The API gives `lagging` (member id, date of the first reading that saw it behind), and each member behind carries `to_give_up`, the partitions it must
+still give up: the broker reports it as holding only what it keeps, so this is deduced from the last assignment the collection saw it
+hold up to date, less its target (absent if Koncierge started during the move).
+
+A `classic` group or a share group has neither epoch nor target: the screen says so and draws nothing.
+
 ## Two quantities, never mixed
 
 The **age of the oldest unread** is bounded by what was observed; the upper bound stays open ("over...") rather than wrong. The

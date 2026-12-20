@@ -101,6 +101,7 @@ export function causePicto(kind: FleetAction['kind']): Picto {
     case 'stopped_with_lag':
     case 'growing_lag':
     case 'group_rebalancing':
+    case 'group_member_lagging':
     case 'group_stuck':
     case 'group_emptied':
     case 'group_no_position':

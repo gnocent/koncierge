@@ -615,13 +615,17 @@ func parseMap(s string) map[string]string {
 }
 
 // jsonMembers encodes the members of a group canonically (sorted by ID,
-// assignments with sorted keys); "" when none.
+// assignments with sorted keys); "" when none. The epoch of a member and its target assignment (Kafka 4.x)
+// are left out: they move at each reconciliation and would open an interval each time.
 func jsonMembers(members []source.Member) string {
 	if len(members) == 0 {
 		return ""
 	}
 	m := append([]source.Member(nil), members...)
 	sort.Slice(m, func(i, j int) bool { return m[i].ID < m[j].ID })
+	for i := range m {
+		m[i].MemberEpoch, m[i].Target = nil, nil
+	}
 	b, _ := json.Marshal(m)
 	return string(b)
 }

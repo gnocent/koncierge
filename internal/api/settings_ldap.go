@@ -45,6 +45,7 @@ const (
 	codeThrottled       = "throttled"                // 429
 	codeLDAPBindForeign = "ldap_bind_file_foreign"   // 422: the file of the service account is the secret of another key
 	codeDirectoryDown   = "directory_unavailable"    // 503: the directory in place cannot confirm the password
+	codeNoPassword      = "no_password"              // 403: an account of the identity provider has no password to confirm
 
 	// weakLDAPNoSuperAdmin is the kind of weakening that lifts codeLDAPNoSuper with confirm_weaker: a
 	// kind of the api, not of config.Weakenings, since it is known only after the test; the request confirms it
@@ -83,6 +84,8 @@ func (s *Server) confirmCurrent(w http.ResponseWriter, r *http.Request, password
 		writeProblem(w, http.StatusTooManyRequests, settingsProblem{Error: err.Error(), Code: codeThrottled})
 	case errors.Is(err, auth.ErrInvalid), errors.Is(err, auth.ErrUnauthenticated):
 		writeProblem(w, http.StatusForbidden, settingsProblem{Error: "the current password is not right", Code: codeBadCurrent})
+	case errors.Is(err, auth.ErrOIDCNoPassword):
+		writeProblem(w, http.StatusForbidden, settingsProblem{Error: "an account of the identity provider has no password to confirm: make this change with the rescue account", Code: codeNoPassword})
 	case errors.Is(err, auth.ErrUnavailable):
 		s.log.Warn("settings: the directory in place cannot confirm the password of a super administrator", "err", err)
 		writeProblem(w, http.StatusServiceUnavailable, settingsProblem{Error: "the directory in place cannot be asked to check the current password: try again, or sign in with the rescue account", Code: codeDirectoryDown})

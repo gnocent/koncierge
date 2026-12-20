@@ -86,7 +86,7 @@ export interface Prefs {
 
 /** Answer of GET /api/v1/session (the UI starts there) and of POST /api/v1/login. */
 export interface SessionInfo {
-  mode: 'none' | 'local' | 'ldap';
+  mode: 'none' | 'local' | 'ldap' | 'oidc';
   authenticated: boolean;
   user?: string;
   /** The role on the clusters that have none of their own for the person; absent when it has none there. */
@@ -99,6 +99,13 @@ export interface SessionInfo {
   /** The rescue account is open on this server (directory mode, started with the bootstrap variable); told to a super administrator and to that account only. */
   rescue?: boolean;
   prefs?: Prefs;
+  /** OIDC mode: the address of the identity provider, told even without a session (the sign-in button names it). */
+  oidc_issuer?: string;
+  /** Signed in: how the session was opened (`oidc`, `ldap`, `local`, `rescue`), the group that gave the role, the roles per cluster and when the session ends (ms). */
+  signed_in_by?: string;
+  role_group?: string;
+  cluster_roles?: { cluster: string; role: string; group?: string }[];
+  expires_ms?: number;
   /** Absent when the assistant is off; the models of the panel, the default first. */
   assistant?: { panel: boolean; mcp: boolean; dictation?: boolean; models?: { name: string; label: string }[] };
 }

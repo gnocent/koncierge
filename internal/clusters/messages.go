@@ -81,6 +81,7 @@ func registerMessages(s *api.Server, h *handlers) {
 	s.Handle("DELETE "+base+"readings/{reading}", api.Reader, s.WhenMaskingHolds(h.readingsDelete))
 	s.Handle("GET /api/v1/clusters/{id}/topics/{name}/masking", api.Reader, h.topicMasking)
 	registerConfigRoutes(s, h)
+	registerChecks(s, h)
 }
 
 // canRead says whether the caller may see the contents of the topics: an

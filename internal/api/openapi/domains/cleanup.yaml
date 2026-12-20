@@ -1,0 +1,110 @@
+paths:
+  /api/v1/clusters/{id}/cleanup:
+    get:
+      summary: The topics and the consumer groups that no longer serve
+      description: >-
+        Read-only, from the collection alone (nothing is asked of the cluster). Each candidate says why, since when
+        and what removing it would give back. A topic is `never_written`, `empty` (no message kept any more),
+        `idle` (no write for `idle_days`, messages remain) or `no_reader` (written, read by no group, with the
+        safeguards of the problem of that name; a reader that uses no consumer group, with manual assignment, Flink or
+        Spark, is invisible to Koncierge, so a `no_reader` is to be confirmed before any deletion); the first reason that applies is kept. A group is `no_members`
+        (no member and no commit for `idle_days`). Nothing is judged on an unknown fact: offsets not read, a write
+        date not settled, an observation shorter than `idle_days` with no write seen. Only the topics of the user
+        nature are judged. Largest disk first, unknown sizes last, then by name.
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: idle_days
+          in: query
+          description: Days without activity after which a topic or a group is idle.
+          schema: {type: integer, minimum: 1, maximum: 365, default: 30}
+      responses:
+        "200":
+          description: The candidates, their totals and what is needed to read them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CleanupReport"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    CleanupCandidate:
+      type: object
+      required: [kind, name, reason, partitions]
+      properties:
+        kind: {type: string, enum: [topic, group]}
+        name: {type: string}
+        reason:
+          type: string
+          enum: [never_written, empty, idle, no_reader, no_members]
+        since:
+          type: string
+          format: date-time
+          description: Last activity known; absent when none was observed.
+        since_at_least_days:
+          type: integer
+          description: When no activity was observed, the days since Koncierge watches the cluster.
+        partitions:
+          type: integer
+          description: Partitions of a topic, or partitions on which a group has offsets.
+        bytes:
+          type: integer
+          format: int64
+          description: Disk given back, replicas included; absent when the sizes are not collected.
+    CleanupTotal:
+      type: object
+      required: [candidates, partitions, bytes]
+      properties:
+        candidates: {type: integer}
+        partitions: {type: integer}
+        bytes: {type: integer, format: int64, description: Known sizes only.}
+    CleanupReport:
+      type: object
+      required: [candidates, totals, context, kept, kept_total]
+      properties:
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/CleanupCandidate"
+        totals:
+          allOf:
+            - $ref: "#/components/schemas/CleanupTotal"
+            - type: object
+              required: [by_reason]
+              properties:
+                by_reason:
+                  type: object
+                  additionalProperties:
+                    $ref: "#/components/schemas/CleanupTotal"
+        context:
+          type: object
+          required: [collected_at, cluster_bytes, topics_total, topics_partitions, groups_total, groups_incomplete]
+          properties:
+            offsets_retention_minutes:
+              type: integer
+              description: Kafka erases by itself the offsets of an empty group after this delay; absent when unknown.
+            observed_days: {type: integer, description: Days Koncierge has watched; absent when the start of the observation is unknown.}
+            collected_at: {type: string, format: date-time}
+            cluster_bytes: {type: integer, format: int64, description: Disk of the topics of the user nature (replicas included), known sizes only.}
+            topics_total: {type: integer, description: Topics of the user nature.}
+            topics_partitions: {type: integer, description: Partitions of those topics, not those of the consumer groups.}
+            groups_total: {type: integer, description: Consumer groups that the search judges (not the undescribed ones, nor all of them when the reading is incomplete).}
+            groups_incomplete: {type: boolean, description: The reading of the consumer groups missed some of them.}
+        kept:
+          type: array
+          description: The largest topics of the user nature that are not candidates, the largest first then by name; 50 at most.
+          items:
+            type: object
+            required: [name, partitions]
+            properties:
+              name: {type: string}
+              partitions: {type: integer}
+              bytes: {type: integer, format: int64, description: Absent when the size is not collected.}
+        kept_total: {type: integer, description: All the topics that are not candidates, listed or not.}

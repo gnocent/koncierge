@@ -64,6 +64,13 @@ type GroupRebalancing struct {
 	// Epochs are the epochs of the window, the oldest first, with the last one before it (epoch
 	// source only).
 	Epochs []EpochSample
+	// Lagging gives, for a group of the consumer protocol, each member that is behind the epoch of the target of the group or holds what
+	// is no longer in its target, with the date (Unix ms) of the first capture that saw it so without a break. Nil when no
+	// member is.
+	Lagging map[string]int64
+	// Described says that the last capture described the group: only then are its Lagging dates judged, as a group
+	// the capture did not describe (or did not list) keeps its dates but says nothing new of its members.
+	Described bool
 }
 
 // KindRebalancing: groups that rebalance too often or too long.
@@ -80,6 +87,9 @@ const (
 	// protocol). The epoch rises by 2 for a member that restarts, one when it leaves and one when
 	// it comes back, so this is five restarts: the threshold of a classic group.
 	epochGapMany = 10
+	// memberLaggingAfter: a member that stays behind the epoch of its group for this long is a member that does not
+	// converge (group_member_lagging).
+	memberLaggingAfter = 60 * time.Second
 )
 
 // emptyStayMax is how long a group may stay without member before its way back stops being a restart
@@ -261,4 +271,52 @@ func rebalanceIssue(in Input) (Issue, bool) {
 	all := names(items)
 	items, total := sortItems(items)
 	return Issue{ID: KindRebalancing, Kind: KindRebalancing, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, all), Focus: Focus{Groups: names(items)}, Items: items, Total: total, Teams: teams, Objects: objects}, true
+}
+
+// KindMemberLagging: groups of the consumer protocol with a member that stays behind the epoch of the group, or holds
+// what is no longer in its target, for memberLaggingAfter or more.
+const KindMemberLagging = "group_member_lagging"
+
+// memberLaggingIssue lists the groups with a member behind for memberLaggingAfter or more, as of the date of the reading
+// (Topology.At). A group that is in the problem group_rebalancing is left to it: the long rebalance wins. The value of an
+// item is how many of its members are so, Since the date of the first of them, and Lagging each with its date.
+func memberLaggingIssue(in Input) (Issue, bool) {
+	if in.Topology == nil || in.Topology.At <= 0 {
+		return Issue{}, false
+	}
+	now, after := in.Topology.At, memberLaggingAfter.Milliseconds()
+	var items []Item
+	for name, r := range in.Rebalancing {
+		if len(r.Lagging) == 0 || !r.Described {
+			continue
+		}
+		if s, ok := in.RebalancesOf(name); ok && s.Over {
+			continue
+		}
+		var held map[string]int64
+		var first int64
+		for id, since := range r.Lagging {
+			if now-since < after {
+				continue
+			}
+			if held == nil {
+				held = map[string]int64{}
+			}
+			held[id] = since
+			if first == 0 || since < first {
+				first = since
+			}
+		}
+		if held != nil {
+			items = append(items, Item{Name: name, Value: int64(len(held)), Since: first, Lagging: &held})
+		}
+	}
+	if len(items) == 0 {
+		return Issue{}, false
+	}
+	teams := in.ownersOf(KindMemberLagging, nameSeq(items))
+	objects := in.objectsOf(items)
+	all := names(items)
+	items, total := sortItems(items)
+	return Issue{ID: KindMemberLagging, Kind: KindMemberLagging, Severity: Warn, Levels: ObjLevels(ObjGroup, LevelWarn, all), Focus: Focus{Groups: names(items)}, Items: items, Total: total, Teams: teams, Objects: objects}, true
 }

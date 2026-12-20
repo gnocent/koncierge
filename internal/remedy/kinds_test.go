@@ -48,8 +48,8 @@ func TestEveryGenreHasItsEntriesAndEveryEntryIsAGenre(t *testing.T) {
 			t.Errorf("%s is in the catalog of the remedies and is not a genre of the diagnosis", k)
 		}
 	}
-	if n := len(Kinds()); n != 59 {
-		t.Errorf("%d genres, the plan counts 59", n)
+	if n := len(Kinds()); n != 60 {
+		t.Errorf("%d genres, the plan counts 60", n)
 	}
 }
 

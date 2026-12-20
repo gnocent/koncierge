@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 // SessionInfo answers GET /api/v1/session (the UI starts there) and a
 // successful login.
 type SessionInfo struct {
-	Mode          string    `json:"mode"` // none, local, ldap: none shows a warning banner
+	Mode          string    `json:"mode"` // none, local, ldap, oidc: none shows a warning banner
 	Authenticated bool      `json:"authenticated"`
 	User          string    `json:"user,omitempty"`
 	Role          auth.Role `json:"role,omitempty"`
@@ -33,9 +34,51 @@ type SessionInfo struct {
 	CSRF    string `json:"csrf,omitempty"`  // X-CSRF-Token of state-changing requests
 	Prefs   *Prefs `json:"prefs,omitempty"` // language and theme of the account
 	Version string `json:"version"`
+	// OIDCIssuer names the identity provider (host and path of the issuer, no scheme): in oidc mode only, signed in or not.
+	OIDCIssuer string `json:"oidc_issuer,omitempty"`
+	// What follows is for a caller with a session: how it signed in, which group gave its role (oidc only), the roles on the
+	// clusters that have their own, and the end of the session in milliseconds since the epoch, like the other dates of the API.
+	SignedInBy   string        `json:"signed_in_by,omitempty"` // oidc, ldap, local or rescue
+	RoleGroup    string        `json:"role_group,omitempty"`
+	ClusterRoles []ClusterRole `json:"cluster_roles,omitempty"`
+	ExpiresMs    int64         `json:"expires_ms,omitempty"`
 	// Assistant is absent when the assistant is off, and for a caller
 	// without a session.
 	Assistant *AssistantInfo `json:"assistant,omitempty"`
+}
+
+// ClusterRole is the role of a session on a cluster that has its own, and the group that gave it when an identity provider did.
+type ClusterRole struct {
+	Cluster string    `json:"cluster"`
+	Role    auth.Role `json:"role"`
+	Group   string    `json:"group,omitempty"`
+}
+
+// withSession adds to the answer what a session says about itself. Nothing for a caller of a server without authentication.
+func (s *Server) withSession(info *SessionInfo, u auth.User) {
+	if u.NoAuth {
+		return
+	}
+	switch {
+	case u.Rescue:
+		info.SignedInBy = "rescue"
+	default:
+		info.SignedInBy = u.Source
+	}
+	info.RoleGroup = u.RoleGroup
+	ids := make([]string, 0, len(u.Clusters))
+	for id, role := range u.Clusters {
+		if role != auth.RoleNone {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		info.ClusterRoles = append(info.ClusterRoles, ClusterRole{Cluster: id, Role: u.Clusters[id], Group: u.ClusterGroups[id]})
+	}
+	if !u.Expires.IsZero() {
+		info.ExpiresMs = u.Expires.UnixMilli()
+	}
 }
 
 // assistant is the part of SessionInfo about the assistant.
@@ -84,12 +127,16 @@ func (s *Server) rescueShown(u auth.User) bool {
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	info := SessionInfo{Mode: s.mode(), Version: buildinfo.Version}
+	if s.auth != nil {
+		info.OIDCIssuer = s.auth.OIDCIssuer()
+	}
 	if s.auth == nil {
 		info.Authenticated, info.User, info.Role = true, "anonymous", auth.RoleOperator
 	} else if u, err := s.auth.Resolve(r.Context(), r); err == nil {
 		info.Authenticated, info.User, info.Role, info.CSRF = true, u.Name, u.Role, u.CSRF
 		info.Unmasked, info.Super = u.Unmasked, u.Super
 		info.Rescue = s.rescueShown(u)
+		s.withSession(&info, u)
 		if !u.NoAuth {
 			info.Prefs = s.prefs(r, u.Name)
 		}
@@ -136,9 +183,72 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	case err != nil: // given up while waiting, or the store failed
 		s.authUnavailable(w, r, err)
 	default:
-		WriteJSON(w, http.StatusOK, SessionInfo{Mode: s.mode(), Version: buildinfo.Version, Authenticated: true,
-			User: u.Name, Role: u.Role, Unmasked: u.Unmasked, Super: u.Super, Rescue: s.rescueShown(u), CSRF: u.CSRF, Prefs: s.prefs(r, u.Name), Assistant: s.assistant()})
+		info := SessionInfo{Mode: s.mode(), Version: buildinfo.Version, Authenticated: true, OIDCIssuer: s.auth.OIDCIssuer(),
+			User: u.Name, Role: u.Role, Unmasked: u.Unmasked, Super: u.Super, Rescue: s.rescueShown(u), CSRF: u.CSRF, Prefs: s.prefs(r, u.Name), Assistant: s.assistant()}
+		s.withSession(&info, u)
+		WriteJSON(w, http.StatusOK, info)
 	}
+}
+
+// oidcErrorCode is the short code of a refused sign-in with an identity provider, the only thing the login page is told: never the text
+// of the provider nor a detail of ours (those are in the log and the audit trail).
+func oidcErrorCode(err error) string {
+	switch {
+	case errors.Is(err, auth.ErrOIDCFlow):
+		return "flow"
+	case errors.Is(err, auth.ErrOIDCState):
+		return "state"
+	case errors.Is(err, auth.ErrOIDCCancelled):
+		return "cancelled"
+	case errors.Is(err, auth.ErrOIDCProvider):
+		return "provider"
+	case errors.Is(err, auth.ErrOIDCToken):
+		return "token"
+	case errors.Is(err, auth.ErrOIDCAccount):
+		return "account"
+	case errors.Is(err, auth.ErrOIDCDenied):
+		return "denied"
+	}
+	return "failed"
+}
+
+// oidcRedirect sends the browser on, after a navigation: these two routes are reached by links, not by the UI's calls.
+func oidcRedirect(w http.ResponseWriter, r *http.Request, to string) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, to, http.StatusFound)
+}
+
+// handleOIDCStart sends the browser to the identity provider. Not behind guard: there is no session yet. Another mode has no such door.
+func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
+	if s.auth == nil || s.mode() != auth.ModeOIDC {
+		WriteError(w, http.StatusNotFound, "not_found", "no such route")
+		return
+	}
+	to, err := s.auth.Begin(w, r)
+	if err != nil {
+		s.log.Warn("oidc: sign-in not started", "err", err)
+		oidcRedirect(w, r, "/login?error="+oidcErrorCode(err))
+		return
+	}
+	oidcRedirect(w, r, to)
+}
+
+// handleOIDCCallback ends the sign-in: to the home page when the session is open, else to the login page with a short code. Finish
+// already writes the failures to the audit trail.
+func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	if s.auth == nil || s.mode() != auth.ModeOIDC {
+		WriteError(w, http.StatusNotFound, "not_found", "no such route")
+		return
+	}
+	if _, err := s.auth.Finish(r.Context(), w, r); err != nil {
+		code := oidcErrorCode(err)
+		if code == "failed" {
+			s.log.Warn("oidc: sign-in failed", "err", err)
+		}
+		oidcRedirect(w, r, "/login?error="+code)
+		return
+	}
+	oidcRedirect(w, r, "/")
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

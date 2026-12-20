@@ -18,9 +18,9 @@ at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-
 | For | Tools |
 |---|---|
 | State | `list_clusters`, `next_actions`, `cluster_status`, `list_brokers`, `broker_detail`, `broker_metrics`, `broker_inside`, `broker_impact`, `what_if_lost`, `restart_ready`, `versions`, `koncierge_health` |
-| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `lag_grid`, `consumer_topology`, `families`, `group_families`, `search` |
+| Topics and groups | `list_topics`, `topic_detail`, `topics_growth`, `topics_partitioning`, `list_groups`, `group_detail`, `cleanup_candidates`, `lag_grid`, `consumer_topology`, `families`, `group_families`, `search` |
 | Flow and history | `flow`, `activity`, `history` (a broker, a rack or a machine; the bytes produced into a topic), `compare` (2 to 4 series of one unit on one curve), `events`, `chronicle`, `moves`, `leadership_away` |
-| Diagnosis | `diagnose_group`, `diagnose_topic`, `remedies` |
+| Diagnosis | `diagnose_group`, `diagnose_topic`, `remedies`, `config_checks`, `morning_check` |
 | Alerts | `alerts`, `alert_channels`, `rules`, `rule_trial` (what an unsaved rule would have done), `approvals`, `audit` |
 | Rights and organization | `access`, `acls`, `quotas`, `accounts`, `teams`, `notes`, `annotations`, `operations`, `koncierge_rights` |
 | Ecosystem | `schemas`, `compatibility`, `connectors`, `connect_health`, `connector_history`, `connect_plugins`, `streams_apps`, `streams_app`, `replays` |
@@ -29,6 +29,10 @@ at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-
 | Plans (operators only) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
 
 The state tools say the level of what they return, one of `ok`, `warn`, `bad` or `mute` (Healthy, To watch, To handle, No measure), with its cause: `list_clusters`, `broker_detail`, `topic_detail`, `group_detail`, the rows of `list_topics` and `list_brokers`, and the racks of `list_brokers group_by=rack` for their object; the rows of `list_groups` as their health.
+
+`config_checks` lists the configurations found abnormal on a cluster, from the last reading (see [configuration checks](../4-use/operations/config-checks.md)). It lists 30 findings at most, the most severe first, and `findings_total` says how many there are; `skipped` is bounded the same way, with `skipped_total`. `morning_check` gives, for each cluster the person may see, its state, its alerts going on and the number of configuration findings by severity; its lists are bounded, and `issues_total`, `alerts_total` and `clusters_total` count what is not listed.
+
+`group_detail` also says, for a group of the consumer or share protocol (Kafka 4.x), its `epoch`, the `member_epoch` of each member and, for the consumer protocol, its `target` (the assignment the group decided for it, `{}` when it must give everything up). The members behind the epoch of the group come first, and `behind_epoch` counts them. For the consumer protocol, `lagging` gives the members that stay behind the epoch or hold what is no longer in their target, by member id with the date they were first seen so (live only, and each of these members says its `id`). Each member behind also gives `to_give_up`, the partitions it must still give up by topic (`{}` for none), deduced from the last assignment seen while it was up to date, less its target; absent when Koncierge started during the move. A classic group has none of these fields.
 
 ## The dashboard tools
 

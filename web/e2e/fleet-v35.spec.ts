@@ -208,3 +208,28 @@ test('the band is bounded: the fleet line and four cluster lines, a button for t
   await expect(rows).toHaveCount(5);
   expect(Math.abs((await band.boundingBox())!.height - h)).toBeLessThan(2);
 });
+
+test('the line « Configuration » of the Control tiles says the counts of the morning check, and a click on it opens the checks of the cluster', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 1500 });
+  await page.goto('/?view=controle');
+  const line = (id: string) => page.locator(`[data-testid="fleet-ctl-tile"][data-cluster="${id}"]`).getByTestId('fleet-ctl-config');
+  // `suite` has a finding to watch (min_isr_one), `wide` is sound on the six checks
+  await expect(line('suite')).toHaveAttribute('data-state', 'findings', { timeout: 60_000 });
+  await expect(line('suite').getByTestId('fleet-ctl-config-warn')).toHaveAttribute('data-n', /^[1-9]\d*$/);
+  await expect(line('suite').getByTestId('fleet-ctl-config-icon').first()).toBeVisible();
+  await expect(line('wide')).toHaveAttribute('data-state', 'clear', { timeout: 60_000 });
+  await expect(line('wide').getByTestId('fleet-ctl-config-clear')).toContainText('Aucun constat');
+  // Set CHECKS_SHOTS to keep the capture of the tile of `suite` with its line (the catalogue of the checks).
+  if (process.env.CHECKS_SHOTS) await page.locator('[data-testid="fleet-ctl-tile"][data-cluster="suite"]').screenshot({ path: 'captures/v052-controles/accueil.png' });
+  await line('suite').getByTestId('fleet-ctl-config-link').click();
+  await expect(page).toHaveURL(/\/c\/suite\/checks/);
+});
+
+test('the line « Configuration » says that the configuration is not read when the morning check fails, the tile stays whole', async ({ page }) => {
+  await page.route('**/api/v1/checks/morning', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' }));
+  await page.goto('/?view=controle');
+  const tile = page.locator('[data-testid="fleet-ctl-tile"][data-cluster="suite"]');
+  await expect(tile.getByTestId('fleet-ctl-config')).toHaveAttribute('data-state', 'failed', { timeout: 60_000 });
+  await expect(tile.getByTestId('fleet-ctl-config-none')).toContainText('n’est pas lue');
+  await expect(tile.getByTestId('fleet-ctl-rates')).toBeVisible();
+});

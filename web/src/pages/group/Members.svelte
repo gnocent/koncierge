@@ -11,10 +11,14 @@
   import Icon from '../../components/Icon.svelte';
   import MemberFacts from '../../components/group/MemberFacts.svelte';
   import MemberHolders from '../../components/group/MemberHolders.svelte';
+  import EpochRail from '../../components/group/EpochRail.svelte';
+  import MemberTarget from '../../components/group/MemberTarget.svelte';
+  import TargetLegend from '../../components/group/TargetLegend.svelte';
   import type { Closed } from '../../lib/actions';
   import type { GroupDetail, GroupHolders, GroupTopic, Position, Stall } from '../../lib/api';
   import { dateTime, duration, num, timeOfDay } from '../../lib/format';
   import { clientName, holdersByMember } from '../../lib/groupClients';
+  import { groupTarget } from '../../lib/groupTarget';
   import { t, tn } from '../../lib/i18n';
   import { crossing, enc } from '../../lib/router.svelte';
   import { tip } from '../../lib/tip';
@@ -76,8 +80,20 @@
     pickMember: (id: string) => void;
   } = $props();
 
+  // Consumer protocol (Kafka 4.x) only: what each member holds against its target. Null for a classic or a share group, whose cards stay as they are.
+  // A past date has neither epoch nor target (the group tells them only live): the cards are those of today and a line says why.
+  const target = $derived(at === undefined ? groupTarget(group.group) : null);
+  const consumer = $derived(group.group.type === 'consumer');
+  // The first reading that saw a member behind: the start of what the rail tells. The cause is not known to the server.
+  const behindSince = $derived(Math.min(Infinity, ...Object.values(group.lagging ?? {})));
+  const targetOf = $derived(new Map((target?.members ?? []).map((x) => [x.id, x])));
+  const nameOfMember = (id: string) => members.find((x) => x.id === id)?.client_id ?? id;
   // The bars of the table of the members (rule 17): the lag and the partitions of a member against the largest of the group, never a figure alone.
   const mostLag = $derived(Math.max(0, ...memberStats.map((m) => m.lag), sum(orphans)));
+  // Consumer protocol: a partition that a member must still give up, or that another awaits, is not in any assignment the broker
+  // tells; it is changing hands, and the member that gives it up may still read it. The zone says so when all of them are.
+  const moving = $derived(new Set((target?.members ?? []).flatMap((x) => x.cells.filter((c) => c.kind !== 'kept').map((c) => `${c.topic}\u0000${c.partition}`))));
+  const handover = $derived(orphans.length > 0 && orphans.every((p) => moving.has(`${p.topic}\u0000${p.partition}`)));
   const mostParts = $derived(Math.max(0, ...memberStats.map((m) => m.partitions)));
   // The views of the members, the table last.
   const views = $derived([
@@ -202,15 +218,23 @@
       </div>
       {@render legendLine()}
       {#if partial}<p class="muted small partial" data-testid="group-positions-partial">{partialNote}</p>{/if}
+      {#if target}<EpochRail model={target} nameOf={nameOfMember} since={Number.isFinite(behindSince) ? behindSince : undefined} />
+      {:else if consumer && at !== undefined}<p class="muted small" data-testid="group-target-note" data-why="dated">{t('group.target.dated')}</p>
+      {:else if consumer && !members.length}<p class="muted small" data-testid="group-target-note" data-why="empty">{t('group.target.empty')}</p>
+      {:else if !consumer && !share && !streams && members.length}<p class="muted small" data-testid="group-target-note" data-why="classic">{t('group.target.classic')}</p>
+      {:else if share && members.some((x) => x.member_epoch !== undefined)}<p class="muted small" data-testid="group-target-note" data-why="share">{t('group.target.share')}</p>{/if}
+      {#if target && target.members.some((x) => !x.bar && x.cells.length)}<TargetLegend />{/if}
       {#each shownMembers as m (m.id)}
         {@const rows = ofMember.by.get(m.id) ?? []}
         <section class="panel zone" data-testid="group-member" aria-label={m.client_id}>
           <header>
+            {#if targetOf.get(m.id)}<span class="token" aria-label={t('group.target.token', { n: targetOf.get(m.id)!.token })} data-testid="group-target-token">{targetOf.get(m.id)!.token}</span>{/if}
             <h2>{m.client_id}</h2>
             <button type="button" class="act small" onclick={() => pickMember(m.id)} aria-pressed={memberPicked === m.id} aria-label={t('group.md.pick', { id: m.client_id })} data-testid="group-member-pick">{t('group.md.open')}</button>
             <span class="muted mono host">{m.client_host.replace(/^\//, '')}</span>
             {#if m.instance_id}<span class="badge" data-testid="group-member-static" data-instance={m.instance_id}>{t('action.memberRemove.static.badge', { instance: m.instance_id })}</span>{/if}
             {#if !group.clients?.unread && !group.clients?.churning && group.clients?.new?.includes(clientName(m.client_id))}<span class="badge" data-testid="group-member-new" use:tip={t('group.clients.newMember.tip', { since: dateTime(group.clients.since_ms) })}>{t('group.clients.newMember')}</span>{/if}
+            {#if share && m.member_epoch !== undefined}<span class="badge" data-testid="group-member-epoch">{t('group.target.epoch', { epoch: m.member_epoch })}</span>{/if}
             <MemberFacts member={m} leader={group.roles?.leader?.member === m.id} timeouts={group.timeouts?.[m.id]} />
             <span class="spacer"></span>
             {#if m.instance_id && shut === null && !streams && !share}
@@ -220,6 +244,7 @@
             {#if stuckIn(rows)}<span class="badge warn" data-testid="group-member-stuck">{tn('group.noAdvance', stuckIn(rows))}</span>{/if}
             <span class="total" class:late={sum(rows) > 0}>{#if sum(rows) > 0 && mostLag}<span class="barre" aria-hidden="true" data-testid="group-member-lag-bar"><i style:width={`${Math.max((sum(rows) / mostLag) * 100, 2)}%`}></i></span>{/if}{lagWords(sum(rows), rows)}</span>
           </header>
+          {#if target && targetOf.get(m.id)}<MemberTarget m={targetOf.get(m.id)!} epoch={target.epoch} nameOf={nameOfMember} />{/if}
           <MemberHolders {holders} by={holdersBy} id={m.id} instance={m.instance_id} />
           {#if rows.length}
             {@render bars(rows)}
@@ -234,14 +259,14 @@
       {/each}
       {#if members.length > shownMembers.length}<p class="muted small" data-testid="group-members-more">{tn('group.membersMore', members.length - shownMembers.length)}</p>{/if}
       {#if orphans.length}
-        <section class="panel zone orphans" data-testid="group-orphans" aria-label={t('group.orphans')}>
+        <section class="panel zone orphans" data-testid="group-orphans" data-handover={handover ? '' : undefined} aria-label={t(handover ? 'group.handover' : 'group.orphans')}>
           <header>
-            <h2>{t('group.orphans')}</h2>
+            <h2>{t(handover ? 'group.handover' : 'group.orphans')}</h2>
             <span class="spacer"></span>
             <span class="muted small">{tn('unit.partitions', orphans.length)}</span>
             <span class="total" class:late={sum(orphans) > 0}>{#if sum(orphans) > 0 && mostLag}<span class="barre" aria-hidden="true" data-testid="group-orphans-lag-bar"><i style:width={`${Math.max((sum(orphans) / mostLag) * 100, 2)}%`}></i></span>{/if}{lagWords(sum(orphans), orphans)}</span>
           </header>
-          <p class="muted small why">{t('group.orphansHelp')}</p>
+          <p class="muted small why">{t(handover ? 'group.handoverHelp' : 'group.orphansHelp')}</p>
           {@render bars(orphans)}
         </section>
       {/if}
@@ -311,6 +336,18 @@
   .zone {
     padding: var(--s2) var(--s3) var(--s2);
     min-width: 0;
+  }
+  .token {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.6em;
+    height: 1.6em;
+    border-radius: 50%;
+    font-size: var(--t1);
+    font-weight: 600;
+    color: var(--accent);
+    background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--accent) 22%, var(--surface)));
+    border: 1px solid var(--accent-ring);
   }
   .zone header {
     display: flex;

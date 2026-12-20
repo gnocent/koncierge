@@ -871,6 +871,7 @@ export const fr = {
   'tab.operations': 'Opérations',
   // L'onglet Approvals (7b).
   'tab.approvals': 'Approbations',
+  'band.off.checks': 'Les contrôles lisent le dernier relevé : la date ne s’applique pas ici.',
   'band.off.approvals': 'Les demandes se suivent au présent : la date ne s’applique pas ici.',
   'issue.move_paused': 'Réassignation en pause : {reason}',
   'issue.move_paused.help': 'Aucun nouveau lot ne part et le throttle reste posé. Reprenez ou annulez depuis l’écran des réassignations.',
@@ -881,6 +882,8 @@ export const fr = {
   'tab.security': 'Sécurité',
   'band.off.security': 'La sécurité se lit au présent : la date ne s’applique pas ici.',
   'tab.replays': 'Rejeux',
+  'tab.cleanup': 'Ménage',
+  'band.off.cleanup': 'Le ménage se lit au présent : la date ne s’applique pas ici.',
   'band.off.replays': 'Les rejeux se suivent au présent : la date ne s’applique pas ici.',
   'tab.schemas': 'Schémas',
   'band.off.schemas': 'Les schémas se lisent au registre, au présent : la date ne s’applique pas ici.',
@@ -1074,6 +1077,9 @@ export const fr = {
   // v16, piste R : groupes qui se rééquilibrent trop souvent ou trop longtemps.
   'issue.group_rebalancing.one': '{n} consumer group aux rééquilibrages répétés',
   'issue.group_rebalancing.other': '{n} consumer groups aux rééquilibrages répétés',
+  'issue.group_member_lagging.one': '{n} consumer group avec un membre en retard sur l’époque',
+  'issue.group_member_lagging.other': '{n} consumer groups avec un membre en retard sur l’époque',
+  'issue.group_member_lagging.help': 'Un membre d’un consumer group du protocole consommateur (Kafka 4) reste derrière l’époque du groupe, ou tient encore une partition qui n’est plus dans sa cible, depuis au moins une minute. Un rééquilibrage normal dure quelques secondes : au-delà, le client ne rend pas ce qu’il doit rendre.',
   'issue.group_rebalancing.help': 'Au moins 5 rééquilibrages en 1 h (10 changements d’affectation pour un consumer group du protocole consommateur, KIP-848 : un redémarrage en fait 2), ou un de plus de 5 min, ou un consumer group qui n’arrive pas à se stabiliser : ses consommateurs redémarrent ou perdent leur place en boucle, et le consumer group lit peu pendant ce temps.',
   // v16, piste C (front) : topic muet (problème producer_silent, badge de la colonne Santé).
   'issue.producer_silent.one': '{n} topic muet',
@@ -2328,6 +2334,7 @@ export const en: Record<keyof typeof fr, string> = {
   'tab.operations': 'Operations',
   // The Approvals tab (7b).
   'tab.approvals': 'Approvals',
+  'band.off.checks': 'The checks read the latest reading: the date does not apply here.',
   'band.off.approvals': 'The requests are followed in the present: the date does not apply here.',
   'issue.move_paused': 'Reassignment paused: {reason}',
   'issue.move_paused.help': 'No new lot goes and the throttle stays on. Resume or cancel from the screen of the reassignments.',
@@ -2338,6 +2345,8 @@ export const en: Record<keyof typeof fr, string> = {
   'tab.security': 'Security',
   'band.off.security': 'Security is read in the present: the date does not apply here.',
   'tab.replays': 'Replays',
+  'tab.cleanup': 'Cleanup',
+  'band.off.cleanup': 'The cleanup is read in the present: the date does not apply here.',
   'band.off.replays': 'Replays are followed in the present: the date does not apply here.',
   'tab.schemas': 'Schemas',
   'band.off.schemas': 'Schemas are read from the registry, in the present: the date does not apply here.',
@@ -2531,6 +2540,9 @@ export const en: Record<keyof typeof fr, string> = {
   // v16, track R: groups that rebalance too often or too long.
   'issue.group_rebalancing.one': '{n} consumer group with repeated rebalances',
   'issue.group_rebalancing.other': '{n} consumer groups with repeated rebalances',
+  'issue.group_member_lagging.one': '{n} consumer group with a member behind the epoch',
+  'issue.group_member_lagging.other': '{n} consumer groups with a member behind the epoch',
+  'issue.group_member_lagging.help': 'A member of a consumer group of the consumer protocol (Kafka 4) stays behind the epoch of the group, or still holds a partition that is no longer in its target assignment, for at least a minute. A normal rebalance lasts a few seconds: beyond that, the client does not hand back what it must.',
   'issue.group_rebalancing.help': 'At least 5 rebalances in 1 h (10 assignment changes for a consumer group of the consumer protocol, KIP-848: one restart makes 2), or one longer than 5 min, or a consumer group that cannot settle: its consumers restart or lose their place in a loop, and the consumer group reads little meanwhile.',
   // v16, track C (front): silent topic (problem producer_silent, badge of the Health column).
   'issue.producer_silent.one': '{n} silent topic',

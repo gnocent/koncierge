@@ -59,6 +59,8 @@
 # date in the past has its readings.
 # `topics30` is the preset topics30 (topics-c2.spec.ts): one topic for each verdict of the effective retention, one of 96 partitions, an empty one,
 # the technical topics (Streams, Connect, MirrorMaker 2, others) and long names; replayed over 15 minutes in 30 s, open to actions (no approval).
+# `drift` is the preset drift (checks.spec.ts): `small` whose brokers differ, broker 7 keeps its logs 3 days, broker 2 runs 16 I/O threads and broker 11
+# announces a listener more (EXTERNAL): the checks broker_config_differs and listeners_differ find them. It is open to no action.
 # `manual` is the preset manual (manual-assign.spec.ts): consumers that assign their partitions themselves (ledger-sink active,
 # nightly-export stopped, fraud-feed with a partition that no longer commits, legacy-loader never judged), replayed over 15 minutes
 # in 30 s so that the stopped one is past its threshold; it reads the stream of __consumer_offsets and is open to actions for their
@@ -83,6 +85,7 @@
 # lasts seconds, so that its progress by partition and « Arrêter et garder » are seen end to end (messages-progress-v29.spec.ts).
 # `closed` is a real Kafka cluster at the closed address 127.0.0.1:1: it is never read, and says why by the problem of its collection;
 # it declares no environment (environment.spec.ts reads it so). `flotte`, `perdu` and `nom-long` are the clusters of the home screen of the fleet (below); `alice` has a role on none of them.
+# `cleanup` is the preset cleanup (menage.spec.ts), replayed over 40 days: the topics and the groups that no longer serve, one case for each reason of the screen; `tidy` has nothing to clean after 10 days.
 # `banc`, `atelier` and `demo` declare an environment (production, preproduction, development); the others declare none (environment.spec.ts).
 # The settings screen (settings.spec.ts): `supa` and `supb` are the two super administrators (auth.super_admins), readers like `lecteur` and
 # nothing else, so that no other account sees the entry of the settings; server.secrets_dir is an empty folder of the temporary directory;
@@ -227,6 +230,9 @@ clusters:
     name: Wide
     sim: wide
     actions: {enabled: true}
+  - id: drift
+    name: Drift
+    sim: drift
   - id: dense
     name: Dense
     sim: dense
@@ -296,6 +302,14 @@ clusters:
     name: Kafka4Act
     sim: kafka4
     actions: {enabled: true}
+  # A group of the consumer protocol in the middle of a move of its assignment, and one at rest (members-target.spec.ts): the scene does not
+  # depend on the date. It is one cluster more in the fleet. It is replayed so that the member behind has been so for more than the minute
+  # after which it is told (group_member_lagging), without any test waiting for a real minute.
+  - id: convergence
+    name: Convergence
+    sim: convergence
+    sim_replay: 15m
+    sim_speed: 30
   # A real cluster that can never be read, at a closed address: it never has a first reading (no-reading.spec.ts).
   - id: closed
     name: Closed
@@ -590,6 +604,20 @@ clusters:
     sim_replay: 15m
     sim_speed: 30
     actions: {enabled: true, approval: [destructive]}
+  # The v50 (menage.spec.ts): the preset cleanup, replayed over 40 days in about 5 s so that the delay of 30 days can judge (what stops at
+  # the first minute is idle for 40 days at the end of the replay, and the 90 days are not yet observed). Open to actions, with no approval: the preparation of a deletion is then refused (409 approval_not_required) and nothing is deleted.
+  - id: cleanup
+    name: Cleanup
+    sim: cleanup
+    sim_replay: 960h
+    sim_speed: 200000
+    actions: {enabled: true}
+  # Nothing to clean: the demo, whose stopped group starts again at the twelfth minute, replayed over 10 days (the delay of 7 days is observed).
+  - id: tidy
+    name: Tidy
+    sim: demo
+    sim_replay: 240h
+    sim_speed: 100000
 EOF
 
 # Three days of readings of two disks that fill (broker 5 and the file system /data/broker-5 of

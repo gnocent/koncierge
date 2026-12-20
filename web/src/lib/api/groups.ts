@@ -380,6 +380,12 @@ export interface GroupMember {
   /** Its `group.instance.id` (static membership), when it has one. */
   instance_id?: string;
   assigned?: Record<string, number[]>;
+  /** Consumer or share protocol (Kafka 4.x): the epoch of the member. Absent for a classic group. */
+  member_epoch?: number;
+  /** Consumer protocol: the partitions the group has decided it must hold (topic to partitions). `{}`: it must give up everything. Absent when the group says none. */
+  target?: Record<string, number[]>;
+  /** Consumer protocol, live: what a member behind must still give up (topic to partitions, `{}`: nothing), deduced from the last assignment the collection saw it hold up to date. Present only for a member behind; absent for a member up to date, and when that is not known (Koncierge started during the move). */
+  to_give_up?: Record<string, number[]>;
 }
 
 /** A group's position on one partition. */
@@ -461,7 +467,20 @@ export interface TopicPositions {
 
 export interface GroupDetail extends Dated {
   summary: GroupRow;
-  group: { name: string; state: string; coordinator?: number; members: GroupMember[] | null };
+  group: {
+    name: string;
+    state: string;
+    /** `classic`, `consumer` or `share` (Kafka 4.x); absent when the broker does not say. */
+    type?: string;
+    /** The epoch of the group, consumer and share protocols. */
+    epoch?: number;
+    /** Consumer protocol: the epoch of the target assignment (under `epoch` while the target is not computed again). Absent when the broker does not say; then `epoch` stands. */
+    assignment_epoch?: number;
+    coordinator?: number;
+    members: GroupMember[] | null;
+  };
+  /** Live, consumer protocol: the members that are behind, by member id, since when (ms). Absent when none is. */
+  lagging?: Record<string, number>;
   /** One page of the positions, the most behind of those whose topic holds the filter, by topic then partition. */
   positions: Position[] | null;
   /** All the positions of the group, whatever the page and the filter. */

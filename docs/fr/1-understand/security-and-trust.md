@@ -39,9 +39,9 @@ Koncierge note aussi ce qu'il refuse : une requête sans session, venue d'un aut
 
 ## Qui peut se connecter
 
-`auth.mode` vaut `none`, `local` (comptes dans Koncierge) ou `ldap` (un annuaire, les groupes donnent les rôles).
-Rôles : lecteur et opérateur, par cluster ; le super administrateur seul accède aux réglages ([premier
-lancement](../2-install/first-run.md)).
+`auth.mode` vaut `none`, `local` (comptes dans Koncierge), `ldap` (un annuaire, les groupes donnent les rôles) ou `oidc`
+(un fournisseur d'identité, les groupes donnent aussi les rôles : [connexion OIDC](../3-configure/oidc-sign-in.md)). Rôles :
+lecteur et opérateur, par cluster ; le super administrateur seul accède aux réglages ([premier lancement](../2-install/first-run.md)).
 
 Sans authentification, Koncierge refuse de démarrer sauf s'il écoute sur `127.0.0.1` (ou `::1`, `localhost`).
 Ailleurs, il faut `auth.allow_unauthenticated_network: true`, et il avertit. Avec authentification mais sans
@@ -50,7 +50,7 @@ Ailleurs, il faut `auth.allow_unauthenticated_network: true`, et il avertit. Ave
 ## Où il se connecte
 
 Seulement à ce que vous configurez : vos clusters Kafka, workers Connect, registres de schémas, agents de métriques,
-l'annuaire (LDAP), les exports (OTLP, Elasticsearch), le courrier, les webhooks et le modèle de l'assistant. Rien
+l'annuaire (LDAP), le fournisseur d'identité (OIDC), les exports (OTLP, Elasticsearch), le courrier, les webhooks et le modèle de l'assistant. Rien
 d'autre. Aucune télémétrie, aucune vérification de mise à jour, aucune police ni aucun script chargé chez un tiers.
 
 ## L'assistant

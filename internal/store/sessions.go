@@ -14,20 +14,22 @@ type Session struct {
 	CreatedMs  int64
 	LastSeenMs int64
 	ExpiresMs  int64 // absolute end
+	// Origin is the JSON of the groups that gave the roles of an OIDC sign-in (names of groups, never a token); empty for the others.
+	Origin string
 }
 
 // CreateSession stores a session.
 func (s *Store) CreateSession(ctx context.Context, se Session) error {
-	_, err := s.Meta.ExecContext(ctx, `INSERT INTO session(token_hash, user_name, csrf, created_ms, last_seen_ms, expires_ms) VALUES (?,?,?,?,?,?)`,
-		se.TokenHash, se.User, se.CSRF, se.CreatedMs, se.LastSeenMs, se.ExpiresMs)
+	_, err := s.Meta.ExecContext(ctx, `INSERT INTO session(token_hash, user_name, csrf, created_ms, last_seen_ms, expires_ms, role_origin) VALUES (?,?,?,?,?,?,?)`,
+		se.TokenHash, se.User, se.CSRF, se.CreatedMs, se.LastSeenMs, se.ExpiresMs, se.Origin)
 	return err
 }
 
 // SessionByHash returns a session (expired ones included).
 func (s *Store) SessionByHash(ctx context.Context, hash string) (Session, error) {
 	se := Session{TokenHash: hash}
-	err := s.rdb.QueryRowContext(ctx, `SELECT user_name, csrf, created_ms, last_seen_ms, expires_ms FROM session WHERE token_hash = ?`, hash).
-		Scan(&se.User, &se.CSRF, &se.CreatedMs, &se.LastSeenMs, &se.ExpiresMs)
+	err := s.rdb.QueryRowContext(ctx, `SELECT user_name, csrf, created_ms, last_seen_ms, expires_ms, role_origin FROM session WHERE token_hash = ?`, hash).
+		Scan(&se.User, &se.CSRF, &se.CreatedMs, &se.LastSeenMs, &se.ExpiresMs, &se.Origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return se, ErrNotFound
 	}

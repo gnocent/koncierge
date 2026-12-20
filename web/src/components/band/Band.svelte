@@ -4,18 +4,18 @@
   import { setContext, type Snippet } from 'svelte';
   import type { Niveau } from '../../lib/frame.svelte';
 
-  const MIN = 150;
+  const MIN_DEFAULT = 150;
   const GAP = 8;
 
-  let { n, label, testid, class: extra, role, cap, cols: fixed, style, children }: { n: number; /** The columns, when the caller measured the room (a dashboard block). */ cols?: number; style?: string; label?: string; testid?: string; class?: string; role?: string; /** The level served for the object of the sheet: no tile is graver than it (`ok`, `warn`). */ cap?: Niveau; children: Snippet } = $props();
+  let { n, min = MIN_DEFAULT, label, testid, class: extra, role, cap, cols: fixed, style, children }: { n: number; /** The narrowest a tile may get before the band folds in two rows (default 150). */ min?: number; /** The columns, when the caller measured the room (a dashboard block). */ cols?: number; style?: string; label?: string; testid?: string; class?: string; role?: string; /** The level served for the object of the sheet: no tile is graver than it (`ok`, `warn`). */ cap?: Niveau; children: Snippet } = $props();
   setContext('bandCap', () => cap);
 
   let width = $state(0);
   const cols = $derived.by(() => {
     if (fixed) return fixed;
     if (width <= 0) return n;
-    if (width < 2 * MIN + GAP) return 2;
-    return (width - (n - 1) * GAP) / n >= MIN ? n : Math.ceil(n / 2);
+    if (width < 2 * min + GAP) return 2;
+    return (width - (n - 1) * GAP) / n >= min ? n : Math.ceil(n / 2);
   });
 </script>
 
