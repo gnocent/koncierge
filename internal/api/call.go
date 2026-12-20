@@ -3,6 +3,8 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 
@@ -12,6 +14,34 @@ import (
 // internalKey marks a request run in process by Call: only code of this
 // binary can set it, never a client.
 type internalKey struct{}
+
+// batchKey carries the batch and the source of the writes made under a context.
+type batchKey struct{}
+
+type batchVal struct{ batch, source string }
+
+// NewBatchID is a fresh random identifier of a batch of writes.
+func NewBatchID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// WithBatch marks the writes made under ctx as one batch from source
+// ("assistant", "mcp" or "ui").
+func WithBatch(ctx context.Context, batch, source string) context.Context {
+	return context.WithValue(ctx, batchKey{}, batchVal{batch, source})
+}
+
+// BatchOf is the batch and the source of the writes of r. A request that
+// carries none is an ordinary request of the interface: a batch of its own,
+// source "ui".
+func BatchOf(r *http.Request) (batch, source string) {
+	if v, ok := r.Context().Value(batchKey{}).(batchVal); ok {
+		return v.batch, v.source
+	}
+	return NewBatchID(), "ui"
+}
 
 // Call runs a request through the routes, in process, on behalf of u: an
 // assistant tool asks what the screens ask, under the same guard. The role

@@ -20,11 +20,18 @@
   import Search from './Search.svelte';
   import HealthBadge from './HealthBadge.svelte';
   import DraftTray from './compose/DraftTray.svelte';
+  import { dashboard, scopeKey, refreshDashboard } from '../lib/dashboard.svelte';
 
   const cluster = $derived(router.route.params.cluster);
   const at = $derived(router.query.get('at'));
   // The v34 frame: the header is line 1, with the five domains (the screen in view says which one is lit).
   const domaine = $derived(screenOf(router.route.name, router.query, router.route.params)?.domaine);
+
+  // The star of the personal dashboard: shown once the person has a board somewhere; in a cluster without one it leads to the empty board.
+  const starOn = $derived(router.route.name === (cluster ? 'dashboard' : 'dashboardGlobal'));
+  $effect(() => {
+    if (session.info) void refreshDashboard();
+  });
 
   let passwordOpen = $state(false);
   let tokensOpen = $state(false);
@@ -118,6 +125,19 @@
   <Domains {cluster} courant={domaine} offre={cluster ? offreOf(cluster) : {}} alertCount={frameCounts.alertCount} pending={info?.pending_approvals ?? 0} />
   <Search {cluster} />
   <div class="spacer"></div>
+  {#if dashboard.scopes.length > 0}
+    <a
+      class="star"
+      class:act={starOn}
+      href={cluster ? `/c/${enc(cluster)}/dashboard` : '/dashboard'}
+      aria-current={starOn ? 'page' : undefined}
+      aria-label={cluster ? t('dashboard.star.cluster', { cluster: current }) : t('dashboard.star.global')}
+      use:tip={cluster ? t('dashboard.star.cluster', { cluster: current }) : t('dashboard.star.global')}
+      data-testid="dashboard-star"
+    >
+      <CurveIcon name="star" size={22} testid="header-picto" />
+    </a>
+  {/if}
   {#if session.info?.assistant?.panel}
     <button class="assist" aria-pressed={assistant.open} onclick={() => assistant.toggle()} data-testid="assistant-toggle">{t('assistant.title')}</button>
   {/if}
@@ -417,6 +437,16 @@
     background: color-mix(in srgb, var(--warn) 22%, var(--surface));
     border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
     color: var(--warn-ink);
+  }
+  .star {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 50%;
+  }
+  .star.act {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent-ring);
   }
   .journal,
   .assist {

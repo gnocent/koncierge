@@ -31,6 +31,10 @@
     testid,
     rowTestid,
     rowTitle,
+    corner,
+    nocap = false,
+    fitStyle,
+    fitLayout,
   }: {
     /** The label of line 1: a snippet when it carries its own help. */
     label: Snippet;
@@ -56,6 +60,13 @@
     testid?: string;
     rowTestid?: string;
     rowTitle?: string;
+    /** An action in the corner (a pin): shown on hover or focus of the tile, above the stretched link. */
+    corner?: Snippet;
+    /** Without its first line (a dashboard block says the label in its title). */
+    nocap?: boolean;
+    /** Dashboard block: the measured size of the figure and of the curve (CSS variables), and where the curve stands. */
+    fitStyle?: string;
+    fitLayout?: 'right' | 'below' | 'none';
   } = $props();
 
   const cap = getContext<(() => Niveau | undefined) | undefined>('bandCap');
@@ -63,18 +74,19 @@
   const shown = $derived(state ? undefined : value);
   // The figure and the sub-line stay above the stretched link (their bubbles): a click on them leads where the arrow leads.
   function lead(e: MouseEvent) {
-    if (!href || e.defaultPrevented || (e.target as Element).closest('a,button,input,select,textarea,label')) return;
+    if (!href || e.defaultPrevented || (e.target as Element).closest('a,button,input,select,textarea,label,.corner')) return;
     (e.currentTarget as Element).querySelector('a.go')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, button: e.button }));
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div onclick={lead} class="tile {state ? '' : (niveau ?? '')}" class:none={state === 'none'} class:error={state === 'error'} data-testid={testid} data-niveau={state ? undefined : niveau} data-indisponible={state === 'none' ? 'true' : undefined}>
-  <div class="cap">
+<div onclick={lead} style={fitStyle} data-fit={fitLayout} class="tile {state ? '' : (niveau ?? '')}" class:none={state === 'none'} class:error={state === 'error'} data-testid={testid} data-niveau={state ? undefined : niveau} data-indisponible={state === 'none' ? 'true' : undefined}>
+  {#if !nocap}<div class="cap">
     <LevelMark niveau={state === 'none' ? 'mute' : niveau} testid={markTestid} />
     <span class="name">{@render label()}</span>
+    {#if corner}<span class="corner">{@render corner()}</span>{/if}
     {#if href}<a class="go" {href} aria-label={goLabel} title={goTitle ?? rowTitle} data-testid={goTestid}>↗</a>{/if}
-  </div>
+  </div>{/if}
   <div class="row" title={href ? undefined : rowTitle} data-testid={state ? undefined : rowTestid}>
     <div class="main">
       <b class="fig" class:lift={!!(valueTitle || valueTip)} class:dash={shown === undefined || shown === '—'} title={valueTitle} use:tip={valueTip} data-window={valueWindow} data-testid={valueTestid}>{shown === undefined ? '—' : shown}{#if shown !== undefined && unit}<small class="unit">{unit}</small>{/if}</b>
@@ -132,6 +144,21 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .corner {
+    position: relative;
+    z-index: 1;
+    margin-left: auto;
+    display: inline-flex;
+    opacity: 0;
+  }
+  .corner + .go {
+    margin-left: var(--s1);
+  }
+  .tile:hover .corner,
+  .tile:focus-within .corner,
+  .corner:has(:popover-open) {
+    opacity: 1;
   }
   .go {
     margin-left: auto;

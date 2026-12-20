@@ -204,6 +204,65 @@ func curveOf(points []series.Point, counter, low bool, width int) []CurvePoint {
 	return out
 }
 
+// curveSeries is the curve of one series over [from, to] (seconds), as the route gives it: past is true for a date
+// that is past (the route's at), which reads what was known at it. It reads the collection only.
+func (h *handlers) curveSeries(ctx context.Context, c *Cluster, kind, key string, from, to int64, past bool) ([]CurvePoint, error) {
+	points, _, err := h.curveRaw(ctx, c, kind, key, from, to, past)
+	return points, err
+}
+
+// curveRaw is curveSeries with the points of the series it rests on (held, cut at the date, the slice in progress
+// of a counter taken out), which the spread of the route reads.
+func (h *handlers) curveRaw(ctx context.Context, c *Cluster, kind, key string, from, to int64, past bool) ([]CurvePoint, []series.Point, error) {
+	counter := curveKinds[kind]
+	step := h.gridStep(c, kind, from)
+	read := from
+	if heldKinds[kind] {
+		read -= heldFor
+	}
+	b, err := c.coll.Series(ctx, kind, key, step, read, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	pts := h.framePoints(b, kind, step, from, to, past)
+	// The slice in progress of a series of 5 min holds the last measure taken in it, a few cycles perhaps: its
+	// speed is that of the time it has lasted, which the dates of the captures give.
+	var open *CurvePoint
+	if counter && step == collector.StepAgg && !past && len(pts) >= 2 && pts[len(pts)-1].T+int64(step) > h.reg.clk.Now().Unix() {
+		if open, err = c.openSliceSpeed(ctx, pts[len(pts)-2], pts[len(pts)-1]); err != nil {
+			return nil, nil, err
+		}
+		pts = pts[:len(pts)-1]
+	}
+	points := curveOf(pts, counter, lowKinds[kind], curveWidth)
+	if open != nil {
+		points = append(points, *open)
+	}
+	if scale := curveScale(kind); scale != 1 {
+		for i := range points {
+			points[i].V /= scale
+		}
+	}
+	return points, pts, nil
+}
+
+// framePoints are the points of a block of a kind read at step for the window [from, to] (seconds), cut at the date
+// (frozenEnd) and held for the kinds that are.
+func (h *handlers) framePoints(b series.Block, kind string, step int32, from, to int64, past bool) []series.Point {
+	read := from
+	if heldKinds[kind] {
+		read -= heldFor
+	}
+	end := frozenEnd(to, int64(step), past, h.reg.clk.Now())
+	pts := b.Points(read, end)
+	if heldKinds[kind] {
+		// The points of the slice in progress are cut at end, what stands for what follows goes on to the 5 min that are done.
+		holdEnd := frozenEnd(to, int64(collector.StepAgg), past, h.reg.clk.Now())
+		pts = hold(pts, from, holdEnd, holdTime(int64(step), to, end))
+	}
+	return pts
+}
+
 // curve answers one curve of a broker, a topic or a group.
 func (h *handlers) curve(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.cluster(w, r)
@@ -226,42 +285,10 @@ func (h *handlers) curve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	step := h.gridStep(c, kind, from/1000)
-	read := from / 1000
-	if heldKinds[kind] {
-		read -= heldFor
-	}
-	b, err := c.coll.Series(r.Context(), kind, key, step, read, to/1000)
+	points, pts, err := h.curveRaw(r.Context(), c, kind, key, from/1000, to/1000, q.Get("at") != "")
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
-	}
-	// A date asked with at is past: the curve of the latest reading comes with none.
-	end := frozenEnd(to/1000, int64(step), q.Get("at") != "", h.reg.clk.Now())
-	pts := b.Points(read, end)
-	if heldKinds[kind] {
-		// The points of the slice in progress are cut at end, what stands for what follows goes on to the 5 min that are done.
-		holdEnd := frozenEnd(to/1000, int64(collector.StepAgg), q.Get("at") != "", h.reg.clk.Now())
-		pts = hold(pts, from/1000, holdEnd, holdTime(int64(step), to/1000, end))
-	}
-	// The slice in progress of a series of 5 min holds the last measure taken in it, a few cycles perhaps: its
-	// speed is that of the time it has lasted, which the dates of the captures give.
-	var open *CurvePoint
-	if counter && step == collector.StepAgg && q.Get("at") == "" && len(pts) >= 2 && pts[len(pts)-1].T+int64(step) > h.reg.clk.Now().Unix() {
-		if open, err = c.openSliceSpeed(r.Context(), pts[len(pts)-2], pts[len(pts)-1]); err != nil {
-			h.s.Fail(w, r, err)
-			return
-		}
-		pts = pts[:len(pts)-1]
-	}
-	points := curveOf(pts, counter, lowKinds[kind], curveWidth)
-	if open != nil {
-		points = append(points, *open)
-	}
-	if scale := curveScale(kind); scale != 1 {
-		for i := range points {
-			points[i].V /= scale
-		}
 	}
 	out := struct {
 		Speed  bool         `json:"speed"`

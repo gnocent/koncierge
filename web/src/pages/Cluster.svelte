@@ -46,6 +46,7 @@
   import Families from './Families.svelte';
   import Connect from './Connect.svelte';
   import Schemas from './Schemas.svelte';
+  import DashboardPage from '../components/dashboard/DashboardPage.svelte';
   import Security from './Security.svelte';
   import StreamApp from './StreamApp.svelte';
   import Connector from './Connector.svelte';
@@ -445,6 +446,8 @@
     <Versions {cluster} {base} {at} {keep} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'spread'}
     <Spread {cluster} {base} {at} {keep} {register} screenId={screen?.id ?? ''} {fil} {banners} />
+  {:else if view === 'dashboard'}
+    <DashboardPage scope={cluster} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'replays'}
     <Replays {cluster} {base} {keep} screenId={screen?.id ?? ''} {fil} {banners} />
   {:else if view === 'messages'}

@@ -4,7 +4,7 @@ This page answers: what can an assistant do through Koncierge's MCP server?
 
 The MCP server is optional and off by default (`assistant.mcp: true`). The same catalogue of tools serves the chat panel and `/mcp`. Tools act with the
 rights of the person who calls: a cluster where the person has no role does not exist for it. **They prepare, the person decides**: no tool
-executes anything. Every call goes to the audit trail (`assistant.tool`).
+acts on a cluster. The `dashboard_*` tools write only the personal dashboard of the person, and each write can be undone. Every call goes to the audit trail (`assistant.tool`).
 
 ## The server
 
@@ -29,6 +29,19 @@ at most reader, naming the person on each request in the `X-Koncierge-On-Behalf-
 | Plans (operators only) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
 
 The state tools say the level of what they return, one of `ok`, `warn`, `bad` or `mute` (Healthy, To watch, To handle, No measure), with its cause: `list_clusters`, `broker_detail`, `topic_detail`, `group_detail`, the rows of `list_topics` and `list_brokers`, and the racks of `list_brokers group_by=rack` for their object; the rows of `list_groups` as their health.
+
+## The dashboard tools
+
+They read or write the personal dashboard of the person of the token, never a cluster. Each write can be undone.
+
+| Tool | What it does |
+|---|---|
+| `dashboard_read` | Reads the blocks of the dashboard (what each shows, under which form), their layout, and the forms with their sizes. |
+| `dashboard_set_block` | Adds or changes a block. |
+| `dashboard_move` | Moves a block to another place in the order. |
+| `dashboard_resize` | Resizes a block, within the bounds of its form. |
+| `dashboard_remove` | Removes a block. |
+| `dashboard_undo` | Undoes the last set of changes: all those of one message to the assistant, of one MCP request, or one gesture made in the page. A platform access has `dashboard_read` only. |
 
 A plan tool returns the same preview as the API and the link to the filled form: the person checks and confirms in Koncierge, where an
 approval applies if the cluster asks for one. Plans are kept one hour in memory. Names and notes written by third parties are read as data,

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"koncierge/internal/dashboard"
 )
 
 // The charts of the answers of the panel. The model never gives a value to draw: a tool
@@ -52,8 +54,11 @@ type Chart struct {
 	To   int64 `json:"to,omitempty"`
 	At   int64 `json:"at"`
 	// Link is the screen of the curve, as the tool gave it.
-	Link   string       `json:"link,omitempty"`
-	Points []ChartPoint `json:"points,omitempty"`
+	Link string `json:"link,omitempty"`
+	// Pin is the block of a dashboard that draws this curve as it is, ready to write; absent when the curve does not
+	// translate as is (a window off the windows of a block, a rack, a machine, a topic of a group).
+	Pin    *dashboard.Block `json:"pin,omitempty"`
+	Points []ChartPoint     `json:"points,omitempty"`
 	// Series is a compared curve: two to four series of one unit on one axis, Points then empty. A descriptor
 	// with Points only is the curve of one measure, as the conversations already stored hold it. For a compared
 	// curve Measure, Object and Cluster are set only when every series has the same, and Link when they share one.

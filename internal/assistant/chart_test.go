@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
 	"koncierge/internal/config"
+	"koncierge/internal/dashboard"
 )
 
 var chartID = regexp.MustCompile(`"chart_id":"([a-z0-9]{4})"`)
@@ -848,5 +850,47 @@ func TestBrokerDetailLeadersByTopic(t *testing.T) {
 		if len(bin.all()) != 0 || m["chart_id"] != nil {
 			t.Errorf("%s: %d charts", name, len(bin.all()))
 		}
+	}
+}
+
+// A curve of history carries the block that pins it only when it translates as is.
+func TestPinOf(t *testing.T) {
+	const h = int64(3600e3)
+	win := func(d int64) (int64, int64) { return 1e12 - d, 1e12 }
+	for _, c := range []struct {
+		name, measure, object string
+		span                  int64
+		toGiven, topicGiven   bool
+		window                string // empty: no pin
+	}{
+		{"24h lag", "group_lag", "g", 24 * h, false, false, "24h"},
+		{"1h within 10 %", "topic_size", "t", h + h/20, false, false, "1h"},
+		{"default 6h", "group_lag", "g", 6 * h, false, false, ""},
+		{"to given", "group_lag", "g", 24 * h, true, false, ""},
+		{"group_topic_lag", "group_topic_lag", "g", 24 * h, false, false, ""},
+		{"group_read with a topic", "group_read", "g", 24 * h, false, true, ""},
+		{"group_read of a single topic", "group_read", "g", 24 * h, false, false, "24h"},
+		{"broker_disk 7d", "broker_disk", "1", 7 * 24 * h, false, false, "7d"},
+		{"15d", "topic_rate", "t", 15 * 24 * h, false, false, "15d"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			from, to := win(c.span)
+			got := pinOf(c.measure, c.object, "demo", from, to, !c.toGiven, !c.topicGiven)
+			if c.window == "" {
+				if got != nil {
+					t.Fatalf("want no pin, got %+v", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("no pin")
+			}
+			obj := map[string]string{"g": "group", "t": "topic", "1": "broker"}[c.object]
+			want := dashboard.Block{Form: "line", Clusters: []string{"demo"}, Object: obj,
+				Select: dashboard.Selection{Mode: "names", Names: []string{c.object}}, Measure: c.measure, Reduce: "each", Window: c.window}
+			if !reflect.DeepEqual(*got, want) {
+				t.Errorf("got %+v, want %+v", *got, want)
+			}
+		})
 	}
 }

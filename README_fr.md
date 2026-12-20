@@ -19,9 +19,10 @@ Un cluster Kafka est vivant. Les messages arrivent, traversent les brokers, s'ac
 prennent du retard puis le rattrapent, des partitions changent de leader, des disques se remplissent. Koncierge le montre
 ainsi, et il sait ce qui mérite votre attention.
 
-<p align="center"><img src="docs/assets/flow-group-fr.png" alt="Le flux d'un consumer group : ses producteurs, son topic, les brokers qui le portent et ses deux membres"></p>
+<p align="center"><img src="docs/assets/flux-fr.gif" alt="Le flux des messages, des producteurs aux topics puis aux consumer groups, animé au débit réel"></p>
 
-<p align="center"><i>Le flux d'un consumer group, animé au débit réel : ses producteurs, son topic, les brokers qui le portent et ses deux membres.</i></p>
+<p align="center"><i>Le chemin des messages, animé au débit réel : des rubans dont la largeur dit le débit et la couleur ce qui ne va pas,
+d'une famille de topics jusqu'à la partition.</i></p>
 
 ## Pourquoi Koncierge
 
@@ -59,34 +60,18 @@ Pensé pour ceux qui exploitent Kafka : administrateurs, SRE et utilisateurs ava
 | Exploitation | Qu'est-ce qui va mal, ce qui s'est passé, ce qui est en cours ? |
 | Organisation | Qui possède quoi, qui peut faire quoi ? |
 
-**Le streaming, au cœur.** Le chemin des messages des producteurs aux topics puis aux consumer groups : des rubans dont la
-largeur dit le débit et la couleur ce qui ne va pas, d'une famille de topics jusqu'à la partition.
-
-<p align="center"><img src="docs/assets/flux-fr.gif" alt="Le flux des messages, des producteurs aux topics puis aux consumer groups, animé au débit réel"></p>
-
-**Un topic, dans le temps.** Ce qu'il reçoit et ce que ses consumer groups lisent, le retard étant l'écart entre les deux ; qui le lit,
-partition par partition, et à quel point il est rempli. Un seul dessin, un seul axe de temps.
+**Un seul dessin dans le temps, pour chaque objet.** Pour un topic : ce qu'il reçoit et ce que ses consumer groups lisent, le retard
+étant l'écart entre les deux ; qui le lit, partition par partition, et à quel point il est rempli. Le même dessin existe pour un
+consumer group, un broker, un rack et une machine.
 
 <p align="center"><img src="docs/assets/topic-fil-fr.png" alt="La première vue d'un topic : débits produit et lu dans le temps avec le retard entre les deux, ses consumer groups, ses partitions et sa taille"></p>
-
-**Un consumer group, dans le temps.** Ce qu'il lit face à ce que ses topics reçoivent, topic par topic et membre par membre, le retard de
-chaque partition et ce qui attend d'être lu. Le même dessin, du côté du lecteur.
-
-<p align="center"><img src="docs/assets/group-fil-fr.png" alt="La première vue d'un consumer group : débits lu et produit dans le temps avec le retard entre les deux, ses topics, ses membres par machine, ses partitions et ce qui attend"></p>
-
-**Un broker, dans le temps.** Ce qu'on y écrit et ce qu'on y lit face aux autres brokers, ce qu'il coûte à sa machine, sa place dans son
-rack, et quand son disque serait plein. Le même dessin, du côté de la machine.
-
-<p align="center"><img src="docs/assets/broker-fil-fr.png" alt="L'Activité d'un broker : débits écrit et lu dans le temps face à la moyenne des brokers, les ressources de sa machine, les brokers de son rack et son disque"></p>
-
-**Un rack, une machine.** Ce que coûterait sa perte, calculé avant qu'elle arrive, et le même dessin dans le temps : ce que ses brokers
-reçoivent et servent, broker contre broker et rack contre rack, et le disque qui se remplit le premier.
-
-<p align="center"><img src="docs/assets/rack-fil-fr.png" alt="L'Activité d'un rack : ce que ses brokers écrivent et lisent dans le temps face à la moyenne des racks, chacun de ses brokers sur une même échelle, les racks côte à côte et leur disque"></p>
 
 **Demandez à l'assistant.** Une question en langage courant, une réponse avec les chiffres du cluster et un graphique.
 
 <p align="center"><img src="docs/assets/assistant-fr.gif" width="360" alt="L'assistant répond à une question avec les chiffres du cluster et un graphique"></p>
+
+**Un tableau à vous.** Dites ce que vous voulez surveiller, au clavier ou à la voix : l'assistant compose la page avec les
+mêmes dessins, bloc par bloc, et chacune de ses écritures s'annule. [Mon tableau](docs/fr/4-use/dashboard.md) dit comment.
 
 Site : <https://koncierge.dev>
 
@@ -136,15 +121,16 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.45, une bêta. La version 0.34 a été vérifiée sur un banc Docker de 12 brokers (Kafka 4.4, KRaft), un mini-banc sécurisé (SASL,
-SCRAM, TLS, ACL ; Kafka 3.9 et 4.4), un faux broker au vrai protocole et un simulateur de 100 000 partitions ; les versions 0.35 à 0.42 l'ont été par les suites de tests
-complètes (Go et interface) sur le simulateur et sur le labo Docker de 3 brokers, sans nouveau passage au banc, et les 0.43 à 0.45 par des tests
-ciblés (Go et interface). Koncierge n'a pas encore tourné sur un cluster de production : [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir.
+Version 0.46, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
+passage complet au banc de 12 brokers date de la version 0.34, et les versions depuis la 0.43 n'ont passé que des tests ciblés. Koncierge n'a pas encore tourné sur un cluster de production :
+[limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir, et les [releases](https://github.com/gnocent/koncierge/releases)
+disent ce que chaque version a apporté.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- Un tableau de bord à soi, composé avec l'assistant.
+- La dictée mains libres pour l'assistant.
+- Un ménage de ce qui ne sert plus, des contrôles de la configuration et la connexion OIDC.
 
 Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)
 pour les avis et les questions, les [issues](https://github.com/gnocent/koncierge/issues) pour les bugs.

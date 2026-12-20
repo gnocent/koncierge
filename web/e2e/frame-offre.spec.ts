@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { ecrans, OFFRES } from '../src/lib/tree';
-import { domain, screenPaths } from './frame-helpers';
+import { domain, hasLine2, screenPaths } from './frame-helpers';
 import { login } from './helpers';
 
 // What line 2 shows follows what the cluster offers (`si` of the table), proved in the DOM on every address of the table and every example.
@@ -17,7 +17,7 @@ async function entries(page: import('@playwright/test').Page): Promise<string[]>
 
 test.describe('the entries of line 2 follow the offer', () => {
   for (const p of screenPaths()) {
-    if (p.cluster === null) continue;
+    if (p.cluster === null || !hasLine2(p)) continue; // a screen without line 2 (outside a cluster, or outside the domains) has no entries to follow
     test(`${p.path} (${p.id}, ${p.compte}): the entries of its domain are those without \`si\` and the conditional ones of its example`, async ({ page }) => {
       await login(page, p.compte);
       await page.goto(p.path);

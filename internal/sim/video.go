@@ -281,6 +281,7 @@ func videoPar1() videoCluster {
 			Topics:            []TopicSpec{{Name: "__consumer_offsets", Partitions: 12, RF: 3, Compact: true, Internal: true}},
 			Groups: []GroupSpec{
 				{Name: "order-service-consumer", Topics: []string{"orders.created.v1", "orders.status-changed.v1"}, Members: 4, Hosts: 2},
+				{Name: "order-analytics-consumer", Topics: []string{"orders.created.v1", "orders.status-changed.v1"}, Members: 2}, // the third reader of orders.* (dashboard video)
 				{Name: "payment-processor-consumer", Topics: []string{"payments.authorized.v1"}, Members: 3, Hosts: 2, Behaviour: Draining, Lag: 200},
 				{Name: "fraud-scoring-consumer", Topics: []string{"payments.authorized.v1"}, Members: 4, Hosts: 2, Behaviour: Draining, Lag: 200},
 				{Name: "inventory-sync-consumer", Topics: []string{"inventory.stock-levels.v1"}, Members: 2},

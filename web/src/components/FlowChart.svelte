@@ -14,7 +14,8 @@
   import { catchView } from '../lib/catchup';
   import { stateTip, stateWord } from '../lib/groupStateText';
   import { trendView } from '../lib/lagtrendText';
-  import { num } from '../lib/format';
+  import { duration, num } from '../lib/format';
+  import { middle } from '../lib/moves';
   import { gapNodes, gapOff, ratioWords } from '../lib/flowgap';
   import { nodeMarks, pairMarks, ribbonMark } from '../lib/flowcompare';
   import {
@@ -48,6 +49,8 @@
   import { nodeFigure } from '../lib/usual';
   import { panelCurves } from '../lib/flowpanel';
   import { nodeVolume } from '../lib/volume';
+  import { fitFigure, flowColumns, labelColumn, legendLevel, placeColumns, planLabels, PLOT_MARGIN, type LabelPlan } from '../lib/flowColumns';
+  import { shortName } from '../lib/dashboardNames';
   import CurveIcon from './CurveIcon.svelte';
   import FlowPanel from './FlowPanel.svelte';
   import Rate from './Rate.svelte';
@@ -67,6 +70,8 @@
     panel = true,
     gapOpen = $bindable(false),
     mute = false,
+    columns,
+    prefix = '',
   }: {
     flow: Flow;
     href: (n: FlowNode) => string;
@@ -90,7 +95,12 @@
     gapOpen?: boolean;
     /** The collection is silent: the ribbons are greyed, their figures being the last known. */
     mute?: boolean;
+    /** `topics-groups`: only two columns, the topics on the left and their groups on the right, on the height of the box that holds the chart (a dashboard block). Absent: the whole flow. */
+    columns?: 'topics-groups';
+    /** Two columns only: this prefix is taken off the names of the topics shown (the whole name stays in the tooltip). */
+    prefix?: string;
   } = $props();
+  const uid = $props.id(); // several flow blocks on one page: their gradient ids must not collide
 
   /** A node at least this high (px) keeps its curve and its secondary indicators; a lower one keeps its name, its key figure and its state (A7). */
   const TALL = 64;
@@ -103,7 +113,34 @@
     ro.observe(box);
     return () => ro.disconnect();
   });
-  const placed = $derived(width > 0 ? placeFlow(flow, width, (s) => titleOf[s]) : null);
+  let boxH = $state(0);
+  // In two columns the labels take a fifth of the block, more when the figures under a group need it (35 % at most); a name is cut in the middle to the room it has.
+  const two = $derived(columns ? flowColumns(flow) : null);
+  const LABEL = $derived(labelColumn(width, two ? two.groups.map((n) => lagFull(n)) : []));
+  const drawn2 = $derived(two && width > 0 && boxH > 2 * PLOT_MARGIN ? placeColumns(two, boxH - 2 * PLOT_MARGIN, LABEL + 8, width - LABEL - 8) : null);
+  // Labels of each column spread by at least their height; when too many, the biggest nodes keep theirs.
+  const labels2 = $derived(
+    drawn2
+      ? Object.fromEntries(
+          (['topic', 'group'] as const).map((side) => [
+            side,
+            planLabels(drawn2.nodes.filter((n) => n.side === side), (n) => (n.h >= 26 ? n.y + n.h / 2 - 6 : n.y + n.h / 2), boxH - 2 * PLOT_MARGIN),
+          ]),
+        ) as Record<'topic' | 'group', LabelPlan>
+      : null,
+  );
+  const short = (s: string) => middle(s, Math.max(12, Math.floor((LABEL - 8) / 6.6)));
+  let legendW = $state(0);
+  const legendWords = $derived([t('flow.two.ok'), t('flow.two.warn'), t('flow.two.bad')]);
+  const legendLvl = $derived(legendLevel(legendW, t('flow.two.legend'), legendWords));
+  /** A delay in seconds: 0,2 s under a second, then 4 min 12 s style. */
+  const delayWords = (s: number) => (s < 1 ? `${s.toLocaleString(prefs.lang, { maximumFractionDigits: 1 })} s` : duration(s * 1000));
+  const lagShort = (n: FlowNode) => t('flow.two.lag', { n: num(n.lag ?? 0) });
+  function lagFull(n: FlowNode) {
+    return n.delay === undefined ? lagShort(n) : t('flow.two.lagDelay', { n: num(n.lag ?? 0), d: delayWords(n.delay) });
+  }
+  const lagWords = (n: FlowNode) => fitFigure(lagFull(n), lagShort(n), LABEL - 8);
+  const placed = $derived(width > 0 && !columns ? placeFlow(flow, width, (s) => titleOf[s]) : null);
 
   const nodes = $derived(stagesOf(flow).flat());
   const names = $derived(new Map(nodes.map((n) => [n.id, nodeName(n, flow)])));
@@ -423,6 +460,61 @@
     {/each}
   </div>
 {/if}
+{#if columns}
+  <div class="two" data-testid="flow-chart-two" bind:this={box} class:mute>
+    <div class="heads"><span class="head">{titleOf[2]}</span><span class="head">{titleOf[5]}</span></div>
+    <div class="plot" bind:clientHeight={boxH}>
+    {#if drawn2}
+      <svg width={width} height={boxH} aria-hidden="true">
+        <g transform="translate(0 {PLOT_MARGIN})">
+        {#each drawn2.ribbons as r, i (r.source + r.target)}
+          <linearGradient id="fc2-{uid}-{i}" gradientUnits="userSpaceOnUse" x1={LABEL + 8} x2={width - LABEL - 8} y1="0" y2="0">
+            <stop offset="0" class="s topic" stop-opacity="0.6" />
+            <stop offset="1" class="s {r.state || 'none'}" stop-opacity="0.6" />
+          </linearGradient>
+          <path
+            class="link2"
+            d={r.d}
+            stroke="url(#fc2-{uid}-{i})"
+            stroke-width={r.width}
+            data-testid="flow-link"
+            data-source={r.source}
+            data-target={r.target}
+            data-state={r.state}
+          />
+        {/each}
+        {#each drawn2.nodes as n (n.node.id)}
+          {@const left = n.side === 'topic'}
+          {@const cy = n.y + n.h / 2}
+          {@const both = n.h >= 26}
+          {@const ly = labels2?.[left ? 'topic' : 'group'].y.get(n.node.id)}
+          <rect class="bar {left ? 'topic' : (n.node.state ?? '')}" x={left ? LABEL : width - LABEL - 8} y={n.y} width="8" height={n.h} rx="2"><title>{nodeName(n.node, flow)}</title></rect>
+          {#if ly !== undefined}
+            {@const alone = both && Math.abs(ly - (cy - 6)) < 1}
+            <text class="lab" x={left ? LABEL - 6 : width - LABEL + 6} y={ly} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle" data-testid="flow-node" data-id={n.node.id}><title>{nodeName(n.node, flow)}</title>{short(left ? shortName(nodeName(n.node, flow), prefix) : nodeName(n.node, flow))}</text>
+            {#if alone}
+              <text class="fig {left ? '' : (n.node.state ?? '')}" x={left ? LABEL - 6 : width - LABEL + 6} y={cy + 8} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle">{#if !left}<title>{lagFull(n.node)}</title>{/if}{left ? rateWords(n.node.rate) : lagWords(n.node)}</text>
+            {/if}
+          {/if}
+        {/each}
+        {#each [['topic', true], ['group', false]] as [side, left] (side)}
+          {@const p = labels2?.[side as 'topic' | 'group']}
+          {#if p && p.more > 0}
+            <text class="fig" x={left ? LABEL - 6 : width - LABEL + 6} y={p.moreY} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle" data-testid="flow-more">{t('dashboard.more', { n: p.more })}</text>
+          {/if}
+        {/each}
+        </g>
+      </svg>
+    {/if}
+    </div>
+    <div class="legend" data-testid="flow-two-legend" bind:clientWidth={legendW} use:bubble={legendLvl ? t('flow.two.legend') : ''}>
+      {#if legendLvl === 0}<span>{t('flow.two.legend')}</span>{/if}
+      {#each ['ok', 'warn', 'bad'] as k, i (k)}
+        <span class="chip {k}" use:bubble={legendLvl === 2 ? `${t('flow.two.legend')} ${legendWords[i]}` : ''}></span>{#if legendLvl < 2}{legendWords[i]}{/if}
+      {/each}
+    </div>
+  </div>
+{:else}
 <div class="chart" data-testid="flow-chart" class:mute bind:this={box} data-mute={mute} style:height={`${placed?.height ?? 0}px`}>
   {#if placed}
     <svg style:left={`${placed.margin}px`} width={placed.inner} height={placed.height} aria-hidden="true">
@@ -613,12 +705,129 @@
     {/if}
   {/if}
 </div>
+{/if}
 {#if tip}
   <div class="tip-bubble shown" style:left={`${tip.x}px`} style:top={`${tip.y}px`} data-testid="flow-tip">{tip.text}</div>
 {/if}
 <span class="sr" aria-live="off">{num(flow.topics_total)} → {num(flow.brokers_total)} → {num(flow.groups_total)}</span>
 
 <style>
+  .two {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .two .heads {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    height: 20px;
+    flex: none;
+  }
+  .two .plot {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .two svg {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  .two .head {
+    max-width: 48%;
+    color: var(--muted);
+    font-size: var(--t1);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .link2 {
+    fill: none;
+  }
+  .two .s {
+    stop-color: var(--role-follower);
+  }
+  .two .s.topic {
+    stop-color: var(--accent);
+  }
+  .two .s.ok {
+    stop-color: var(--ok);
+  }
+  .two .s.warn {
+    stop-color: var(--warn);
+  }
+  .two .s.bad {
+    stop-color: var(--bad);
+  }
+  .two.mute .s {
+    stop-color: var(--muted);
+  }
+  .two .bar {
+    fill: var(--role-follower);
+    fill-opacity: 0.8;
+  }
+  .two .bar.topic {
+    fill: var(--accent);
+  }
+  .two .bar.ok {
+    fill: var(--ok);
+  }
+  .two .bar.warn {
+    fill: var(--warn);
+  }
+  .two .bar.bad {
+    fill: var(--bad);
+  }
+  .two .lab {
+    fill: var(--text);
+    font-size: var(--t1);
+    font-weight: 600;
+  }
+  .two .fig {
+    fill: var(--muted);
+    font-size: var(--t1);
+  }
+  .two .fig.ok {
+    fill: var(--ok-ink);
+  }
+  .two .fig.warn {
+    fill: var(--warn-ink);
+  }
+  .two .fig.bad {
+    fill: var(--bad-ink);
+  }
+  .two .legend {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 18px;
+    padding-left: 8px;
+    color: var(--muted);
+    font-size: var(--t1);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .two .chip {
+    width: 22px;
+    height: 6px;
+    margin-left: 8px;
+    border-radius: 3px;
+  }
+  .two .chip.ok {
+    background: linear-gradient(90deg, var(--accent), var(--ok));
+  }
+  .two .chip.warn {
+    background: linear-gradient(90deg, var(--accent), var(--warn));
+  }
+  .two .chip.bad {
+    background: linear-gradient(90deg, var(--accent), var(--bad));
+  }
   .columns {
     position: relative;
     height: 1.1rem;

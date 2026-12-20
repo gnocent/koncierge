@@ -370,6 +370,8 @@ export const pictos = {
     '<circle class="k w" cx="12" cy="12" r="3.2"/>' +
     `<circle class="k" cx="12" cy="12" r="1.2" fill="${indigoDark}"/>` +
     `<path stroke="${ink}" stroke-width="1.4" d="M12 1.2V4.4M12 19.6V22.8M1.2 12H4.4M19.6 12H22.8"/>`,
+  // A star, the mark of the personal dashboard.
+  star: '<path class="k" d="M12 2.2l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.1l-6 3.5 1.3-6.7-5-4.7 6.8-.8z" fill="#ffc83a"/><path d="M12 5.2l1.6 3.6" stroke="#fff8d0" stroke-width="1.4"/>',
 } satisfies Record<string, string>;
 
 /** What a curve measures, as a pictogram. */

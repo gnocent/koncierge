@@ -7,18 +7,19 @@
   const MIN = 150;
   const GAP = 8;
 
-  let { n, label, testid, class: extra, role, cap, children }: { n: number; label?: string; testid?: string; class?: string; role?: string; /** The level served for the object of the sheet: no tile is graver than it (`ok`, `warn`). */ cap?: Niveau; children: Snippet } = $props();
+  let { n, label, testid, class: extra, role, cap, cols: fixed, style, children }: { n: number; /** The columns, when the caller measured the room (a dashboard block). */ cols?: number; style?: string; label?: string; testid?: string; class?: string; role?: string; /** The level served for the object of the sheet: no tile is graver than it (`ok`, `warn`). */ cap?: Niveau; children: Snippet } = $props();
   setContext('bandCap', () => cap);
 
   let width = $state(0);
   const cols = $derived.by(() => {
+    if (fixed) return fixed;
     if (width <= 0) return n;
     if (width < 2 * MIN + GAP) return 2;
     return (width - (n - 1) * GAP) / n >= MIN ? n : Math.ceil(n / 2);
   });
 </script>
 
-<div class="band {extra ?? ''}" style:grid-template-columns="repeat({cols}, minmax(0, 1fr))" bind:clientWidth={width} {role} aria-label={label} data-testid={testid}>
+<div class="band {extra ?? ''}" style:grid-template-columns="repeat({cols}, minmax(0, 1fr))" {style} bind:clientWidth={width} {role} aria-label={label} data-testid={testid}>
   {@render children()}
 </div>
 

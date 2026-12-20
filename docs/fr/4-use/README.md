@@ -46,6 +46,7 @@ voulez des nombres.
 ## Voir aussi
 
 - [Voyager dans le temps](time-travel.md)
+- [Mon tableau](dashboard.md)
 - [L'assistant](assistant.md)
 - [L'assistant avec un modèle local](assistant-local-model.md)
 - [Dictée vocale](voice-dictation.md)

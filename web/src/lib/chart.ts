@@ -7,6 +7,7 @@ import { de, t, tk, tn } from './i18n';
 import { clusters } from './clusters.svelte';
 import { brokerDisk, level, type Level } from './limits';
 import { prefs } from './prefs.svelte';
+import type { DashboardBlock } from './api';
 
 export interface ChartPoint {
   t: number;
@@ -21,12 +22,16 @@ export interface ChartItem {
   members?: string[];
   /** The group of the objects that belong to none (the brokers with no rack): its label is empty, the card words it. */
   unnamed?: boolean;
+  /** The whole name when `label` is shortened (a dashboard block drops the prefix its title carries): kept for the tip. */
+  full?: string;
 }
 
 /** One curve of a compared curve (see Chart.series). */
 export interface ChartSeries {
   /** What tells the series from the others (object, topic, cluster, measure); empty when only the shift differs. */
   label?: string;
+  /** The whole name when `label` is shortened (see ChartItem.full). */
+  full?: string;
   cluster: string;
   object: string;
   topic?: string;
@@ -38,12 +43,16 @@ export interface ChartSeries {
   link?: string;
   /** How far above (negative: below) this series the first one is at its last point, in percent, worked out by the server. */
   gap_pct?: number;
+  /** The object has left the topology: its curve stops at its last point, and the card hatches the end. */
+  gone?: boolean;
   points?: ChartPoint[];
 }
 
 /** A chart of an answer: a curve (line), a compared curve (line with series) or a ranking in horizontal bars. */
 export interface Chart {
   id: string;
+  /** The block the « Épingler » button writes to the dashboard of its cluster (id and sizes are filled in on write). */
+  pin?: DashboardBlock;
   type: 'line' | 'bars' | 'flow';
   /** What is drawn: group_lag, topic_rate, activity_topics, brokers_disk... Empty on a compared curve whose series differ on it. */
   measure: string;
@@ -78,6 +87,8 @@ export function value(v: number, unit: string): string {
   switch (unit) {
     case 'bytes':
       return bytes(v);
+    case 'bytes/s':
+      return `${bytes(v)}/s`;
     case 'seconds':
       return duration(v * 1000);
     case 'percent':
@@ -94,6 +105,8 @@ export function short(v: number, unit: string): string {
   switch (unit) {
     case 'bytes':
       return bytes(v);
+    case 'bytes/s':
+      return `${bytes(v)}/s`;
     case 'seconds':
       return duration(v * 1000);
     case 'percent':
@@ -235,8 +248,10 @@ export function itemName(c: Chart, it: ChartItem): string {
 }
 
 /** What the tip of a bar says that its name does not: the brokers it groups. */
-export const itemTip = (c: Chart, it: ChartItem): string =>
-  it.members?.length ? `${itemName(c, it)} (${t('chart.members.tip', { ids: it.members.join(', ') })})` : itemName(c, it);
+export const itemTip = (c: Chart, it: ChartItem): string => {
+  const name = itemName(c, it.full ? { ...it, label: it.full } : it);
+  return it.members?.length ? `${name} (${t('chart.members.tip', { ids: it.members.join(', ') })})` : name;
+};
 
 /** The value of a bar: "≈ " before an estimate. */
 export const itemValue = (c: Chart, v: number): string => `${c.estimated ? '≈ ' : ''}${value(v, c.unit)}`;

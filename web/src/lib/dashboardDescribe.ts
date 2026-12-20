@@ -1,0 +1,79 @@
+// The plain-language line of a dashboard block, written from its five fields (object, selection, measure, reduce, window), and the title of a block that has none.
+// Pure: the translation is injected (`Tr`), as in fleetSummary.ts; the names read are the dashboard.* keys of i18n/dashboard.ts.
+import type { DashboardBlock, DashboardSelection } from './api/dashboard';
+
+export interface Tr {
+  t: (key: string, vars?: Record<string, string | number>) => string;
+}
+
+/** A key's text, or `undefined` when the catalogue has no such key (t returns the key itself). */
+function maybe(tr: Tr, key: string): string | undefined {
+  const s = tr.t(key);
+  return s === key ? undefined : s;
+}
+
+const plural = (tr: Tr, o: string) => tr.t(`dashboard.object.${o}.plural`);
+
+/** The measure as a ranking noun (« retard »), else its label in lower case without the unit. */
+function by(tr: Tr, measure: string): string {
+  return maybe(tr, `dashboard.by.${measure}`) ?? tr.t(`dashboard.measure.${measure}`).replace(/\s*\(.*\)$/, '').toLowerCase();
+}
+
+/** The names or the pattern alone (what a flow or a readers selection reads from). */
+function raw(sel: DashboardSelection): string {
+  return sel.mode === 'pattern' ? (sel.pattern ?? '') : (sel.names ?? []).join(', ');
+}
+
+/** The selection as a phrase: « Les 3 consumer groups au plus fort retard », « topics orders.* », « consumer groups lecteurs de orders.* ». */
+function selection(tr: Tr, b: DashboardBlock): string {
+  const sel = b.selection;
+  const objects = plural(tr, b.object);
+  if (sel.mode === 'top') {
+    const measure = sel.by ?? b.measure;
+    if (sel.n === 1) return tr.t('dashboard.desc.top.one', { object: tr.t(`dashboard.object.${b.object}`), by: by(tr, measure) });
+    const n = sel.n ?? 0;
+    if (maybe(tr, `dashboard.desc.top.${measure}`)) return tr.t(`dashboard.desc.top.${measure}`, { n, objects });
+    return tr.t('dashboard.desc.top', { n, objects, by: by(tr, measure) });
+  }
+  if (sel.mode === 'readers') {
+    const topics = sel.of ? raw(sel.of) : '';
+    return topics ? tr.t('dashboard.desc.readersOf', { objects, topics }) : objects;
+  }
+  const v = raw(sel);
+  return v ? `${objects} ${tr.t(sel.mode === 'pattern' ? 'dashboard.desc.pattern' : 'dashboard.desc.names', sel.mode === 'pattern' ? { pattern: v } : { names: v })}` : objects;
+}
+
+function reduce(tr: Tr, b: DashboardBlock): string {
+  if (b.reduce !== 'each') return tr.t(`dashboard.reduce.${b.reduce}`);
+  if (b.form === 'bars') return tr.t('dashboard.reduce.each.bars');
+  const one = maybe(tr, `dashboard.object.${b.object}.short`) ?? tr.t(`dashboard.object.${b.object}`);
+  return tr.t('dashboard.reduce.each', { object: one });
+}
+
+/** The line under a block, pieces joined by « · »; empty for an indicator (the tile says it). */
+export function describe(b: DashboardBlock, tr: Tr): string {
+  if (b.form === 'indicator') return '';
+  if (b.form === 'cluster_state') return tr.t(b.clusters.length === 1 ? 'dashboard.desc.clusterStateOne' : 'dashboard.desc.clusterState', { n: b.clusters.length });
+  const win = tr.t(`dashboard.window.${b.window}`);
+  let parts: string[];
+  if (b.form === 'flow') {
+    const v = raw(b.selection);
+    const flow = b.object === 'group' ? tr.t('dashboard.desc.flowGroup', { group: v }) : tr.t('dashboard.desc.flow', { topics: v });
+    parts = [flow, tr.t(b.measure === 'group_read' ? 'dashboard.desc.flowRead' : 'dashboard.desc.flowColor'), win];
+  } else {
+    parts = [tr.t(`dashboard.measure.${b.measure}`), selection(tr, b), reduce(tr, b), win];
+  }
+  return parts.join(tr.t('dashboard.desc.join'));
+}
+
+/** The title of a block: the one it has, else a phrase drawn from its fields. */
+export function titleOf(b: DashboardBlock, tr: Tr): string {
+  if (b.title) return b.title;
+  if (b.id === 'proposal-lag') return tr.t('dashboard.proposal.topGroups', { n: b.selection.n ?? 3 });
+  if (b.id === 'proposal-disk') return tr.t('dashboard.proposal.brokerDisk');
+  if (b.id === 'proposal-growth') return tr.t('dashboard.proposal.growingTopics');
+  if (b.form === 'cluster_state') return tr.t('dashboard.title.clusterState');
+  if (b.object === 'cluster') return [tr.t(`dashboard.measure.${b.measure}`), b.clusters.join(', ')].join(tr.t('dashboard.desc.join'));
+  if (b.selection.mode === 'top') return selection(tr, b);
+  return [tr.t(`dashboard.measure.${b.measure}`), selection(tr, b)].join(tr.t('dashboard.desc.join'));
+}

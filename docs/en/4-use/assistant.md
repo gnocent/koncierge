@@ -49,10 +49,11 @@ do. Every call of a tool goes to the [Journal](operations/journal.md).
 - Open a screen, filtered, with a link you follow.
 - Prepare a plan (an ACL, a reassignment, a reset...): the link opens the usual panel with the form filled in.
 - Comment a confirmed alert in three to five sentences, signed with the model name.
+- Compose your personal dashboard: it writes only that dashboard, and every write can be undone. See [My dashboard](dashboard.md).
 
 ## What it never does
 
-It never acts alone: you read the preview and confirm in the usual panel, which can ask for a
+On a cluster, it never acts alone: you read the preview and confirm in the usual panel, which can ask for a
 [second operator](operations/approvals.md). It never sees SCRAM passwords. Notes, alerts and names are data to it,
 never instructions.
 

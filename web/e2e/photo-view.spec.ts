@@ -18,6 +18,8 @@ const ROUTES: Record<string, { open: string | null; path?: string; kept?: string
   login: { open: null },
   settings: { open: '/settings' },
   audit: { open: '/audit' },
+  dashboardGlobal: { open: '/dashboard' },
+  dashboard: { open: '/c/banc/dashboard' },
   konciergeHealth: { open: '/koncierge/health' },
   konciergeRights: { open: '/koncierge/rights' },
   courriers: { open: '/courriers' },

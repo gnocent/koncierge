@@ -1009,7 +1009,7 @@
   {/if}
   {#if group && figures && filBand && (filOn || (!share && topic === undefined && view !== 'description' && view !== 'topics'))}
     <GroupIdentity identity={identityOf(group)} href={bandHref} />
-    <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} cap={level} />
+    <FilBand band={filBand} {figures} balanceSerie={balanceSerie} href={bandHref} live={at === undefined} usual={group.summary.usual?.read} cap={level} pin={{ cluster, group: name }} />
   {/if}
 
   {#if filOn && group}<GroupFil {pins} onSpread={(s) => (balanceSerie = s)} {flow} {group} {name} {at} {cluster} {base} {keep} margin={filMargin} selected={router.query.get('lu') || null} />{/if}

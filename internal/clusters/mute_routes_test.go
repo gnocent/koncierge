@@ -98,7 +98,7 @@ func TestEveryPageRouteAnswersWhileTheBrokersSayNothing(t *testing.T) {
 	topo := r.c.coll.Latest().Topology
 	values := map[string]string{
 		"id": "demo", "name": topo.Topics[0].Name, "topic": topo.Topics[0].Name, "group": topo.Groups[0].Name, "broker": "1", "annotation": "999999", "host": "kafka-a",
-		"partition": "0", "job": "x", "approval": "1", "subject": "x", "version": "1", "connect": "x", "connector": "x", "class": "x", "app": "x", "operation": "1", "schema": "1",
+		"partition": "0", "job": "x", "approval": "1", "subject": "x", "version": "1", "connect": "x", "connector": "x", "class": "x", "app": "x", "operation": "1", "schema": "1", "bid": "x",
 	}
 	const prefix = "GET /api/v1/clusters/{id}"
 	var paths []string

@@ -18,6 +18,8 @@ const calls = (list) => ({ role: 'assistant', content: '', tool_calls: list.map(
 const chartTools = {
   line: ['history', { cluster: 'demo', measure: 'group_lag', object: 'analytics', from: '-30m' }],
   rate: ['history', { cluster: 'demo', measure: 'topic_rate', object: 'clickstream', from: '-30m' }],
+  // The same curve over 24 h, up to now: the one that carries a pin (dashboard lot 4c).
+  pin: ['history', { cluster: 'demo', measure: 'group_lag', object: 'analytics', from: '-24h' }],
   bars: ['activity', { cluster: 'demo', of: 'topics', from: '-1h', limit: 5 }],
   groups: ['activity', { cluster: 'demo', of: 'groups', from: '-1h' }],
   // The flow from the topics to a broker (v37): the 5 topics it leads the most partitions of, the others counted. No group of the
@@ -62,6 +64,12 @@ function commentReply(messages) {
   return { message: call('cluster_status', { cluster }) };
 }
 
+// A block of the dashboard of the cluster demo (the scenario `épingle-moi`): an indicator of the partitions of the cluster.
+const directBlock = (id) => ({
+  cluster: 'demo',
+  block: { id, form: 'indicator', object: 'cluster', selection: { mode: 'names', names: ['demo'] }, measure: 'cluster_partitions', reduce: 'each', window: 'now', clusters: ['demo'] },
+});
+
 // The answer to a conversation asked of model, and how long to think before it.
 function reply(messages, model) {
   if (messages[0]?.role === 'system' && messages[0].content.includes('the comment that goes with it')) return commentReply(messages);
@@ -69,6 +77,13 @@ function reply(messages, model) {
   const asked = [...messages].reverse().find((m) => m.role === 'user')?.content.toLowerCase() ?? '';
   const slow = asked.includes('lent');
   if (last.role === 'tool') {
+    // The direct (dashboard lot 4a): two blocks placed one after the other, a long pause between them, then an answer with one
+    // link to a topic; the board stays open at the end of the answer, the link is only offered.
+    if (asked.includes('épingle-moi')) {
+      const done = messages.slice(messages.map((m) => m.role).lastIndexOf('user')).filter((m) => m.role === 'tool').length;
+      if (done === 1) return { message: call('dashboard_set_block', directBlock('live2')), wait: 'direct' };
+      return { message: say('Les deux blocs sont posés sur ton tableau. Pour le détail : [orders](/c/demo/t/orders).') };
+    }
     if (!last.content.startsWith('{')) return { message: say(`Échec : ${last.content}`) };
     // The charts: one chart, or several in one round of calls. Only for the questions about a chart: the tools that list or
     // rank (list_topics...) give a chart_id to any question, and the other answers do not place it.
@@ -103,6 +118,7 @@ function reply(messages, model) {
   }
   const q = last.content.toLowerCase();
   if (q.includes('erreur')) return null;
+  if (q.includes('épingle-moi')) return { message: call('dashboard_set_block', directBlock('live1')) };
   // Charts: a curve, bars, four at once (the answer shows three), and a marker that no tool gave.
   if (q.includes('quatre graphiques')) return { message: calls([chartTools.line, chartTools.rate, chartTools.bars, chartTools.groups]) };
   if (q.includes('graphique inconnu')) return { message: say('Voici la tendance.\n\n[[graphique:zz9q]]\n\nRien d’autre à signaler.') };
@@ -125,6 +141,7 @@ function reply(messages, model) {
   if (q.includes('flux du groupe')) return { message: call(...chartTools.flowGroup) };
   if (q.includes('flux du broker')) return { message: call(...chartTools.flowBroker) };
   if (q.includes('barres')) return { message: call(...chartTools.bars) };
+  if (q.includes('courbe à épingler')) return { message: call(...chartTools.pin) };
   if (q.includes('courbe')) return { message: call(...chartTools.line) };
   // A long answer with one link, and links a model wrote itself.
   if (q.includes('longue'))
@@ -178,6 +195,28 @@ async function stream(res, { message, chunks = 2, gap = 50, pieces }) {
   res.end('data: [DONE]\n\n');
 }
 
+// The gates: a turn waits on a gate until a request releases it, or, for safety only (not an assertion), 60 s. A gate is
+// closed again once consumed.
+const open = new Set();
+const waiting = new Map();
+function release(name) {
+  const resolve = waiting.get(name);
+  if (resolve) resolve();
+  else open.add(name);
+}
+function gate(name) {
+  if (open.delete(name)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, 60_000);
+    function done() {
+      clearTimeout(timer);
+      waiting.delete(name);
+      resolve();
+    }
+    waiting.set(name, done);
+  });
+}
+
 createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -185,6 +224,12 @@ createServer((req, res) => {
     // What serve.sh reads to know that it is this script, and not another one, that answers on the port.
     if (req.method === 'GET' && req.url === '/ready') {
       res.writeHead(200).end('fake-llm');
+      return;
+    }
+    // The release of a gate (GET /release/<name>): a turn that waits on it goes on. A release that comes first counts.
+    if (req.method === 'GET' && req.url?.startsWith('/release/')) {
+      release(decodeURIComponent(req.url.slice('/release/'.length)));
+      res.writeHead(200).end('released');
       return;
     }
     // A Schema Registry that refuses every request (v29, lot A1): `flotte` declares it, and its problem registry_unreachable is
@@ -203,7 +248,7 @@ createServer((req, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'model overloaded' } }));
       return;
     }
-    await pause(out.wait ?? 0);
+    await (typeof out.wait === 'string' ? gate(out.wait) : pause(out.wait ?? 0));
     if (asked.stream) {
       await stream(res, out);
       return;

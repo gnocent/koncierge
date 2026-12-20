@@ -6,12 +6,14 @@
   import type { Snippet } from 'svelte';
   import { t } from '../../lib/i18n';
   import Spark from '../Spark.svelte';
+  import FitSpark from './FitSpark.svelte';
   import Band from '../band/Band.svelte';
   import BandTile from '../band/BandTile.svelte';
   import CurveIcon from '../CurveIcon.svelte';
   import type { Picto } from '../../lib/pictos';
   import { tip } from '../../lib/tip';
   import type { Niveau } from '../../lib/frame.svelte';
+  import { fitIndicator, gridColumns, type IndicatorFit } from '../../lib/dashboardFit';
 
   export type Indicateur = {
     id: string;
@@ -28,6 +30,8 @@
     detail?: string;
     /** What follows the label on the first line (a gap to the usual, a pill): drawn by the screen, inside the link. */
     suite?: Snippet;
+    /** The figure in compact notation (« 1,8 M »), used by a dashboard block when the full figure does not fit. */
+    court?: string;
     href: string;
     testid: string;
     /** The identifier of the figure alone, when a spec reads it whole (the figure of a v33 counter kept its own). */
@@ -37,7 +41,8 @@
   };
 
   /** `bare`: the figure alone on one discreet line (value, label, detail), without frame, background, icon or curve; for a figure a tile of the screen carries (default: the tile). */
-  let { items, testid = 'indicators', bare = false }: { items: Indicateur[]; testid?: string; bare?: boolean } = $props();
+  /** `compact`: inside a dashboard block, the tiles without frame nor padding (the block is the frame). */
+  let { items, testid = 'indicators', bare = false, compact = false }: { items: Indicateur[]; testid?: string; bare?: boolean; compact?: boolean } = $props();
   // A label « name · what it adds » (« consumer groups · dont 4 à traiter ») keeps its name in the head of the tile and
   // gives the rest to the sub-line when the indicator has no detail of its own: the head of a 150 px tile cuts what is long.
   const cutLabel = (it: Indicateur): [string, string] => {
@@ -45,6 +50,26 @@
     return at > 0 ? [it.libelle.slice(0, at), it.libelle.slice(at + 3)] : [it.libelle, ''];
   };
   const ARROW = { up: '↑', down: '↓', flat: '→' };
+
+  // Compact: the room of the block is measured, the cells share it equally and each figure fills its cell (`dashboardFit`).
+  let room = $state({ w: 0, h: 0 });
+  const measured = $derived(compact && room.w > 0 && room.h > 0);
+  const cols = $derived(measured ? gridColumns(items.length || 1, room.w, room.h) : undefined);
+  const cell = $derived.by(() => {
+    const n = items.length || 1;
+    const c = cols ?? n;
+    const r = Math.ceil(n / c);
+    return { w: (room.w - 8 * (c - 1)) / c, h: (room.h - 8 * (r - 1)) / r };
+  });
+  const fitOf = (it: Indicateur): IndicatorFit | undefined =>
+    measured ? fitIndicator(cell.w, cell.h, it.valeur, { short: it.court, series: !!it.serie && it.serie.cells.length > 1 && !it.indisponible, label: it.libelle !== '' }) : undefined;
+  const fitStyle = (f: IndicatorFit) => `font-size:${f.font.toFixed(1)}px;--fit-dw:${f.curveW}px;--fit-dh:${f.curveH}px`;
+  // What the block does not draw (the exact figure, the trend) goes into the bubble.
+  const bubble = (it: Indicateur, f: IndicatorFit | undefined) => {
+    if (!f) return it.bulle;
+    const more = [f.abbreviated ? it.valeur : '', it.tendance && !f.trend ? `${ARROW[it.tendance]} ${t(`frame.trend.${it.tendance}`)}` : ''].filter(Boolean).join(' · ');
+    return [it.bulle, more].filter(Boolean).join(' — ') || undefined;
+  };
 </script>
 
 {#if bare}
@@ -82,30 +107,39 @@
   {/each}
 </nav>
 {:else}
-<Band n={items.length || 1} role="navigation" label={t('frame.indicators.label')} {testid} class="indicateurs">
+<div class="fitbox" class:on={compact} bind:clientWidth={room.w} bind:clientHeight={room.h}>
+<Band n={items.length || 1} {cols} role="navigation" label={t('frame.indicators.label')} {testid} class={compact ? 'indicateurs compact' : 'indicateurs'}>
   {#each items as it (it.id)}
+    {@const f = fitOf(it)}
     {@const off = !!it.indisponible}
-    {@const curve = !off && it.serie !== undefined && it.serie.cells.length > 1}
+    {@const curve = !off && it.serie !== undefined && it.serie.cells.length > 1 && (!f || f.curve !== 'none')}
     {@const [name, rest] = cutLabel(it)}
     {#snippet label()}
       {#if it.picto}<CurveIcon name={it.picto} size={14} testid="{it.testid}-icon" />{/if}{name}
     {/snippet}
     {#snippet sub()}
-      {#if it.tendance && !off}<span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>{/if}
+      {#if it.tendance && !off && (!f || f.trend)}<span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>{/if}
       {#if off}{it.bulle ?? t('frame.indicator.unavailable')}{:else if it.detail !== undefined}<span use:tip={it.detail}>{it.detail}</span>{:else if rest}<span use:tip={rest}>{rest}</span>{/if}
       {#if it.suite && !off}{@render it.suite()}{/if}
     {/snippet}
     {#snippet curveDraw()}
-      <Spark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={48} h={28} testid="{it.testid}-serie" />
+      {#if f && f.curve !== 'none'}
+        <FitSpark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={f.curveW} h={f.curveH} testid="{it.testid}-serie" />
+      {:else}
+        <Spark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={48} h={28} testid="{it.testid}-serie" />
+      {/if}
     {/snippet}
     <BandTile
       testid={it.testid}
       niveau={off ? undefined : it.niveau}
       state={off ? 'none' : undefined}
-      value={it.valeur}
+      value={f ? f.text : it.valeur}
+      nocap={!!f && !f.label}
+      fitStyle={f ? fitStyle(f) : undefined}
+      fitLayout={f?.curve}
       valueTestid={it.valeurTestid}
-      rowTitle={off ? undefined : it.bulle}
-      valueTip={off ? undefined : it.bulle}
+      rowTitle={off ? undefined : bubble(it, f)}
+      valueTip={off ? undefined : bubble(it, f)}
       subTitle={off ? (it.bulle ?? t('frame.indicator.unavailable')) : undefined}
       subTestid={it.detail !== undefined ? `${it.testid}-detail` : undefined}
       href={it.href}
@@ -116,6 +150,7 @@
     />
   {/each}
 </Band>
+</div>
 {/if}
 
 <style>
@@ -126,6 +161,65 @@
   /* The band of tiles carries no margin of its own here: the screens space it (as the strip did). */
   :global(.band.indicateurs) {
     margin-bottom: 0;
+  }
+  /* Compact: the box takes the room of the block and is measured; the band fills it, one row of cells (or two) of equal height. */
+  .fitbox.on {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  /* Compact: in a dashboard block, the block is the frame. */
+  :global(.band.indicateurs.compact) {
+    height: 100%;
+    grid-auto-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  :global(.band.indicateurs.compact .tile[data-fit]) {
+    height: 100%;
+  }
+  /* The figure takes the measured size, whole (never an ellipsis); the curve takes the measured box. */
+  :global(.band.indicateurs.compact .tile[data-fit] .fig) {
+    overflow: visible;
+    font-size: inherit;
+    line-height: 1.15;
+    text-overflow: clip;
+  }
+  :global(.band.indicateurs.compact .tile[data-fit] .main) {
+    flex: none;
+  }
+  :global(.band.indicateurs.compact .tile[data-fit] .draw),
+  :global(.band.indicateurs.compact .tile[data-fit] .draw svg) {
+    height: var(--fit-dh);
+  }
+  /* The tile's own rule fixes the svg at 48 px: in a block it follows the box the curve was given. */
+  :global(.band.indicateurs.compact .tile[data-fit] .draw svg) {
+    width: 100%;
+  }
+  :global(.band.indicateurs.compact .tile[data-fit] .draw) {
+    flex: none;
+    width: var(--fit-dw);
+  }
+  /* Beside the figure: the curve takes all the room it leaves (the measured width of the figure is below the estimate). */
+  :global(.band.indicateurs.compact .tile[data-fit='right'] .draw) {
+    flex: 1;
+    min-width: var(--fit-dw);
+    width: auto;
+  }
+  :global(.band.indicateurs.compact .tile[data-fit='below'] .row) {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+  }
+  :global(.band.indicateurs.compact .tile[data-fit='none'] .row) {
+    justify-content: center;
+    text-align: center;
+  }
+  :global(.band.indicateurs.compact .tile) {
+    padding: 0;
+    border: 0;
+    background: none;
   }
   /* Bare: the figure on one discreet line, no frame, no tile. */
   .bare {

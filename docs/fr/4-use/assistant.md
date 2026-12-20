@@ -48,10 +48,11 @@ du modèle ; le contenu des messages, jamais. Chaque appel d'outil va au [Journ
 - Ouvrir un écran, filtré, avec un lien que vous suivez.
 - Préparer un plan (une ACL, une réassignation, un reset...) : le lien ouvre le panneau habituel, formulaire déjà rempli.
 - Commenter une alerte confirmée en trois à cinq phrases, signées du nom du modèle.
+- Composer votre tableau personnel : il n'écrit que ce tableau, et chaque écriture s'annule. Voir [Mon tableau](dashboard.md).
 
 ## Ce qu'il ne fait jamais
 
-Il n'agit jamais seul : vous lisez l'aperçu et confirmez dans le panneau habituel, qui peut demander un
+Sur un cluster, il n'agit jamais seul : vous lisez l'aperçu et confirmez dans le panneau habituel, qui peut demander un
 [second opérateur](operations/approvals.md). Il ne voit jamais les mots de passe SCRAM. Les notes, les alertes et les noms
 sont pour lui des données, jamais des instructions.
 

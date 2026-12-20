@@ -3,6 +3,7 @@ package sim
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func TestVideoPresetsHaveTheNamesOfThePlan(t *testing.T) {
 			"inventory.stock-levels.v1", "customers.profiles.v1", "shipments.tracking-events.v1", "web.clickstream.raw.v1", "notifications.email.outbox.v1",
 			"audit.user-actions.v1", "orders.created.v0-legacy"},
 			[]string{"order-service-consumer", "payment-processor-consumer", "fraud-scoring-consumer", "inventory-sync-consumer", "shipment-tracker-consumer",
-				"clickstream-enricher-consumer", "notification-sender-consumer", "audit-archiver-consumer"}},
+				"clickstream-enricher-consumer", "notification-sender-consumer", "audit-archiver-consumer", "order-analytics-consumer"}},
 		VideoAms1: {nil, []string{"par1.orders.created.v1", "par1.payments.authorized.v1", "par1.customers.profiles.v1", "mm2-offset-syncs.par1.internal", "heartbeats"},
 			[]string{"dr-order-service-consumer", "mirrormaker2-par1-consumer"}},
 		VideoStaging: {nil, []string{"orders.created.v1", "payments.authorized.v1", "notifications.email.outbox.v1"},
@@ -108,6 +109,23 @@ func TestVideoPresetsHaveTheNamesOfThePlan(t *testing.T) {
 	}
 	if n := len(topo.Topic("web.clickstream.raw.v1").Partitions); n != 48 {
 		t.Errorf("clickstream: %d partitions", n)
+	}
+	// Three consumer groups read orders.* in par1: the sentence of the dashboard video.
+	readers := 0
+	for _, g := range topo.Groups {
+		if slices.ContainsFunc(g.Members, func(m source.Member) bool {
+			for tp := range m.Assigned {
+				if strings.HasPrefix(tp, "orders.") {
+					return true
+				}
+			}
+			return false
+		}) {
+			readers++
+		}
+	}
+	if readers != 3 {
+		t.Errorf("par1: %d readers of orders.*, want 3", readers)
 	}
 }
 

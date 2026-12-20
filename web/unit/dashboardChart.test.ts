@@ -1,0 +1,78 @@
+// Unit tests of the conversion of the data of a dashboard block into a chart: `npm run test:unit`.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { blockChart, chartUnit } from '../src/lib/dashboardChart.ts';
+import type { Tr } from '../src/lib/dashboardDescribe.ts';
+import { fr } from '../src/lib/i18n/dashboard.ts';
+import type { DashboardBlockData } from '../src/lib/api/dashboard.ts';
+
+const TR: Tr = { t: (k, v = {}) => ((fr as Record<string, string>)[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => String(v[n])) };
+const data = (x: Partial<DashboardBlockData>): DashboardBlockData => ({ form: 'line', unit: 'messages', at: 1000, state: 'ok', more: 0, objects: [], ...x });
+
+test('line: one series per object, unit kept', () => {
+  const c = blockChart(data({ objects: [
+    { name: 'a', points: [{ t: 1, v: 2 }, { t: 2, v: 3 }] },
+    { name: 'b', points: [{ t: 1, v: 5 }, { t: 2, v: 1 }] },
+  ] }), TR);
+  assert.equal(c.type, 'line');
+  assert.equal(c.unit, 'messages');
+  assert.deepEqual(c.series?.map((s) => s.label), ['a', 'b']);
+  assert.equal(c.series?.[1].points?.length, 2);
+  assert.equal(c.moreText, '');
+});
+
+test('bars: the current value of each object', () => {
+  const c = blockChart(data({ form: 'bars', unit: 'bytes', objects: [{ name: 'x', value: 10 }, { name: 'y', value: 4 }] }));
+  assert.equal(c.type, 'bars');
+  assert.deepEqual(c.items, [{ label: 'x', value: 10 }, { label: 'y', value: 4 }]);
+});
+
+test('more: the objects set aside are counted; the bars word them themselves, the curves in moreText', () => {
+  const b = blockChart(data({ form: 'bars', more: 3, objects: [{ name: 'x', value: 1 }] }), TR);
+  assert.equal(b.moreText, '');
+  assert.equal(b.total, 4);
+  const l = blockChart(data({ more: 3, objects: [{ name: 'x', points: [] }] }), TR);
+  assert.equal(l.moreText, '+ 3 autres');
+});
+
+test('a title that carries the shared prefix shortens the labels, the whole name is kept; without a title they stay whole', () => {
+  const objects = [{ name: 'orders.created.v1', value: 3 }, { name: 'orders.paid.v1', value: 2 }];
+  const b = blockChart(data({ form: 'bars', objects }), TR, 'Débit des topics orders');
+  assert.deepEqual(b.items?.map((i) => [i.label, i.full]), [['created.v1', 'orders.created.v1'], ['paid.v1', 'orders.paid.v1']]);
+  const plain = blockChart(data({ form: 'bars', objects }), TR);
+  assert.deepEqual(plain.items?.map((i) => [i.label, i.full]), [['orders.created.v1', undefined], ['orders.paid.v1', undefined]]);
+  const l = blockChart(data({ objects: objects.map((o) => ({ name: o.name, points: [{ t: 1, v: 1 }, { t: 2, v: 2 }] })) }), TR, 'Débit des topics orders');
+  assert.deepEqual(l.series?.map((s) => [s.label, s.full, s.object]), [['created.v1', 'orders.created.v1', 'orders.created.v1'], ['paid.v1', 'orders.paid.v1', 'orders.paid.v1']]);
+});
+
+test('a gone object is marked, and has no bar', () => {
+  const l = blockChart(data({ objects: [{ name: 'a', gone: true, last_at: 5, points: [{ t: 1, v: 2 }, { t: 5, v: 1 }] }] }));
+  assert.equal(l.series?.[0].gone, true);
+  const b = blockChart(data({ form: 'bars', objects: [{ name: 'a', gone: true, last_at: 5 }, { name: 'b', value: 2 }] }));
+  assert.deepEqual(b.items?.map((i) => i.label), ['b']);
+});
+
+test('an empty series is missing, one point is single', () => {
+  const c = blockChart(data({ objects: [{ name: 'a', points: [] }, { name: 'b', points: [{ t: 1, v: 1 }] }, { name: 'c' }] }));
+  assert.deepEqual(c.series?.map((s) => s.state), ['missing', 'single', 'missing']);
+});
+
+test('the points of a block, in seconds, become the milliseconds of a chart', () => {
+  const c = blockChart(data({ objects: [{ name: 'a', points: [{ t: 1_700_000_000, v: 2 }, { t: 1_700_000_300, v: 3 }] }] }));
+  assert.deepEqual(c.series?.[0].points, [{ t: 1_700_000_000_000, v: 2 }, { t: 1_700_000_300_000, v: 3 }]);
+});
+
+test('chartUnit: the units of the server catalogue become those of chart.ts', () => {
+  assert.equal(chartUnit('bytes per second (estimated)'), 'bytes/s');
+  assert.equal(chartUnit('bytes (all replicas)'), 'bytes');
+  assert.equal(chartUnit('messages per second (committed)'), 'messages/s');
+  assert.equal(chartUnit('seconds'), 'seconds');
+  assert.equal(chartUnit('partitions led'), 'partitions led');
+});
+
+test('line: the unit is converted and `to` is the instant of the reading', () => {
+  const c = blockChart(data({ unit: 'bytes per second', at: 5000, objects: [{ name: 'a', points: [{ t: 1, v: 2 }] }] }), TR);
+  assert.equal(c.unit, 'bytes/s');
+  assert.equal(c.to, 5000);
+  assert.equal(blockChart(data({ at: 0 }), TR).to, undefined);
+});

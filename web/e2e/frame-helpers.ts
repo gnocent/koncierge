@@ -45,7 +45,7 @@ export interface ScreenPath {
   conditionnelles: Exemple['conditionnelles'];
 }
 
-/** Whether the address has a line 2 (the group « with line 2 » of the proofs of the stack and of the height): every address of a cluster, and a line of the table that names panes. */
+/** Whether the address has a line 2 (the group « with line 2 » of the proofs of the stack and of the height): every address of a cluster whose screen is in a domain (the dashboard of a cluster is outside the domains: line 2 has no entry to show, the frame draws none), and a line of the table that names panes. */
 /** The screens whose header may take two lines at any width: none since A1, the line of an object (broker included) keeps one row. */
 export const TWO_LINE_HEADER = new Set<string>();
 
@@ -53,7 +53,7 @@ export const TWO_LINE_HEADER = new Set<string>();
 const LINE2_FOR_SUPER = new Set(['sante', 'droits']);
 
 export const hasLine2 = (p: ScreenPath): boolean =>
-  p.cluster !== null || (ecrans.find((l) => l.id === p.id)?.volets.length ?? 0) > 0 || (LINE2_FOR_SUPER.has(p.id) && p.compte === 'supa');
+  (p.cluster !== null && p.domaine !== 'hors') || (ecrans.find((l) => l.id === p.id)?.volets.length ?? 0) > 0 || (LINE2_FOR_SUPER.has(p.id) && p.compte === 'supa');
 
 /** The lines of the table that name panes (`volets`): the source of the proofs of the panes, none is written by hand elsewhere. */
 export const PANE_IDS: string[] = ecrans.filter((l) => l.volets.length > 0).map((l) => l.id);

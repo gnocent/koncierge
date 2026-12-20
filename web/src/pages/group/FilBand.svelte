@@ -8,7 +8,8 @@
   import Deviation from '../../components/Deviation.svelte';
   import Rate from '../../components/Rate.svelte';
   import Spark from '../../components/Spark.svelte';
-  import type { UsualFigure } from '../../lib/api';
+  import PinButton from '../../components/dashboard/PinButton.svelte';
+  import type { DashboardBlock, UsualFigure } from '../../lib/api';
   import { duration, num, timeOfDay } from '../../lib/format';
   import type { Niveau } from '../../lib/frame.svelte';
   import { rateWords } from '../../lib/flow';
@@ -24,6 +25,7 @@
     live,
     usual,
     balanceSerie = null,
+    pin,
   }: {
     band: GroupBand;
     figures: GroupSummaryFigures;
@@ -37,7 +39,11 @@
     balanceSerie?: { cells: (number | null)[]; from: number; step: number } | null;
     /** The level served for the object of the sheet: no tile is graver than it. */
     cap?: Niveau;
+    /** The group of the sheet: in the live view, the Load and Lag tiles carry a pin to its dashboard. */
+    pin?: { cluster: string; group: string };
   } = $props();
+
+  const pinBlock = (measure: string): DashboardBlock => ({ id: '', form: 'indicator', title: '', w: 0, h: 0, clusters: [pin!.cluster], object: 'group', selection: { mode: 'names', names: [pin!.group] }, measure, reduce: 'each', window: 'now' }) as DashboardBlock;
 
   const uid = $props.id();
   const level = (tone: Tone | undefined): Niveau | undefined => (tone ? tone : undefined);
@@ -100,6 +106,8 @@
   const balanceRatio = $derived(bl && bl.min !== null && bl.max !== null && bl.max > 0 ? Math.min(1, bl.min / bl.max) : null);
 </script>
 
+{#snippet lagPin()}<PinButton compact testid="group-pin-lag" block={pinBlock('group_delay')} />{/snippet}
+
 {#snippet orphansLink()}
   {#if figures.orphans !== undefined}<a class="orphans" href={href('orphans')} title={t('group.orphansHelp')} data-testid="group-summary-orphans">{tn('group.band.orphans', figures.orphans)}</a>{/if}
 {/snippet}
@@ -124,6 +132,7 @@
     goLabel={t('group.band.load')}
     goTitle={t('group.sum.readTip')}
     goTestid="group-summary-read">
+    {#snippet corner()}{#if live && pin && band.load.rate !== null}<PinButton compact testid="group-pin-load" block={pinBlock('group_read')} />{/if}{/snippet}
     {#snippet label()}<Rate gesture="read" text={t('group.band.load')} over={live ? 'flux' : 'slice'} />{/snippet}
     {#snippet sub()}
       {#if band.load.rate === null}{t('group.band.noFlow')}{:else}
@@ -185,7 +194,8 @@
       href={href('delay')}
       goLabel={t('group.band.lag')}
       goTitle={t('group.sum.delayTip')}
-      goTestid="group-go-lag">
+      goTestid="group-go-lag"
+      corner={live && pin && lg.seconds !== null ? lagPin : undefined}>
       {#snippet label()}{t('group.band.lag')}{/snippet}
       {#snippet sub()}
         <span data-testid="group-summary-lag">{lagMessages}</span>

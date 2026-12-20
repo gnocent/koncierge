@@ -662,4 +662,10 @@ CREATE TABLE message_sent (id INTEGER PRIMARY KEY, draft INTEGER NOT NULL DEFAUL
   refused_addr TEXT NOT NULL DEFAULT '', refused_code INTEGER NOT NULL DEFAULT 0);  -- the recipient the relay refused and its SMTP code (empty, 0: none)
 CREATE INDEX message_sent_when ON message_sent (at_ms);
 CREATE INDEX message_sent_draft ON message_sent (draft);  -- a draft is sent when its last line that did not fail says so
+`, `
+-- Dashboards: one JSON document per version, per person and scope ('' = the global board, else a cluster id). The store keeps bytes and
+-- ignores their shape. source: assistant, mcp, ui, undo; undoes: the id range first-last of the run an undo reverses ('' none).
+CREATE TABLE dashboard_version (id INTEGER PRIMARY KEY, user TEXT NOT NULL, scope TEXT NOT NULL, ts INTEGER NOT NULL, actor TEXT NOT NULL,
+  source TEXT NOT NULL, batch TEXT NOT NULL DEFAULT '', undoes TEXT NOT NULL DEFAULT '', parent INTEGER, doc BLOB NOT NULL, bytes INTEGER NOT NULL, sha TEXT NOT NULL);
+CREATE INDEX dashboard_version_by ON dashboard_version (user, scope, id);
 `}

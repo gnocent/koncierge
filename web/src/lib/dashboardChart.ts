@@ -1,0 +1,48 @@
+// The data of a dashboard block (GET …/dashboard/blocks/{id}/data) as a Chart, for the forms line and bars.
+// Pure: the translation is injected (`Tr`), as in dashboardDescribe.ts; the name read is dashboard.more.
+import type { DashboardBlockData } from './api/dashboard';
+import type { Chart, ChartItem, ChartSeries } from './chart';
+import type { Tr } from './dashboardDescribe';
+import { commonPrefix, shortName } from './dashboardNames.ts';
+
+/** The chart, and the text of the objects set aside ("+ 3 autres"), empty when none. */
+export type BlockChart = Chart & { moreText: string };
+
+/** The unit of a Chart for the unit string of the server's catalogue ("bytes per second (estimated)" → bytes/s). */
+export function chartUnit(unit: string): string {
+  if (unit.startsWith('bytes per second')) return 'bytes/s';
+  if (unit.startsWith('bytes')) return 'bytes';
+  if (unit.startsWith('messages per second')) return 'messages/s';
+  if (unit === 'seconds') return 'seconds';
+  return unit;
+}
+
+/** `title` (the title of the block, optional): the prefix it shares with every name is dropped from the labels, the whole name kept in `full`. */
+export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): BlockChart {
+  const bars = data.form === 'bars';
+  const prefix = title ? commonPrefix(data.objects.map((o) => o.name), title) : '';
+  const short = (name: string) => {
+    const label = shortName(name, prefix);
+    return label === name ? { label } : { label, full: name };
+  };
+  // The bars word their own "+ N autres" (they know how many rows fit), the server's count is in `total`.
+  const moreText = !bars && data.more > 0 ? (tr ? tr.t('dashboard.more', { n: data.more }) : `+ ${data.more}`) : '';
+  const base = { id: 'block', measure: '', cluster: '', unit: chartUnit(data.unit), at: data.at, moreText };
+  if (bars) {
+    // A gone object has no value: it is not a bar.
+    const items: ChartItem[] = data.objects.filter((o) => !o.gone && o.value !== undefined).map((o) => ({ ...short(o.name), value: o.value as number }));
+    return { ...base, type: 'bars', items, total: items.length + data.more };
+  }
+  const series: ChartSeries[] = data.objects.map((o) => {
+    // The points of a block are in Unix seconds (the /curve shape); a Chart reads epoch milliseconds.
+    const points = (o.points ?? []).map((p) => ({ t: p.t * 1000, v: p.v }));
+    const s: ChartSeries = { ...short(o.name), cluster: '', object: o.name, measure: '', points };
+    if (points.length === 0) s.state = 'missing';
+    else if (points.length === 1) s.state = 'single';
+    if (o.gone) s.gone = true;
+    return s;
+  });
+  // The dotted extension of a gone series runs to the instant of the reading.
+  const to = data.at > 0 ? data.at : undefined;
+  return { ...base, type: 'line', series, ...(to ? { to } : {}) };
+}

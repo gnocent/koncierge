@@ -59,8 +59,9 @@ Désactivé par défaut. Il parle à tout service compatible avec l'API OpenAI :
 hébergé chez vous ou en local, ou un service public. Le projet l'a testé au travers d'OpenRouter avec plusieurs
 modèles, et avec un modèle local sur processeur seul ([essai](../4-use/assistant-local-model.md)). Il envoie la
 topologie, les noms et les chiffres ; jamais le contenu des messages, jamais les mots de passe. Il n'exécute aucune
-action : il prépare un plan que vous confirmez vous-même. Voir [assistant](../4-use/assistant.md). La dictée n'envoie
-le son qu'à votre serveur de transcription ([dictée](../4-use/voice-dictation.md)).
+action sur un cluster : il prépare un plan que vous confirmez vous-même. Il n'écrit que votre
+[tableau personnel](../4-use/dashboard.md), dont chaque écriture s'annule, et le commentaire qu'il ajoute à une alerte
+confirmée. Voir [assistant](../4-use/assistant.md). La [dictée](../4-use/voice-dictation.md) n'envoie le son qu'à votre serveur de transcription.
 
 ## Comment c'est vérifié
 

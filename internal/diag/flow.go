@@ -619,7 +619,9 @@ type FlowQuery struct {
 	// Topic with Group is the reading of the topic by that group alone: its partitions, and the members of the group that hold them.
 	Family, Topic, Group, GroupFamily string
 	Level, View, Search               string
-	Members                           bool
+	// Topics limits the flow to these topics and their readers; a non-empty list forces the level of the topics. Unknown names are ignored.
+	Topics  []string
+	Members bool
 	// Replication adds the links of replication (LinkReplica) to the physical view: by rack at the level of the cluster, else by
 	// broker. Broker (an id) keeps those that touch that broker, by broker whatever the level.
 	Replication bool
@@ -754,8 +756,12 @@ func BuildFlow(in Input, f *model.Families, q FlowQuery) Flow {
 		out.Level, out.Name, limit = LevelGroup, q.Group, maxNodes
 	case q.GroupFamily != "":
 		out.Level, out.Name, limit = LevelGroupFamily, q.GroupFamily, maxNodes
-	case q.Level == LevelTopics:
+	case q.Level == LevelTopics || len(q.Topics) > 0:
 		out.Level, limit = LevelTopics, maxNodes
+	}
+	only := map[string]bool{}
+	for _, name := range q.Topics {
+		only[name] = true
 	}
 	// The cluster shows its brokers by rack, and its groups by family unless it is seen by topics.
 	families := out.Level == LevelFamilies
@@ -806,6 +812,9 @@ func BuildFlow(in Input, f *model.Families, q FlowQuery) Flow {
 			if tp.Name != q.Topic {
 				continue
 			}
+		}
+		if len(only) > 0 && !only[tp.Name] {
+			continue
 		}
 		scope[tp.Name] = tp
 		hit[tp.Name] = answers(tp.Name, f.Topic(tp.Name))

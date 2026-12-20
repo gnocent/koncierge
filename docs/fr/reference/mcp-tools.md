@@ -4,7 +4,7 @@ Cette page répond à : que peut faire un assistant par le serveur MCP de Konci
 
 Le serveur MCP est facultatif et désactivé par défaut (`assistant.mcp: true`). Le même catalogue d'outils sert le panneau de discussion et `/mcp`. Les outils agissent avec les
 droits de la personne qui appelle : un cluster où la personne n'a aucun rôle n'existe pas pour elle. **Ils préparent, la personne décide** : aucun outil
-n'exécute quoi que ce soit. Chaque appel va dans la piste d'audit (`assistant.tool`).
+n'agit sur un cluster. Les outils `dashboard_*` n'écrivent que le tableau personnel de la personne, et chaque écriture s'annule. Chaque appel va dans la piste d'audit (`assistant.tool`).
 
 ## Le serveur
 
@@ -29,6 +29,19 @@ au plus lecteur, nommant la personne à chaque requête dans l'en-tête `X-Konci
 | Plans (opérateurs seulement) | `plan_move`, `plan_rebalance`, `plan_leaders`, `plan_demote`, `plan_demote_back`, `plan_retry`, `plan_cancel_outside`, `plan_unthrottle`, `plan_offsets_reset`, `plan_offsets_restore`, `plan_group_skip`, `plan_group_deletion`, `plan_group_remove_member`, `plan_topic_config`, `plan_topic_purge`, `plan_topic_partitions`, `plan_topic_copy`, `plan_acl`, `plan_annotation`, `plan_operation` |
 
 Les outils d'état disent le niveau de ce qu'ils renvoient, parmi `ok`, `warn`, `bad` ou `mute` (Sain, À surveiller, À traiter, Sans mesure), avec sa cause : `list_clusters`, `broker_detail`, `topic_detail`, `group_detail`, les lignes de `list_topics` et de `list_brokers`, et les racks de `list_brokers group_by=rack` pour leur objet ; les lignes de `list_groups` comme leur `health`.
+
+## Les outils du tableau
+
+Ils lisent ou écrivent le tableau personnel de la personne du jeton, jamais un cluster. Chaque écriture s'annule.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `dashboard_read` | Lit les blocs du tableau (ce que chacun montre, sous quelle forme), leur disposition, et les formes avec leurs tailles. |
+| `dashboard_set_block` | Ajoute ou modifie un bloc. |
+| `dashboard_move` | Déplace un bloc à une autre place dans l'ordre. |
+| `dashboard_resize` | Redimensionne un bloc, dans les bornes de sa forme. |
+| `dashboard_remove` | Retire un bloc. |
+| `dashboard_undo` | Annule le dernier lot de changements : tous ceux d'un message à l'assistant, d'une requête MCP, ou un geste fait dans la page. Un accès plateforme n'a que `dashboard_read`. |
 
 Un outil de plan renvoie le même aperçu que l'API et le lien vers le formulaire rempli : la personne vérifie et confirme dans Koncierge, où une
 approbation s'applique si le cluster en demande une. Les plans sont gardés une heure en mémoire. Les noms et les notes écrits par des tiers sont lus comme des données,

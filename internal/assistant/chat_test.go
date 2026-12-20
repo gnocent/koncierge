@@ -463,3 +463,94 @@ func TestChatEmptyAnswer(t *testing.T) {
 		t.Errorf("empty on the last round: %d %s (%d requests)", code, raw, len(fake.requests))
 	}
 }
+
+// A model that words a change of the dashboard without having called a tool is told once that nothing was written;
+// its next answer is the one given. Not when it words no change, nor away from the dashboard, nor after a call.
+func TestChatDashboardChangeWithoutACall(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	fake := &fakeLLM{}
+	srv := b.chatServer(fake.serve(t))
+	talk := `{"role":"user","content":"Compose mon tableau"},{"role":"assistant","content":"Fait."},{"role":"user","content":"et une courbe du disque"}`
+	for _, c := range []struct {
+		name, body string
+		answers    []string // "call" is a call of a tool
+		want       string
+	}{
+		{"on the page of the dashboard", `{"messages":[{"role":"user","content":"une courbe du disque"}],"page":"/c/demo/dashboard"}`, []string{"C'est ajouté.", "Rien n'était écrit."}, "Rien n'était écrit."},
+		{"on the global dashboard", `{"messages":[{"role":"user","content":"x"}],"page":"/dashboard?x=1"}`, []string{"Block added.", "ok"}, "ok"},
+		{"named in the conversation", `{"messages":[` + talk + `],"page":"/c/demo/topics"}`, []string{"Je l'ai ajoutée.", "ok"}, "ok"},
+		{"told once only", `{"messages":[{"role":"user","content":"x"}],"page":"/dashboard"}`, []string{"C'est ajouté.", "C'est ajouté."}, "C'est ajouté."},
+		{"no change worded", `{"messages":[{"role":"user","content":"x"}],"page":"/c/demo/dashboard"}`, []string{"Le retard est le nombre de messages à lire."}, "Le retard"},
+		{"away from the dashboard", `{"messages":[{"role":"user","content":"x"}],"page":"/c/demo/topics"}`, []string{"KRaft a été ajouté en 2.8."}, "KRaft"},
+		{"after a call", `{"messages":[{"role":"user","content":"x"}],"page":"/c/demo/dashboard"}`, []string{"call", "C'est ajouté."}, "C'est ajouté."},
+	} {
+		fake.requests = nil
+		fake.script = func(msgs []map[string]any) (int, string) {
+			a := c.answers[len(fake.requests)-1]
+			if a == "call" {
+				return 200, callTool("c", "list_clusters", ``)
+			}
+			return 200, say(a)
+		}
+		code, ans, raw := ask(t, srv, c.body)
+		if code != 200 || !strings.HasPrefix(ans.Reply, c.want) || ans.Rounds != len(c.answers) || len(fake.requests) != len(c.answers) {
+			t.Errorf("%s: %d %s (%d requests)", c.name, code, raw, len(fake.requests))
+			continue
+		}
+		// Told: the answer of the model, then the instruction, as the last two messages of the second request.
+		if len(c.answers) == 2 && c.answers[0] != "call" {
+			last := fake.requests[1]["messages"].([]any)
+			said, told := last[len(last)-2].(map[string]any), last[len(last)-1].(map[string]any)
+			if said["role"] != "assistant" || said["content"] != c.answers[0] || told["role"] != "user" || told["content"] != dashboardNudge {
+				t.Errorf("%s: last messages %v, %v", c.name, said, told)
+			}
+		}
+	}
+}
+
+func TestChatStreamDashboard(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(4)
+	block := `{"cluster":"demo","block":{"form":"indicator","clusters":["demo"],"object":"cluster","selection":{"mode":"names","names":["demo"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`
+	fake := &fakeLLM{}
+	var tool, args string
+	fake.script = func(msgs []map[string]any) (int, string) {
+		if msgs[len(msgs)-1]["role"] == "tool" {
+			return 200, say("ok")
+		}
+		return 200, callTool("c1", tool, args)
+	}
+	srv := b.chatServer(fake.serve(t))
+	for _, c := range []struct {
+		tool, args, op string
+		scope          string
+	}{
+		{"dashboard_set_block", block, "set", "demo"},
+		{"dashboard_set_block", `{"block":` + block[strings.Index(block, `"block":`)+len(`"block":`):], "set", ""}, // no cluster: the global board
+		{"dashboard_undo", `{"cluster":"demo"}`, "undo", "demo"},
+		{"dashboard_set_block", `{"cluster":"demo","block":{"form":"nope"}}`, "", ""},
+		{"list_topics", `{"limit":1}`, "", ""},
+	} {
+		tool, args = c.tool, c.args
+		var step *event
+		evs := streamed(t, srv, `{"messages":[{"role":"user","content":"go"}],"stream":true}`)
+		for i := range evs {
+			if evs[i].Type == "step" {
+				step = &evs[i]
+			}
+		}
+		if step == nil {
+			t.Fatalf("%s: no step in %+v", c.tool, evs)
+		}
+		d := step.Dashboard
+		if c.op == "" {
+			if d != nil {
+				t.Errorf("%s: unexpected dashboard %+v", c.tool, d)
+			}
+			continue
+		}
+		if !step.Step.OK || d == nil || d.Op != c.op || d.Scope != c.scope || (c.op == "set") != (d.Block != "") {
+			t.Errorf("%s: step %+v dashboard %+v", c.tool, step.Step, d)
+		}
+	}
+}

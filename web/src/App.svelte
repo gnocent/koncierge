@@ -12,6 +12,7 @@
   import Login from './pages/Login.svelte';
   import Settings from './pages/Settings.svelte';
   import Audit from './pages/Audit.svelte';
+  import DashboardPage from './components/dashboard/DashboardPage.svelte';
   import Compose from './pages/Compose.svelte';
   import KonciergeHealth from './pages/KonciergeHealth.svelte';
   import KonciergeRights from './pages/KonciergeRights.svelte';
@@ -35,8 +36,8 @@
   });
 
   // The standalone views: they have their own Screen, the generic one does not wrap them.
-  const ownScreen = new Set(['bricks', 'settings', 'courriers', 'home', 'login', 'konciergeHealth', 'konciergeRights', 'audit']);
-  const clusterViews = new Set(['cluster', 'rack', 'machine', 'broker', 'flow', 'org', 'topic', 'group', 'journal', 'events', 'compare', 'alerts', 'moves', 'operations', 'versions', 'spread', 'replays', 'messages', 'approvals', 'security', 'schemas', 'connect', 'connector', 'streams', 'stream']);
+  const ownScreen = new Set(['bricks', 'settings', 'courriers', 'home', 'login', 'konciergeHealth', 'konciergeRights', 'audit', 'dashboardGlobal']);
+  const clusterViews = new Set(['cluster', 'rack', 'machine', 'broker', 'dashboard', 'flow', 'org', 'topic', 'group', 'journal', 'events', 'compare', 'alerts', 'moves', 'operations', 'versions', 'spread', 'replays', 'messages', 'approvals', 'security', 'schemas', 'connect', 'connector', 'streams', 'stream']);
   const signedIn = $derived(session.loaded && !session.needsLogin);
   const r = $derived(router.route);
 
@@ -124,6 +125,8 @@
       <Settings />
     {:else if r.name === 'audit'}
       <Audit screenId={screenOf('audit', router.query, r.params)?.id ?? ''} />
+    {:else if r.name === 'dashboardGlobal'}
+      <DashboardPage scope="global" screenId={screenOf('dashboardGlobal', router.query, r.params)?.id ?? ''} />
     {:else if r.name === 'courriers'}
       <Compose />
     {:else if r.name === 'konciergeHealth'}

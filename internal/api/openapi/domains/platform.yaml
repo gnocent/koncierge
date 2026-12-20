@@ -291,6 +291,11 @@ paths:
                       model a short id, which it places alone on a line of `reply` as
                       `[[graphique:<id>]]`. The streamed `step` event carries the `chart` its tool
                       deposited; `done` carries the charts of the answer.
+                      The streamed `step` event also carries `dashboard` (`{scope, block, op}`) when a
+                      `dashboard_*` tool wrote: `scope` is the cluster of the dashboard ("" for the
+                      global one), `block` the block changed (empty for an undo), `op` one of set,
+                      move, resize, remove, undo. With it the browser shows the block on that dashboard,
+                      and opens the dashboard when the panel is open beside another screen.
                     items:
                       type: object
                       required: [id, type, measure, cluster, unit, at]
@@ -321,6 +326,9 @@ paths:
                         to: {type: integer, format: int64, description: End of the window read, epoch milliseconds; absent for a list.}
                         at: {type: integer, format: int64, description: Instant of the reading, epoch milliseconds.}
                         link: {type: string, description: The screen of the curve.}
+                        pin:
+                          $ref: "#/components/schemas/DashboardBlock"
+                          description: The block of a dashboard that draws this curve as it is (a window of 1 h, 24 h, 7 d or 15 d up to now); absent when it does not translate as is.
                         points:
                           type: array
                           description: A curve, 120 at most, oldest first.

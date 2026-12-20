@@ -4,14 +4,17 @@
   // from here, and the window is the one the model read. Drawn with the variables of the theme.
   import { internal } from '../lib/assistant.svelte';
   import { describe, gapText, itemName, itemTip, itemValue, legendName, levelOf, missingWhy, openLabel, seriesLinks, seriesName, niceTop, short, stamp, subtitle, timeTicks, title, unitText, unitWord, value, type Chart } from '../lib/chart';
+  import { cut, labelWidth, spreadLabels } from '../lib/lineLabels';
   import { shortDate, shortTime, timeOfDay } from '../lib/format';
   import { t } from '../lib/i18n';
   import { offsetAt } from '../lib/localDate';
   import { clusters } from '../lib/clusters.svelte';
   import AnswerFlow from './AnswerFlow.svelte';
   import CurveIcon from './CurveIcon.svelte';
+  import PinButton from './dashboard/PinButton.svelte';
 
-  let { chart }: { chart: Chart } = $props();
+  // `bare`: only the drawing, without figure, title or frame, and as high as its parent makes it (a block of the dashboard).
+  let { chart, bare = false }: { chart: Chart; bare?: boolean } = $props();
   const uid = $props.id();
 
   // The links of a card go through the same check as those of the text: a screen of Koncierge only.
@@ -22,12 +25,27 @@
 
   // --- curve ------------------------------------------------------------------------------
   // The drawing, in its own units; it stretches to the card, and the text of the card stays outside of it.
-  const W = 340;
-  const H = 140;
-  const left = 46;
-  const right = 8;
+  // Bare: the drawing takes the size of its box, 1 unit per pixel; otherwise the fixed 340 x 140.
+  let boxW = $state(0);
+  let boxH = $state(0);
+  const W = $derived(bare && boxW > 0 ? boxW : 340);
+  const H = $derived(bare && boxH > 0 ? boxH : 140);
+  // Bare: the names of the curves are written at their end, in a column reserved on the right (11 px text, 12 px apart).
+  const LABEL_FONT = 11;
+  const LABEL_GAP = 12;
+  // The name of a series at the end of its curve: the reduction of a block (sum, max) is worded, the rest is the label.
+  const endName = (label: string | undefined, fallback: string) =>
+    label === 'sum' || label === 'max' ? t(`dashboard.reduce.${label}.short`) : label || fallback;
   const crest = 8;
-  const base = 108;
+  const ends = $derived.by(() => {
+    if (!bare || chart.type !== 'line') return [];
+    return multi
+      ? series.map((s) => ({ text: endName(s.label, legendName(s)), last: (s.points ?? [])[(s.points?.length ?? 1) - 1] }))
+      : [{ text: endName(undefined, seriesName(chart)), last: pts[pts.length - 1] }];
+  });
+  const room = $derived(bare ? Math.min(Math.max(...ends.map((e) => e.text.length), 0), Math.max(Math.floor((W * 0.3) / (LABEL_FONT * 0.58)), 4), 24) : 0);
+  const right = $derived(bare && room > 0 ? 12 + labelWidth(room, LABEL_FONT) : 8);
+  const base = $derived(H - 32);
 
   // A compared curve has two to four series on one axis; a curve of one measure has its points.
   const series = $derived(chart.series ?? []);
@@ -40,9 +58,17 @@
   const hi = $derived(Math.max(chart.to || 0, ...every.map((p) => p.t)));
   const x = (at: number) => left + ((at - lo) / Math.max(hi - lo, 1)) * (W - left - right);
   const y = (v: number) => base - (v / top) * (base - crest);
+  // The labels at the end of the curves: the column on the right of the plot, 12 px apart.
+  const labels = $derived.by(() => {
+    const shown = ends.map((e, i) => ({ ...e, i })).filter((e) => e.last);
+    const ys = spreadLabels(shown.map((e) => y(e.last!.v) + 4), LABEL_GAP, crest + 4, base);
+    return shown.map((e, k) => ({ i: e.i, text: cut(e.text, room), y: ys[k] }));
+  });
   const path = $derived(pts.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' '));
   const area = $derived(pts.length ? `M${x(pts[0].t).toFixed(1)},${base} L${path.replaceAll(' ', ' L')} L${x(pts[pts.length - 1].t).toFixed(1)},${base}Z` : '');
   const gridlines = $derived([0, top / 2, top]);
+  // Bare: the margin follows the longest label of the axis (11 px text, 6 px from the axis); otherwise 46.
+  const left = $derived(bare ? Math.max(30, labelWidth(Math.max(0, ...gridlines.map((g) => short(g, chart.unit).length)), 11) + 10) : 46);
   const ticks = $derived(timeTicks(lo, hi));
   const minV = $derived(Math.min(...pts.map((p) => p.v)));
   const maxV = $derived(Math.max(...pts.map((p) => p.v)));
@@ -83,6 +109,16 @@
     }),
   );
   const poly = (ps: { t: number; v: number }[]) => ps.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  // The bubble of the drawing, bare: what the line above it said (the last value, or the one read) and the value of each series.
+  const bubble = $derived(
+    !bare || ends.length === 0
+      ? undefined
+      : multi
+        ? `${picked === null ? `${t('chart.last')} ` : ''}${when(instant)}${ends.map((e, i) => (readings[i] ? ` · ${e.text} ${value(readings[i]!.v, chart.unit)}${unitText(chart.unit)}` : '')).join('')}`
+        : shown
+          ? `${picked === null ? `${t('chart.last')} ` : ''}${when(shown.t)} · ${value(shown.v, chart.unit)}${unitText(chart.unit)}`
+          : undefined,
+  );
   const SHAPES = ['circle', 'square', 'diamond', 'triangle'] as const;
 
   const goes = $derived(href(chart.link));
@@ -95,6 +131,25 @@
   const share = (v: number) => (scale > 0 ? Math.min(Math.max((v / scale) * 100, 0), 100) : 0);
   // The one measure whose threshold the application knows (lib/limits.ts): the disk of a broker.
   const limit = $derived(chart.measure === 'brokers_disk' ? clusters.diskTarget() * 100 : null);
+
+  // Bare bars: the rows share the height of the box (pitch = height / rows, 20 px at least, no maximum). What does not fit
+  // at 20 px is cut from the end, one row less, and a last row says "+ N more" (N: those cut and those the server set aside).
+  let bareW = $state(0);
+  let bareH = $state(0);
+  const PITCH_MIN = 20;
+  const rows = $derived.by(() => {
+    const n = items.length;
+    const aside = Math.max(0, (chart.total ?? n) - n);
+    if (!(bareH > 0) || n === 0) return { shown: items, more: aside, pitch: PITCH_MIN };
+    const need = n + (aside > 0 ? 1 : 0);
+    if (bareH / need >= PITCH_MIN) return { shown: items, more: aside, pitch: bareH / need };
+    const fit = Math.floor(bareH / PITCH_MIN);
+    const shown = Math.min(n, Math.max(fit - 1, 1));
+    return { shown: items.slice(0, shown), more: aside + n - shown, pitch: Math.max(PITCH_MIN, bareH / (shown + 1)) };
+  });
+  // The text grows with the pitch, 11 px at 20 px of pitch up to 18 px at 60; one line under 40 px, the text above the bar from there.
+  const rowFont = $derived(Math.round(Math.min(18, Math.max(11, 11 + (rows.pitch - PITCH_MIN) * 0.175))));
+  const oneLine = $derived(rows.pitch < 40);
 </script>
 
 {#snippet axes()}
@@ -126,17 +181,11 @@
   {/if}
 {/snippet}
 
-<figure class="chart" data-testid="answer-chart" data-kind={chart.type} aria-labelledby="{uid}-t" aria-describedby="{uid}-d">
-  <h4 id="{uid}-t">
-    <CurveIcon name={chart.type === 'line' ? 'chart-line' : chart.type === 'flow' ? 'flow' : 'chart-bars'} size={18} testid="chart-icon" />
-    <span class="t" title={heading}>{heading}</span>
-  </h4>
-  <p class="sub">{sub}</p>
-  <p class="sr" id="{uid}-d">{desc}</p>
-
+{#snippet body()}
   {#if chart.type === 'flow'}
     <AnswerFlow {chart} />
   {:else if multi}
+    {#if !bare}
     <div class="reads" data-testid="chart-reads">
       <div class="read">
         {#if picked === null}<span class="muted">{t('chart.last')}</span>{/if}
@@ -145,11 +194,14 @@
       </div>
       {#if unitWord(chart.unit)}<div class="mm muted">{unitWord(chart.unit)}</div>{/if}
     </div>
+    {/if}
     {#if chart.state === 'zero'}<p class="cnote">{t('chart.zero.note')}</p>{/if}
     <!-- Like the curve of one measure: the pointer and the arrow keys pick an instant, the legend below reads every series at it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <svg
       class="plot"
+      bind:clientWidth={boxW}
+      bind:clientHeight={boxH}
       viewBox="0 0 {W} {H}"
       role="img"
       tabindex="0"
@@ -160,17 +212,20 @@
       onkeydown={arrows}
       data-testid="chart-plot"
     >
+      {#if bubble}<title>{bubble}</title>{/if}
       {@render axes()}
       {#each series as s, i (i)}
         {@const ps = s.points ?? []}
-        {#if ps.length > 1}<polyline class="ser s{i + 1}" class:ref={i === 0} points={poly(ps)} data-testid="chart-line" />{/if}
+        {#if ps.length > 1}<polyline class="ser s{(i % 4) + 1}" class:ref={i === 0} points={poly(ps)} data-testid="chart-line" />{#if s.gone}<line class="ser s{(i % 4) + 1} gone" x1={x(ps[ps.length - 1].t)} x2={x(hi)} y1={y(ps[ps.length - 1].v)} y2={y(ps[ps.length - 1].v)} data-testid="chart-gone" />{/if}{/if}
       {/each}
       {#if picked !== null}<line class="rule" x1={x(instant)} x2={x(instant)} y1={crest} y2={base} />{/if}
       {#each series as s, i (i)}
         {@const p = readings[i]}
         {#if p}{@render marker(i, x(p.t), y(p.v), (s.points?.length ?? 0) === 1 ? 5.4 : 3.6)}{/if}
       {/each}
+      {#each labels as l (l.i)}<text class="endname e{(l.i % 4) + 1}" x={W - right + 5} y={l.y} font-size={LABEL_FONT}>{l.text}</text>{/each}
     </svg>
+    {#if !bare}
     <ul class="legend multi" aria-label={t('chart.legend')} data-testid="chart-legend">
       {#each series as s, i (i)}
         {@const p = readings[i]}
@@ -197,12 +252,14 @@
         </li>
       {/each}
     </ul>
+    {/if}
   {:else if chart.type === 'line' && pts.length === 1}
     <div class="reads">
       <div class="read"><span class="muted">{t('chart.single')}</span> <b class="val">{value(pts[0].v, chart.unit)}</b><span class="muted">{unitText(chart.unit)}</span></div>
     </div>
     <div class="onepoint"><span class="spot" aria-hidden="true"></span><span class="muted">{t('chart.single.note')}</span></div>
   {:else if chart.type === 'line' && shown}
+    {#if !bare}
     <div class="reads" data-testid="chart-reads">
       <div class="read">
         {#if picked === null}<span class="muted">{t('chart.last')}</span>{/if}
@@ -211,12 +268,15 @@
       </div>
       <div class="mm"><span class="muted">{t('chart.min')}</span> {value(minV, chart.unit)} <span class="muted">· {t('chart.max')}</span> {value(maxV, chart.unit)}</div>
     </div>
+    {/if}
     <!-- The pointer and the arrow keys pick a point of the curve; the text above reads it. The drawing is an image
          for a reader who does not see it (its label gives the figures, as in the mock-up), and it takes the focus
          only for the arrow keys. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <svg
       class="plot"
+      bind:clientWidth={boxW}
+      bind:clientHeight={boxH}
       viewBox="0 0 {W} {H}"
       role="img"
       tabindex="0"
@@ -227,19 +287,23 @@
       onkeydown={arrows}
       data-testid="chart-plot"
     >
+      {#if bubble}<title>{bubble}</title>{/if}
       {@render axes()}
       <path class="area" d={area} />
       <polyline class="ln" points={path} />
       {#if picked !== null}<line class="rule" x1={x(shown.t)} x2={x(shown.t)} y1={crest} y2={base} />{/if}
       <circle class="dot" cx={x(shown.t)} cy={y(shown.v)} r="4" />
+      {#each labels as l (l.i)}<text class="endname e0" x={W - right + 5} y={l.y} font-size={LABEL_FONT}>{l.text}</text>{/each}
     </svg>
+    {#if !bare}
     <ul class="legend" aria-label={t('chart.legend')}>
       <li><i class="sw"></i>{seriesName(chart)}</li>
     </ul>
+    {/if}
   {:else if chart.type === 'bars'}
     {#if chart.state === 'zero'}<p class="cnote">{t('chart.zero.note')}</p>{/if}
-    <ul class="bars" data-testid="chart-bars">
-      {#each items as it, i (i)}
+    <ul class="bars" class:fit={bare} class:one={bare && oneLine} data-testid="chart-bars" style={bare ? `--pitch:${rows.pitch}px;--fs:${rowFont}px` : undefined}>
+      {#each bare ? rows.shown : items as it, i (i)}
         {@const name = itemName(chart, it)}
         {@const tip = itemTip(chart, it)}
         {@const go = href(it.link)}
@@ -256,6 +320,7 @@
           </span>
         </li>
       {/each}
+    {#if bare && rows.more > 0}<li class="rest" data-testid="dashboard-more">{t('dashboard.more', { n: rows.more })}</li>{/if}
     </ul>
     {#if limit !== null}
       <ul class="legend" aria-label={t('chart.legend')}>
@@ -264,9 +329,24 @@
     {/if}
     {#if chart.estimated}<p class="cnote" data-testid="chart-estimated">{t('chart.estimated.note')}</p>{/if}
   {/if}
+{/snippet}
+
+{#if bare}
+  <div class="bare" data-testid="answer-chart-bare" data-kind={chart.type} bind:clientWidth={bareW} bind:clientHeight={bareH}>{@render body()}</div>
+{:else}
+<figure class="chart" data-testid="answer-chart" data-kind={chart.type} aria-labelledby="{uid}-t" aria-describedby="{uid}-d">
+  <h4 id="{uid}-t">
+    <CurveIcon name={chart.type === 'line' ? 'chart-line' : chart.type === 'flow' ? 'flow' : 'chart-bars'} size={18} testid="chart-icon" />
+    <span class="t" title={heading}>{heading}</span>
+  </h4>
+  <p class="sub">{sub}</p>
+  <p class="sr" id="{uid}-d">{desc}</p>
+
+  {@render body()}
 
   <div class="cfoot">
     <span class="stamp">{stamp(chart.at)}</span>
+    {#if chart.pin}<PinButton block={chart.pin} />{/if}
     {#if multi}
       <span class="links">
         {#each links as l (l.href)}
@@ -277,6 +357,7 @@
     {:else if goes}<a class="go" href={goes} data-testid="chart-link">{openLabel(chart)}</a>{/if}
   </div>
 </figure>
+{/if}
 
 <style>
   .chart {
@@ -545,14 +626,17 @@
     color: var(--surface);
   }
   /* A compared curve: a stroke and a marker per series, the colour only added to them. The first series, the reference,
-     is the thickest and drawn first: the others pass over it, so that two strokes that coincide stay visible by their dashes. */
-  .chart {
+     is the thickest and drawn first: the others pass over it, so that two strokes that coincide stay visible by their dashes.
+     The bare mode of a dashboard block has no figure: it carries the colours itself. */
+  .chart,
+  .bare {
     --c1: var(--series-1);
     --c2: var(--series-3);
     --c3: var(--series-4);
     --c4: color-mix(in srgb, var(--series-2) var(--c4-keep, 62%), #1a0d2e);
   }
-  :global(:root[data-theme='dark']) .chart {
+  :global(:root[data-theme='dark']) .chart,
+  :global(:root[data-theme='dark']) .bare {
     --c4-keep: 100%;
   }
   .ser {
@@ -581,6 +665,86 @@
     stroke: var(--c4);
     stroke-dasharray: 9 3 1.5 3;
   }
+  /* An object that left: the end of its curve is hatched, from its last point to the edge. */
+  .ser.gone {
+    stroke-dasharray: 2 3;
+    opacity: 0.6;
+  }
+  .bare {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+  }
+  /* The bars of a block: rows of the height the box gives (--pitch), the bar half of it, the text grown with it (--fs). */
+  .bars.fit {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+  .bars.fit li {
+    height: var(--pitch);
+    align-content: center;
+    gap: calc(var(--pitch) * 0.04) 0.6rem;
+  }
+  .bars.fit .bl {
+    font-size: var(--fs);
+  }
+  .bars.fit .bv {
+    font-size: var(--fs);
+  }
+  .bars.fit .track {
+    height: max(6px, calc(var(--pitch) * 0.5));
+  }
+  .bars.fit.one li {
+    grid-template-columns: minmax(0, 38%) minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .bars.fit.one .track {
+    grid-column: auto;
+    grid-row: 1;
+    grid-area: auto;
+    order: 0;
+    height: calc(var(--pitch) * 0.5);
+  }
+  .bars.fit.one .bl { grid-column: 1; grid-row: 1; }
+  .bars.fit.one .track { grid-column: 2; }
+  .bars.fit.one .bv { grid-column: 3; grid-row: 1; }
+  .bars.fit li.rest {
+    display: block;
+    height: var(--pitch);
+    line-height: var(--pitch);
+    font-size: var(--fs);
+    color: var(--muted);
+  }
+  .bars.fit .fill {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), var(--accent));
+  }
+  .bars.fit .fill.warn {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--warn) 35%, transparent), var(--warn));
+  }
+  .bars.fit .fill.bad {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 35%, transparent), var(--bad));
+  }
+  .bare .plot {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    margin-top: 0;
+  }
+  .endname {
+    stroke: none;
+    paint-order: stroke;
+    font-weight: 600;
+  }
+  .endname.e0 { fill: var(--accent); }
+  .endname.e1 { fill: var(--c1); }
+  .endname.e2 { fill: var(--c2); }
+  .endname.e3 { fill: var(--c3); }
+  .endname.e4 { fill: var(--c4); }
   .ser.empty {
     stroke: var(--muted);
     opacity: 0.75;

@@ -9,6 +9,7 @@ import * as groups from './i18n/groups';
 import * as messages from './i18n/messages';
 import * as compare from './i18n/compare';
 import * as alerts from './i18n/alerts';
+import * as dashboard from './i18n/dashboard';
 import * as ecosystem from './i18n/ecosystem';
 import * as schemas from './i18n/schemas';
 import * as actions from './i18n/actions';
@@ -39,6 +40,7 @@ const fr = {
   ...messages.fr,
   ...compare.fr,
   ...alerts.fr,
+  ...dashboard.fr,
   ...ecosystem.fr,
   ...schemas.fr,
   ...actions.fr,
@@ -76,6 +78,7 @@ const en: Record<Key, string> = {
   ...messages.en,
   ...compare.en,
   ...alerts.en,
+  ...dashboard.en,
   ...ecosystem.en,
   ...schemas.en,
   ...actions.en,

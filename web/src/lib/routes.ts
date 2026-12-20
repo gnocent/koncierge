@@ -12,6 +12,8 @@ export const patterns: [string, RegExp, string[]][] = [
   ['settings', /^\/settings\/?$/, []],
   // The audit trail outside any cluster, for the operators; ?platform= keeps the entries of one platform access.
   ['audit', /^\/audit\/?$/, []],
+  // The personal dashboard outside any cluster (global), and the one of a cluster (below, with the views of a cluster).
+  ['dashboardGlobal', /^\/dashboard\/?$/, []],
   // Whether Koncierge manages to watch (the pastille leads there), and what rights it has on the clusters.
   ['konciergeHealth', /^\/koncierge\/health\/?$/, []],
   ['konciergeRights', /^\/koncierge\/rights\/?$/, []],
@@ -23,6 +25,7 @@ export const patterns: [string, RegExp, string[]][] = [
   ['rack', /^\/c\/([^/]+)\/rack\/([^/]+)\/?$/, ['cluster', 'rack']],
   ['machine', /^\/c\/([^/]+)\/m\/([^/]+)\/?$/, ['cluster', 'machine']],
   ['broker', /^\/c\/([^/]+)\/b\/(\d+)\/?$/, ['cluster', 'broker']],
+  ['dashboard', /^\/c\/([^/]+)\/dashboard\/?$/, ['cluster']],
   ['flow', /^\/c\/([^/]+)\/flow\/?$/, ['cluster']],
   ['org', /^\/c\/([^/]+)\/org\/?$/, ['cluster']],
   ['topic', /^\/c\/([^/]+)\/t\/([^/]+)\/?$/, ['cluster', 'topic']],

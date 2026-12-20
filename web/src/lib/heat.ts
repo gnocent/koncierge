@@ -13,6 +13,8 @@ export type ScaleKind = 'excess' | 'cruise' | 'growth';
 export interface Tick {
   at: number;
   text: string;
+  /** The label on one line where the legend is a thin column (a block of the dashboard); `text` then goes to the bubble. */
+  short?: string;
   /** The threshold of a group that this label stands for: tinted like the colour it sits on. */
   tone?: 'warn' | 'bad';
 }
@@ -137,10 +139,10 @@ export function cruiseScale(median: number, medianText: string): Scale {
       return d > 0 ? `bu${Math.min(STEPS_B - 1, Math.floor(((d - NEUTRAL) / (HIGH - NEUTRAL)) * STEPS_B))}` : `bd${Math.min(STEPS_B - 1, Math.floor(((-d - NEUTRAL) / (LOW - NEUTRAL)) * STEPS_B))}`;
     },
     ticks: [
-      { at: 1, text: t('heat.cruise.top') },
+      { at: 1, text: t('heat.cruise.top'), short: '+100 %' },
       { at: barAt(0.5), text: '+50 %' },
       { at: barAt(0), text: medianText },
-      { at: 0, text: t('heat.cruise.bottom') },
+      { at: 0, text: t('heat.cruise.bottom'), short: '−50 %' },
     ],
     gradient: GRADIENT_B,
   };

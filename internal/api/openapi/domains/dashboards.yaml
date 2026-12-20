@@ -1,0 +1,548 @@
+paths:
+  /api/v1/clusters/{id}/dashboard:
+    get:
+      summary: The dashboard of the caller for this cluster
+      description: "The blocks of the dashboard of the person signed in for this cluster, their place on the grid of 12 columns (`layout`, in the order of the blocks), its height in `rows`, and the sizes each form admits. A person who has none gets no block and version 0."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The dashboard.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/blocks/{bid}:
+    put:
+      summary: Add a block to the dashboard, or replace the one with this id
+      description: "The block is checked (catalogue, resolution, window) and the dashboard for its count, ids and height; a refusal is a 400 whose message says what to change. A platform access cannot write (403). Writes made under one batch are undone together."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardBlock"
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Remove a block from the dashboard
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/blocks/{bid}/data:
+    get:
+      summary: The data of one block of the dashboard
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. `more` counts the objects set aside beyond what the form draws. The forms heat and cluster_state answer 400 (not yet). The form flow answers its `flow` field and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: bid, in: path, required: true, description: The id of the block, schema: {type: string}}
+      responses:
+        "200":
+          description: The data of the block.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardBlockData"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/blocks/{bid}/move:
+    post:
+      summary: Move a block to another index of the list
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: integer, minimum: 0, description: The new index of the block.}
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/blocks/{bid}/resize:
+    post:
+      summary: Resize a block
+      description: "The size is brought back within the bounds of the form of the block."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [w, h]
+              properties:
+                w: {type: integer, description: Width in cells.}
+                h: {type: integer, description: Height in cells.}
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/undo:
+    post:
+      summary: Undo the last batch of changes of the dashboard
+      description: "Each call goes one batch further back. 409 `nothing_to_undo` when none is left."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard:
+    get:
+      summary: The dashboard of the caller, global
+      description: "The blocks of the global dashboard of the person signed in, their place on the grid of 12 columns (`layout`, in the order of the blocks), its height in `rows`, and the sizes each form admits. A person who has none gets no block and version 0."
+      tags: [clusters]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The dashboard.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/blocks/{bid}:
+    put:
+      summary: Add a block to the dashboard, or replace the one with this id
+      description: "The block is checked (catalogue, resolution, window) and the dashboard for its count, ids and height; a refusal is a 400 whose message says what to change. A platform access cannot write (403). Writes made under one batch are undone together."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardBlock"
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Remove a block from the dashboard
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/blocks/{bid}/data:
+    get:
+      summary: The data of one block of the dashboard
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. `more` counts the objects set aside beyond what the form draws. The forms heat and cluster_state answer 400 (not yet). The form flow answers its `flow` field and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - {name: bid, in: path, required: true, description: The id of the block, schema: {type: string}}
+      responses:
+        "200":
+          description: The data of the block.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardBlockData"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/blocks/{bid}/move:
+    post:
+      summary: Move a block to another index of the list
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: integer, minimum: 0, description: The new index of the block.}
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/blocks/{bid}/resize:
+    post:
+      summary: Resize a block
+      description: "The size is brought back within the bounds of the form of the block."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - {name: bid, in: path, required: true, description: The id of the block (the caller chooses it), schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [w, h]
+              properties:
+                w: {type: integer, description: Width in cells.}
+                h: {type: integer, description: Height in cells.}
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/undo:
+    post:
+      summary: Undo the last batch of changes of the dashboard
+      description: "Each call goes one batch further back. 409 `nothing_to_undo` when none is left."
+      tags: [clusters]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The dashboard after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardView"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/scopes:
+    get:
+      summary: The scopes where the caller has a dashboard
+      description: "`\"\"` is the global dashboard, the others are cluster ids. A cluster that the caller no longer sees is left out."
+      tags: [clusters]
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The scopes, in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopes]
+                properties:
+                  scopes: {type: array, items: {type: string}}
+        "401":
+          $ref: "#/components/responses/Error"
+components:
+  schemas:
+    DashboardBlock:
+      type: object
+      description: One block, saying which information to show (object, selection, measure, reduce, window) and under which form. Sizes are in cells; 0 and 0 take the default of the form.
+      required: [form, clusters, object, selection, measure, reduce, window]
+      properties:
+        id: {type: string, description: Must be the one of the path when given.}
+        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state]}
+        title: {type: string, maxLength: 60}
+        w: {type: integer}
+        h: {type: integer}
+        clusters: {type: array, items: {type: string}, description: "The cluster of this dashboard; any visible cluster on the global dashboard (a 400 says the cluster is not accessible otherwise)."}
+        object: {type: string, enum: [cluster, broker, rack, topic, group]}
+        selection:
+          type: object
+          required: [mode]
+          properties:
+            mode: {type: string, enum: [names, pattern, top, readers]}
+            names: {type: array, items: {type: string}, maxItems: 12}
+            pattern: {type: string}
+            n: {type: integer}
+            by: {type: string}
+            of: {type: object}
+        measure: {type: string}
+        reduce: {type: string, enum: [each, sum, max]}
+        window: {type: string, enum: [now, 1h, 24h, 7d, 15d]}
+    DashboardBlockData:
+      type: object
+      required: [form, unit, at, state, more, objects]
+      properties:
+        form: {type: string}
+        unit: {type: string}
+        at: {type: integer, format: int64, description: "The date of the last reading of the cluster, Unix ms; 0 when there is none."}
+        state: {type: string, description: "The state of the cluster (ok, reading, unreachable...)."}
+        more: {type: integer, description: The number of objects set aside beyond what the form draws.}
+        objects:
+          type: array
+          description: "An indicator folding a selection (sum or max) has one object named `sum` or `max`. Bars are in decreasing order of value."
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: {type: string}
+              value: {type: number, description: "The last value; absent when the object has no reading."}
+              trend: {type: number, description: "Indicator only: the value less the first value of the window (the last hour for `now`)."}
+              points:
+                type: array
+                description: "The curve over the window ([] for a series with no point); absent for bars and for the measures that keep no curve of their own (racks, the reads of a group)."
+                items:
+                  type: object
+                  properties:
+                    t: {type: integer, format: int64, description: Unix seconds.}
+                    v: {type: number}
+              gone: {type: boolean, description: The object has left the topology.}
+              last_at: {type: integer, format: int64, description: "For a gone object: the date of the last point of its series, Unix ms."}
+        flow:
+          type: object
+          description: "Form flow only: the flow of the topics the block names (the objects stay empty); absent when the block names no topic."
+          additionalProperties: true
+        heat:
+          type: object
+          description: "Form heat only: the grid of the block (its objects keep no points)."
+          required: [from, step, hours, median, rows]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds, the start of the first column.}
+            step: {type: integer, format: int64, description: Seconds of a column.}
+            hours: {type: integer, description: "The number of columns: the window divided by the step, 24 at most (fewer when the series are coarser than a 24th of the window)."}
+            median: {type: number, description: The median of the non-null cells of all the rows.}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [name, cells]
+                properties:
+                  name: {type: string}
+                  cells:
+                    type: array
+                    description: "One cell per column (hours of them), each the mean of the points of its column; null without point."
+                    items: {type: number, nullable: true}
+                  gone: {type: boolean, description: The object has left the topology.}
+        clusters:
+          type: array
+          description: "Form cluster_state only: one line per cluster of the block, in its order."
+          items:
+            oneOf:
+              - type: object
+                required: [item, lines]
+                properties:
+                  item: {$ref: "#/components/schemas/FleetItem"}
+                  lines:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/Issue"
+                        - type: object
+                          required: [class]
+                          properties:
+                            class: {type: string, enum: [problem, risk]}
+                  topology: {$ref: "#/components/schemas/FleetBlock/properties/topology"}
+              - type: object
+                description: The caller may not see this cluster (or it is gone); no other field is set.
+                required: [inaccessible]
+                properties:
+                  inaccessible: {type: boolean, enum: [true]}
+        cluster:
+          type: object
+          description: The value of a measure of a cluster (the indicators of the object cluster).
+          properties:
+            value: {type: number}
+            parts: {type: object, additionalProperties: {type: number}}
+            state: {type: string}
+            at: {type: integer, format: int64}
+    DashboardView:
+      type: object
+      required: [version, blocks, layout, rows, forms]
+      properties:
+        version: {type: integer, format: int64, description: 0 when the person has no dashboard.}
+        blocks:
+          type: array
+          description: "On the global dashboard, a block that uses a cluster the caller no longer sees is reduced to id, form, w, h and inaccessible: true."
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/DashboardBlock"
+              - type: object
+                required: [id, form, w, h, inaccessible]
+                properties:
+                  id: {type: string}
+                  form: {type: string}
+                  w: {type: integer}
+                  h: {type: integer}
+                  inaccessible: {type: boolean}
+        layout:
+          type: array
+          description: The position of each block, in the order of the blocks.
+          items:
+            type: object
+            properties:
+              col: {type: integer}
+              row: {type: integer}
+        rows: {type: integer}
+        proposal:
+          type: array
+          description: "Only on the read of the dashboard of a cluster that has no block (never on the global one, never after a change): up to three blocks ready to add, in this order (the groups with the most lag, the broker with the fullest disk, the topics that grow most over 24 hours), without a title, with the data their preview draws. A block that the catalogue refuses or that has too few objects is left out. Reading proposes; nothing is saved."
+          items:
+            type: object
+            required: [block, data]
+            properties:
+              block: {$ref: "#/components/schemas/DashboardBlock"}
+              data: {type: object, description: The same answer as the data route of a block.}
+        forms:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              min: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
+              default: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
+              max: {type: object, properties: {w: {type: integer}, h: {type: integer}}}

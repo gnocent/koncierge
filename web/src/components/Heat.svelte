@@ -83,7 +83,13 @@
     rowPx = 10,
     bands,
     legendBelow = false,
+    bare = false,
+    legendTip = false,
   }: {
+    /** In a block of the dashboard: no readout line under the grid (the cell has its bubble), the legend is a thin column with no title. */
+    bare?: boolean;
+    /** The scale is said in the bubble of the time axis instead of being drawn (a grid of few columns). */
+    legendTip?: boolean;
     /** The legend runs horizontally under the grid instead of standing at its right (a grid of few rows). */
     legendBelow?: boolean;
     /** Spans of the time axis that the screen marks: tinted over every row, hatched up to now when open, with a badge that leads to `href`. */
@@ -132,6 +138,9 @@
     });
   });
 
+  // Bare: the labels of the scale are short, on one line (`short` of a tick, « +100 % »); the whole label is said in the bubble.
+  const shortTick = (k: { text: string; short?: string }) => k.short ?? k.text;
+  const lgRem = $derived(bare ? Math.max(...scale.ticks.map((k) => shortTick(k).length), 1) * 0.42 + 1.4 : 0);
   const hasValue = $derived(flat.some((r) => r.value));
   const hasUsual = $derived(flat.some((r) => r.usual));
   // The column of the gaps to the usual, in rem.
@@ -180,7 +189,7 @@
   }
 </script>
 
-<div class="hmf" class:below={legendBelow}>
+<div class="hmf" style:--lgw={bare && !legendTip ? `${lgRem.toFixed(2)}rem` : undefined} class:below={legendBelow} class:thin={bare && !legendTip} class:alone={legendTip}>
 <div class="main">
 <div
   class="hm"
@@ -197,7 +206,7 @@
   onkeydown={key}
   onfocus={focus}
   onblur={() => ((focused = false), (sel = null))}>
-  <div class="axis" aria-hidden="true">
+  <div class="axis" aria-hidden="true" use:tip={legendTip ? `${legend} : ${scale.ticks.map((k) => k.text).join(' · ')}` : undefined}>
     <span class="s">{t('heat.axis.start', { d: span })}</span>
     {#each marks as m (m.i)}<span style:left="{(m.i / hours) * 100}%">{m.label}</span>{/each}
     <span class="e">{t('heat.now')}</span>
@@ -260,22 +269,22 @@
     {/if}
   </div>
 </div>
-<p class="readout" id="{testid}-readout" aria-live="polite" data-testid="heat-readout">
+{#if !bare}<p class="readout" id="{testid}-readout" aria-live="polite" data-testid="heat-readout">
   {#if said}<b>{said.s.title}</b> · {said.s.when} · {said.s.value}{#if said.s.alert} · <span class="bad-ink">{said.s.alert}</span>{/if}{:else}<span class="muted">{t('heat.hint')}</span>{/if}
-</p>
+</p>{:else}<p class="sr" id="{testid}-readout" aria-live="polite">{#if said}{said.s.title} · {said.s.when} · {said.s.value}{#if said.s.alert} · {said.s.alert}{/if}{:else}{t('heat.hint')}{/if}</p>{/if}
 </div>
-<figure class="legend" class:below={legendBelow} style:--lh={scale.ticks.length > 1 ? '150px' : '0.9rem'}>
+{#if !legendTip}<figure class="legend" class:below={legendBelow} style:--lh={scale.ticks.length > 1 ? '150px' : '0.9rem'}>
   <figcaption>{legend}</figcaption>
   <div class="scale" role="group" aria-label={legend} data-testid="heat-legend">
     <div class="lb">
       <i class="gb" style:background={legendBelow ? scale.gradient.replace('to top', 'to right') : scale.gradient}></i>
       <ul class="lk">
-        {#each scale.ticks as k (k.at)}<li class:warn={k.tone === 'warn'} class:bad={k.tone === 'bad'} style:bottom={legendBelow ? undefined : `${(k.at * 100).toFixed(1)}%`} style:left={legendBelow ? `${(k.at * 100).toFixed(1)}%` : undefined}>{k.text}</li>{/each}
+        {#each scale.ticks as k (k.at)}<li class:warn={k.tone === 'warn'} class:bad={k.tone === 'bad'} style:bottom={legendBelow ? undefined : `${(k.at * 100).toFixed(1)}%`} style:left={legendBelow ? `${(k.at * 100).toFixed(1)}%` : undefined} use:tip={bare && shortTick(k) !== k.text ? k.text : undefined}>{bare ? shortTick(k) : k.text}</li>{/each}
       </ul>
     </div>
     <ul class="ln"><li data-level="none"><i class="nd"></i>{t('heat.noData')}</li></ul>
   </div>
-</figure>
+</figure>{/if}
 </div>
 
 <style>
@@ -627,6 +636,37 @@
   .readout b {
     font-weight: 600;
   }
+  /* In a dashboard block: the legend is a thin column along the rows, with no title; or it is gone (said in the bubble). */
+  .hmf.thin {
+    grid-template-columns: minmax(0, 1fr) var(--lgw, 3.6rem);
+    gap: 0 0.5rem;
+    align-items: stretch;
+  }
+  .hmf.alone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hmf.thin .legend {
+    margin: 1.05rem 0 0;
+    display: flex;
+    min-height: 0;
+  }
+  .hmf.thin .legend figcaption,
+  .hmf.thin .legend .ln {
+    display: none;
+  }
+  .hmf.thin .scale,
+  .hmf.thin .lb {
+    flex: 1;
+    height: 100%;
+    margin: 0;
+  }
+  .hmf.thin .lb {
+    height: calc(100% - 1rem);
+    margin: 0.5rem 0;
+  }
+  .hmf.thin .lk li {
+    white-space: nowrap;
+  }
   /* The legend: the bar of the scale, from the least (bottom) to the most, with its labels; then what has no data. */
   .legend {
     margin: 1.05rem 0 0;
@@ -742,6 +782,14 @@
   .legend.below .ln {
     flex: none;
     margin-top: 0.15rem;
+    white-space: nowrap;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
   }
 </style>

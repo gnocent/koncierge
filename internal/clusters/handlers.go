@@ -148,6 +148,7 @@ func Register(s *api.Server, reg *Registry) {
 	registerAlerts(s, h)
 	registerCompose(s, h)
 	registerFlow(s, h)
+	registerDashboards(s, h)
 	registerUsual(s, h)
 	registerProfile(s, h)
 	registerHeat(s, h)

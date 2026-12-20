@@ -18,9 +18,10 @@ One binary, nothing else to install.</b></p>
 A Kafka cluster is alive. Messages arrive, cross the brokers, pile up or drain away; consumer groups fall behind and catch up,
 partitions change leader, disks fill up. Koncierge shows it that way, and it knows what deserves your attention.
 
-<p align="center"><img src="docs/assets/flow-group.png" alt="The flow of one consumer group: its producers, its topic, the brokers that carry it and its two members"></p>
+<p align="center"><img src="docs/assets/flux.gif" alt="The flow of messages, from producers to topics and on to consumer groups, animated at the real rate"></p>
 
-<p align="center"><i>The flow of one consumer group, animated at the real rate: its producers, its topic, the brokers that carry it and its two members.</i></p>
+<p align="center"><i>The path of the messages, animated at the real rate: ribbons sized by the rate and coloured by what is wrong, from a
+family of topics down to a partition.</i></p>
 
 ## Why Koncierge
 
@@ -57,34 +58,18 @@ Made for those who run Kafka: administrators, SREs and power users.
 | Operations | What is wrong, what happened, what is under way? |
 | Organization | Who owns what, who may do what? |
 
-**Streaming, at the heart.** The path of the messages from producers to topics to consumer groups: ribbons sized by the rate,
-coloured by what is wrong, from a family of topics down to a partition.
-
-<p align="center"><img src="docs/assets/flux.gif" alt="The flow of messages, from producers to topics and on to consumer groups, animated at the real rate"></p>
-
-**One topic, over time.** What it takes in and what its consumer groups read, with the lag as the gap between the two; who reads it,
-partition by partition, and how full it is. One drawing, one time axis.
+**One drawing over time, for every object.** For a topic: what it takes in and what its consumer groups read, with the lag as the
+gap between the two; who reads it, partition by partition, and how full it is. The same drawing exists for a consumer group, a broker,
+a rack and a machine.
 
 <p align="center"><img src="docs/assets/topic-fil.png" alt="The first view of a topic: produced and read rates over time with the lag between them, its consumer groups, its partitions and its size"></p>
-
-**One consumer group, over time.** What it reads against what its topics take in, topic by topic and member by member, the lag of each
-partition and what waits to be read. The same drawing, from the side of the reader.
-
-<p align="center"><img src="docs/assets/group-fil.png" alt="The first view of a consumer group: read and produced rates over time with the lag between them, its topics, its members by host, its partitions and what waits"></p>
-
-**One broker, over time.** What is written to it and what is read from it against the other brokers, what it costs its machine, how
-it compares inside its rack, and when its disk would be full. The same drawing, from the side of the machine.
-
-<p align="center"><img src="docs/assets/broker-fil.png" alt="The Activity of a broker: written and read rates over time against the mean of the brokers, the resources of its machine, the brokers of its rack and its disk"></p>
-
-**One rack, one machine.** What its loss would cost, computed before it happens, and the same drawing over time: what its brokers
-take in and give out, broker against broker and rack against rack, and the disk that fills first.
-
-<p align="center"><img src="docs/assets/rack-fil.png" alt="The Activity of a rack: what its brokers write and read over time against the mean of the racks, each of its brokers on one scale, the racks side by side and their disk"></p>
 
 **Ask the assistant.** A question in plain words, an answer with the cluster's figures and a chart.
 
 <p align="center"><img src="docs/assets/assistant.gif" width="360" alt="The assistant answers a question with the cluster's figures and a chart"></p>
+
+**A dashboard of your own.** Say what you want to watch, by keyboard or by voice: the assistant composes the page from the same
+drawings, block by block, and each of its writes can be undone. [My dashboard](docs/en/4-use/dashboard.md) says how.
 
 Website: <https://koncierge.dev>
 
@@ -134,15 +119,16 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.45, a beta. Version 0.34 was checked on a Docker bench of 12 brokers (Kafka 4.4, KRaft), a secured mini-bench (SASL, SCRAM,
-TLS, ACLs; Kafka 3.9 and 4.4), a fake broker speaking the real protocol and a simulator of 100,000 partitions; versions 0.35 to 0.42 were checked by the full test
-suites (Go and interface) on the simulator and on the Docker lab of 3 brokers, without a new pass on the bench, and 0.43 to 0.45 by targeted tests (Go and
-interface). It has not run on a production cluster yet: [limits](docs/en/1-understand/limits.md) says what remains to be seen.
+Version 0.46, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
+bench of 12 brokers dates from version 0.34, and the versions since 0.43 ran targeted tests only. It has not run on a production cluster yet:
+[limits](docs/en/1-understand/limits.md) says what remains to be seen, and the [releases](https://github.com/gnocent/koncierge/releases)
+say what each version brought.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- A dashboard of your own, composed with the assistant.
+- Hands-free dictation for the assistant.
+- A cleanup of what no longer serves, checks of the configuration and OIDC sign-in.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
 questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.

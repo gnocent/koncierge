@@ -3,6 +3,8 @@
 import { stream, ApiError } from './api';
 import type { Chart } from './chart';
 import { t } from './i18n';
+import { endLive, onLive } from './dashboard.svelte';
+import { boardPath, shouldOpen } from './dashboardPage';
 import { prefs } from './prefs.svelte';
 import { isScreen, router } from './router.svelte';
 import { session } from './session.svelte';
@@ -44,7 +46,7 @@ type ChatEvent =
   | { type: 'round' }
   | { type: 'text'; text: string }
   | { type: 'call'; tool: string }
-  | { type: 'step'; step: Step; chart?: Chart }
+  | { type: 'step'; step: Step; chart?: Chart; dashboard?: { scope: string; block: string; op: 'set' | 'move' | 'resize' | 'remove' | 'undo' } }
   | { type: 'done'; answer: ChatAnswer }
   | { type: 'error'; error: string };
 
@@ -188,6 +190,7 @@ class Assistant {
     this.ctrl = ctrl;
     let answer = null as ChatAnswer | null;
     let failed = '';
+    let wroteBoard = false;
     try {
       const body = {
         messages: alternate(history).slice(-HISTORY).map((m) => ({ role: m.role, content: m.content })),
@@ -208,6 +211,12 @@ class Assistant {
         else if (e.type === 'step') {
           [live.steps, live.tool] = [[...live.steps, e.step], ''];
           if (e.chart) live.kinds[e.chart.id] = e.chart.type;
+          if (e.dashboard) {
+            wroteBoard = true;
+            onLive(e.dashboard);
+            // Show the board being written; the panel stays open over it.
+            if (this.open && shouldOpen(location.pathname, e.dashboard.scope)) router.go(boardPath(e.dashboard.scope));
+          }
         }
         else if (e.type === 'done') answer = e.answer;
         else if (e.type === 'error') failed = e.error;
@@ -219,7 +228,7 @@ class Assistant {
       // The screen the assistant opened, else the one link of the answer,
       // whatever its length: only a screen of Koncierge, and not the one
       // shown. The panel stays open over it; closed, nothing moves.
-      const target = a.navigate ? internal(a.navigate) : onlyLink(a.reply);
+      const target = wroteBoard ? null : a.navigate ? internal(a.navigate) : onlyLink(a.reply);
       if (this.open && target && target !== location.pathname + location.search) router.go(target);
     } catch (err) {
       // Given up with the panel: nothing to say.
@@ -232,6 +241,7 @@ class Assistant {
       if (this.ctrl === ctrl) this.ctrl = null;
       this.busy = false;
       this.live = null;
+      if (wroteBoard) endLive();
       this.save();
     }
   }

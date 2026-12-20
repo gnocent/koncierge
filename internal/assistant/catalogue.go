@@ -5,7 +5,7 @@
 // the identity of the person, and boils the answer down: the model sees
 // what the person may see, never more, and a bounded summary rather than a
 // screen's worth of JSON. Each object comes with the link of its screen.
-// No tool executes anything.
+// No tool acts on a cluster; the dashboard_* tools write only the person's own board, undoably.
 package assistant
 
 import (
@@ -51,6 +51,8 @@ type Env struct {
 	// charts receives the charts that the tools deposit: set by the panel only, nil for the MCP
 	// server and the comments on the alerts, which draw nothing.
 	charts *chartBin
+	// page is the address the person looks at, in the panel only.
+	page string
 }
 
 // Tool is one capability offered to the model.
@@ -63,6 +65,9 @@ type Tool struct {
 	// prepares marks a tool that prepares an action (a plan, kept for the person to confirm): a
 	// platform access, which only reads, is not offered it and cannot call it.
 	prepares bool
+	// writes marks a tool that changes something of the person (their dashboard): a platform access,
+	// which only reads, is not offered it either.
+	writes bool
 }
 
 // Catalogue holds the tools.
@@ -101,6 +106,9 @@ func New(api Caller) *Catalogue {
 		t.prepares = true
 		c.add(t)
 	}
+	for _, t := range dashboardTools() {
+		c.add(t)
+	}
 	return c
 }
 
@@ -114,7 +122,7 @@ func (c *Catalogue) Tools() []*Tool { return c.tools }
 
 // offered says whether the tools of the catalogue that u may call include t: a person that a
 // platform access speaks for reads only, and has no tool that prepares anything.
-func offered(t *Tool, u auth.User) bool { return !(t.prepares && u.Platform != "") }
+func offered(t *Tool, u auth.User) bool { return !((t.prepares || t.writes) && u.Platform != "") }
 
 // ToolsFor lists the tools that u may call, in a stable order.
 func (c *Catalogue) ToolsFor(u auth.User) []*Tool {

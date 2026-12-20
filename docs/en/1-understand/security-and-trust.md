@@ -59,8 +59,9 @@ No telemetry, no update check, no font or script loaded from a third party.
 Off by default. It talks to any service compatible with the OpenAI API: a company gateway, a model hosted by you or
 run locally, or a public service. The project tested it through OpenRouter with several models, and with a local model
 on a processor alone ([trial](../4-use/assistant-local-model.md)). It sends topology, names and figures; never message
-contents, never passwords. It runs no action: it prepares a plan that you confirm yourself. See
-[assistant](../4-use/assistant.md). Dictation sends the sound to your transcription server only
+contents, never passwords. It runs no action on a cluster: it prepares a plan that you confirm yourself. It writes only
+your [personal dashboard](../4-use/dashboard.md), each write of which can be undone, and the comment it adds to a
+confirmed alert. See [assistant](../4-use/assistant.md). Dictation sends the sound to your transcription server only
 ([dictation](../4-use/voice-dictation.md)).
 
 ## How it is verified

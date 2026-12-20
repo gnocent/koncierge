@@ -3,11 +3,13 @@ package assistant
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
 
 	connecthistory "koncierge/internal/connect/history"
+	"koncierge/internal/dashboard"
 )
 
 // historyTools are the tools on the activity, the history and the events.
@@ -330,7 +332,10 @@ func history(x *exec, a args) (any, error) {
 	}
 	ans := map[string]any{"cluster": id, "measure": measure, "unit": m.unit, "object": object,
 		"first": vals[0], "last": vals[len(vals)-1], "min": lo, "max": hi, "points": picked, "step_s": 300, "link": screen}
-	if cid := x.deposit(lineChart(measure, object, id, screen, from, to, x.env.Now.UnixMilli(), drawn)); cid != "" {
+	chart := lineChart(measure, object, id, screen, from, to, x.env.Now.UnixMilli(), drawn)
+	// Without a topic, group_read only got here because the group reads one: the figure is the one of the catalogue.
+	chart.Pin = pinOf(measure, object, id, from, to, a.str("to") == "", a.str("topic") == "")
+	if cid := x.deposit(chart); cid != "" {
 		ans["chart_id"] = cid
 	}
 	return ans, nil
@@ -429,4 +434,35 @@ func events(x *exec, a args) (any, error) {
 		"more_than_shown": list.Next != "", "link": x.link("/c/"+esc(id)+"/events", nil),
 		"note": "by_type sums up the whole window (four subjects a type); newest details the latest events. An event happened between the two dates of between: the captures that saw it change."},
 		"newest", res), nil
+}
+
+// pinWindows are the windows of a block that a curve of history can be: its length, and the name of the window.
+var pinWindows = []struct {
+	ms   int64
+	name string
+}{{3600e3, "1h"}, {24 * 3600e3, "24h"}, {7 * 24 * 3600e3, "7d"}, {15 * 24 * 3600e3, "15d"}}
+
+// pinOf is the block of a dashboard that draws a curve of history as it is, or nil: the end of the window is now
+// (toNow), its length is one of the windows of a block within 10 %, the measure is one of the catalogue for that
+// object and window, and group_read has no topic given (noTopic). group_topic_lag is never drawn by a block.
+func pinOf(measure, object, cluster string, from, to int64, toNow, noTopic bool) *dashboard.Block {
+	if !toNow || measure == "group_topic_lag" || (measure == "group_read" && !noTopic) {
+		return nil
+	}
+	m, ok := dashboard.MeasureByName(measure)
+	if !ok || (m.Object != dashboard.ObjGroup && m.Object != dashboard.ObjTopic && m.Object != dashboard.ObjBroker) {
+		return nil
+	}
+	window := ""
+	for _, w := range pinWindows {
+		if d := to - from; math.Abs(float64(d-w.ms)) <= float64(w.ms)/10 {
+			window = w.name
+			break
+		}
+	}
+	if window == "" || dashboard.Allowed("line", m.Object, measure, window) != nil {
+		return nil
+	}
+	return &dashboard.Block{Form: "line", Clusters: []string{cluster}, Object: m.Object,
+		Select: dashboard.Selection{Mode: "names", Names: []string{object}}, Measure: measure, Reduce: "each", Window: window}
 }
