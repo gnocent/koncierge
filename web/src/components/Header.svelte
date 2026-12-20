@@ -6,6 +6,7 @@
   import { tip } from '../lib/tip';
   import { router, href, enc } from '../lib/router.svelte';
   import { prefs } from '../lib/prefs.svelte';
+  import { SEND_DELAY_SECONDS } from '../lib/dictation.svelte';
   import { offsetText } from '../lib/localDate';
   import { t, tk } from '../lib/i18n';
   import PasswordDialog from './PasswordDialog.svelte';
@@ -170,6 +171,9 @@
         <span>{themeLabel}</span>
       </button>
       <label class="mesh"><input type="checkbox" checked={prefs.mesh} onchange={(e) => prefs.setMesh(e.currentTarget.checked)} data-testid="menu-mesh" />{t('mesh.label')}</label>
+      {#if assistant.dictation}
+        <label class="mesh hf"><input type="checkbox" checked={prefs.handsFree} onchange={(e) => prefs.setHandsFree(e.currentTarget.checked)} data-testid="menu-handsfree" /><span>{t('assistant.handsfree')}<small>{t('assistant.handsfree.hint', { n: SEND_DELAY_SECONDS })}</small></span></label>
+      {/if}
       <button class="lang" onclick={() => prefs.setLang(prefs.lang === 'fr' ? 'en' : 'fr')}>{t('lang.switch')}</button>
       {#if named && session.info}
         {#if clusters.list.some((c) => clusters.operates(c.id))}
@@ -426,6 +430,11 @@
     align-items: center;
     gap: var(--s2);
     cursor: pointer;
+  }
+  .menu > label.hf small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
   }
   .menu a:hover,
   .menu > button:hover,

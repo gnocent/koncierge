@@ -1,7 +1,7 @@
 // Resampling, WAV encoding and silence detection of the dictation. `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { encodeWav, isSilent, resample } from '../src/lib/wav.ts';
+import { SilenceWatch, autoSends, encodeWav, isSilent, resample } from '../src/lib/wav.ts';
 
 const tone = (n: number, rate: number, amp: number) => Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 440 * i) / rate));
 
@@ -52,4 +52,99 @@ test('silence is detected, speech is not', () => {
   const spoken = new Float32Array(16000 * 3);
   spoken.set(tone(16000, 16000, 0.3), 1000);
   assert.equal(isSilent(spoken, 16000), false);
+});
+
+// Feeds a watch with blocks of 128 samples, as the worklet does: `sec` seconds of tone or of silence.
+const feed = (w: SilenceWatch, rate: number, sec: number, amp: number) => {
+  const all = amp > 0 ? tone(Math.round(sec * rate), rate, amp) : new Float32Array(Math.round(sec * rate));
+  for (let i = 0; i < all.length; i += 128) w.push(all.subarray(i, i + 128));
+};
+
+for (const rate of [48000, 44100]) {
+  test(`silence watch at ${rate} Hz: silence alone is never heard`, () => {
+    const w = new SilenceWatch(rate);
+    feed(w, rate, 3, 0);
+    assert.equal(w.heard, false);
+    assert.equal(w.done, false);
+    assert.equal(w.quiet, 0);
+  });
+
+  test(`silence watch at ${rate} Hz: less than 0.5 s of sound is not heard`, () => {
+    const w = new SilenceWatch(rate);
+    feed(w, rate, 0.4, 0.3);
+    feed(w, rate, 2, 0);
+    assert.equal(w.heard, false);
+    assert.equal(w.done, false);
+  });
+
+  test(`silence watch at ${rate} Hz: the sound is cumulated`, () => {
+    const w = new SilenceWatch(rate);
+    feed(w, rate, 0.3, 0.3);
+    feed(w, rate, 0.5, 0);
+    feed(w, rate, 0.3, 0.3);
+    assert.equal(w.heard, true);
+    feed(w, rate, 0.9, 0);
+    assert.equal(w.done, false);
+    feed(w, rate, 0.2, 0);
+    assert.equal(w.done, true);
+  });
+
+  test(`silence watch at ${rate} Hz: quiet rises to 1 then done`, () => {
+    const w = new SilenceWatch(rate);
+    feed(w, rate, 0.6, 0.3);
+    feed(w, rate, 0.9, 0);
+    assert.equal(w.done, false);
+    assert.ok(Math.abs(w.quiet - 0.9) < 0.05, `quiet ${w.quiet}`);
+    feed(w, rate, 0.2, 0);
+    assert.equal(w.done, true);
+    assert.equal(w.quiet, 1);
+  });
+
+  test(`silence watch at ${rate} Hz: speech resumes, quiet restarts, done stays`, () => {
+    const w = new SilenceWatch(rate);
+    feed(w, rate, 0.6, 0.3);
+    feed(w, rate, 0.5, 0);
+    assert.ok(w.quiet > 0.4);
+    feed(w, rate, 0.2, 0.3);
+    assert.equal(w.quiet, 0);
+    assert.equal(w.done, false);
+    feed(w, rate, 1.1, 0);
+    assert.equal(w.done, true);
+    feed(w, rate, 0.5, 0.3);
+    assert.equal(w.done, true);
+  });
+
+  test(`silence watch at ${rate} Hz: noise is said at 20 s`, () => {
+    const w = new SilenceWatch(rate);
+    feed(w, rate, 19, 0.3);
+    assert.equal(w.noisy, false);
+    feed(w, rate, 1, 0.3);
+    assert.equal(w.noisy, true);
+    feed(w, rate, 1, 0.3);
+    assert.equal(w.noisy, true);
+    assert.equal(w.done, false);
+    const s = new SilenceWatch(rate);
+    feed(s, rate, 21, 0);
+    assert.equal(s.noisy, false);
+  });
+
+  test(`silence watch at ${rate} Hz: a long sentence with its short pauses is not a noise`, () => {
+    const w = new SilenceWatch(rate);
+    for (let i = 0; i < 50; i++) {
+      feed(w, rate, 0.4, 0.3);
+      feed(w, rate, 0.1, 0);
+    }
+    assert.equal(w.heard, true);
+    assert.equal(w.noisy, false);
+    assert.equal(w.done, false);
+  });
+}
+
+test('autoSends: after the silence or the click only, with a text, in hands-free', () => {
+  assert.equal(autoSends('silence', 'x', true), true);
+  assert.equal(autoSends('click', 'x', true), true);
+  assert.equal(autoSends('cap', 'x', true), false);
+  assert.equal(autoSends('silence', '', true), false);
+  assert.equal(autoSends('silence', '  \n', true), false);
+  assert.equal(autoSends('silence', 'x', false), false);
 });

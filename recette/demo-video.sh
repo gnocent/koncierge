@@ -105,6 +105,18 @@ if [ -n "${KONCIERGE_ASSISTANT_KEY_FILE:-}" ]; then
 	keyfile=$(realpath -- "$KONCIERGE_ASSISTANT_KEY_FILE")
 	printf 'assistant:\n  url: https://openrouter.ai/api/v1\n  model: %s\n  api_key_file: "%s"\n  timeout: 3m\n  alert_comments: 5\n  language: fr\n' \
 		"${KONCIERGE_ASSISTANT_MODEL:-qwen/qwen4-35b-a3b}" "$keyfile" >> "$config"
+	# KONCIERGE_TRANSCRIPTION_URL (a server compatible with OpenAI, speaches for one) turns the dictation on, with the model
+	# KONCIERGE_TRANSCRIPTION_MODEL (large-v3-turbo by default: the right words, some 20 s for a sentence on a CPU).
+	# KONCIERGE_TRANSCRIPTION_KEY_FILE is the key of a hosted server: with https://openrouter.ai/api/v1 and
+	# openai/whisper-large-v3-turbo, a sentence takes a second, and the voice dictated leaves the machine.
+	if [ -n "${KONCIERGE_TRANSCRIPTION_URL:-}" ]; then
+		printf '  transcription:\n    url: %s\n    model: %s\n    language: fr\n' \
+			"$KONCIERGE_TRANSCRIPTION_URL" "${KONCIERGE_TRANSCRIPTION_MODEL:-deepdml/faster-whisper-large-v3-turbo-ct2}" >> "$config"
+		if [ -n "${KONCIERGE_TRANSCRIPTION_KEY_FILE:-}" ]; then
+			[ -s "$KONCIERGE_TRANSCRIPTION_KEY_FILE" ] || { echo "$KONCIERGE_TRANSCRIPTION_KEY_FILE est vide ou absent" >&2; exit 1; }
+			printf '    api_key_file: "%s"\n' "$(realpath -- "$KONCIERGE_TRANSCRIPTION_KEY_FILE")" >> "$config"
+		fi
+	fi
 fi
 
 KONCIERGE_PASSWORD=$pw "$bin" user add ops -role operator -config "$config" > /dev/null

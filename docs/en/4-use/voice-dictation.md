@@ -3,7 +3,8 @@
 Speak to the assistant instead of typing: a local speech-to-text model writes the text into the draft.
 
 The assistant panel can take speech: a microphone button records, the sound goes to a transcription endpoint, and the text
-is inserted at the cursor of the draft, never sent. Dictation exists only if the assistant is configured (`assistant.url`
+is inserted at the cursor of the draft. In hands-free mode (the default, see below) the question then leaves by itself;
+with the mode off, nothing is ever sent without you. Dictation exists only if the assistant is configured (`assistant.url`
 and `assistant.model`) and `assistant.transcription` is set; otherwise the button does not appear.
 
 ```yaml
@@ -17,6 +18,20 @@ assistant:
 
 Koncierge calls `<url>/audio/transcriptions` (OpenAI format): give the base only, `/v1`. The transcription server is
 separate from the chat model.
+
+**Hands-free.** One click on the microphone, then nothing more to touch: speak, then stop. After about one second of
+silence the recording stops by itself, the transcribed text shows in the draft, and the question is sent after
+3 seconds. During that delay, `Esc`, "Fix", a click or a keystroke in the field cancel the sending and keep the text;
+"Send" or `Enter` send at once. The red square stops the recording without waiting for the silence; the question is then sent the same way.
+
+Nothing leaves by itself when the recording reaches its one-minute limit, when nothing was heard, when the transcription
+model does not answer or when the panel was closed in the meantime: the text stays in the draft. The silence only counts
+once speech was heard, so you can think before you speak. In a noisy room the silence is not detected: a line says so
+after 20 seconds, and the red square ends the dictation.
+
+The mode is turned off in the account menu (top right), "Hands-free dictation" box. The choice stays in this browser,
+because it depends on the microphone and the room. With the box unchecked, a second click stops the recording and the
+text is put in the draft without being sent.
 
 **Compatible servers.** [Speaches](https://speaches.ai) (image `ghcr.io/speaches-ai/speaches:latest-cpu`) is the one of
 the lab (`lab/compose.yaml`, profile `dictee`). Any server that exposes `/v1/audio/transcriptions` the OpenAI way should

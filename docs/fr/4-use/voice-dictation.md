@@ -3,7 +3,8 @@
 Parler à l'assistant au lieu de taper : un modèle local de transcription écrit le texte dans le brouillon.
 
 Le panneau de l'assistant peut recevoir la parole : un bouton micro enregistre, le son part vers un point d'accès de
-transcription, et le texte s'insère à l'endroit du curseur dans le brouillon, sans jamais être envoyé. La dictée n'existe
+transcription, et le texte s'insère à l'endroit du curseur dans le brouillon. En mode mains libres (le mode par défaut,
+voir plus bas) la question part ensuite seule ; mode coupé, rien n'est jamais envoyé sans vous. La dictée n'existe
 que si l'assistant est configuré (`assistant.url` et `assistant.model`) et que `assistant.transcription` est renseigné ;
 sinon le bouton n'apparaît pas.
 
@@ -18,6 +19,20 @@ assistant:
 
 Koncierge appelle `<url>/audio/transcriptions` (format OpenAI) : ajoutez seulement la base, `/v1`. Le serveur de
 transcription est distinct du modèle de conversation.
+
+**Mains libres.** Un clic sur le micro, puis plus rien à toucher : parlez, taisez-vous. Après environ une seconde de
+silence l'enregistrement s'arrête seul, le texte transcrit s'affiche dans le brouillon, et la question part au bout de
+3 secondes. Pendant ce délai, `Échap`, « Corriger », un clic ou une frappe dans la zone annulent l'envoi et gardent le
+texte ; « Envoyer » ou `Entrée` envoient tout de suite. Le carré rouge arrête l'enregistrement sans attendre le silence ; la question part ensuite de la même façon.
+
+Rien ne part seul quand l'enregistrement atteint sa limite d'une minute, quand rien n'a été entendu, quand le modèle de
+transcription ne répond pas ou quand le panneau a été fermé entre-temps : le texte reste dans le brouillon. Le silence ne
+compte qu'une fois la parole entendue, on peut donc réfléchir avant de parler. Dans une pièce bruyante le silence n'est
+pas détecté : une ligne le signale après 20 secondes, et le carré rouge termine la dictée.
+
+Le mode se coupe dans le menu du compte (en haut à droite), case « Dictée mains libres ». Le choix reste dans ce
+navigateur, car il dépend du micro et de la pièce. Case décochée : un second clic arrête l'enregistrement et le texte
+est déposé sans être envoyé.
 
 **Serveurs compatibles.** [Speaches](https://speaches.ai) (image `ghcr.io/speaches-ai/speaches:latest-cpu`) est celui du
 laboratoire (`lab/compose.yaml`, profil `dictee`). Tout serveur qui expose `/v1/audio/transcriptions` à la façon

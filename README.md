@@ -64,7 +64,7 @@ a rack and a machine.
 
 <p align="center"><img src="docs/assets/topic-fil.png" alt="The first view of a topic: produced and read rates over time with the lag between them, its consumer groups, its partitions and its size"></p>
 
-**Ask the assistant.** A question in plain words, an answer with the cluster's figures and a chart.
+**Ask the assistant.** A question in plain words, typed or [spoken hands-free](docs/en/4-use/voice-dictation.md), an answer with the cluster's figures and a chart.
 
 <p align="center"><img src="docs/assets/assistant.gif" width="360" alt="The assistant answers a question with the cluster's figures and a chart"></p>
 
@@ -119,15 +119,14 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.46, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
-bench of 12 brokers dates from version 0.34, and the versions since 0.43 ran targeted tests only. It has not run on a production cluster yet:
+Version 0.47, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
+bench of 12 brokers dates from version 0.34, the last run of the whole interface suite from version 0.46. It has not run on a production cluster yet:
 [limits](docs/en/1-understand/limits.md) says what remains to be seen, and the [releases](https://github.com/gnocent/koncierge/releases)
 say what each version brought.
 
 ## What's next
 
 - One short video per use case, shot on the lab.
-- Hands-free dictation for the assistant.
 - A cleanup of what no longer serves, checks of the configuration and OIDC sign-in.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and

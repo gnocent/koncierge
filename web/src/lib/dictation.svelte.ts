@@ -1,14 +1,16 @@
 // The recorder of the dictation: microphone -> 16 kHz mono WAV -> assistant/transcribe -> text.
-// No interface here: the button of the assistant drives start() and stop().
+// No interface here: the button of the assistant drives start() and stop(); in hands-free mode a SilenceWatch ends the recording.
 import { sendBlob } from './api';
 import { prefs } from './prefs.svelte';
-import { TARGET_RATE, encodeWav, isSilent, resample } from './wav';
+import { SilenceWatch, TARGET_RATE, encodeWav, isSilent, resample, type DictationEnd } from './wav';
 
 export type DictationState = 'idle' | 'recording' | 'transcribing' | 'error';
 export type DictationError = 'denied' | 'insecure' | 'unreachable' | 'silent' | 'unsupported' | 'nomic';
 
 /** A recording stops by itself after this many seconds. */
 export const MAX_SECONDS = 60;
+/** A hands-free dictation is sent this many seconds after its text is shown. */
+export const SEND_DELAY_SECONDS = 3;
 
 export const dictation = $state({
   state: 'idle' as DictationState,
@@ -19,11 +21,17 @@ export const dictation = $state({
   error: null as DictationError | null,
   /** True from the click to the first sound: the permission is being asked, a second start is refused. */
   starting: false,
+  /** Hands-free: enough sound was heard, the silence that ends the recording can now count. */
+  heard: false,
+  /** Hands-free: 0 to 1, progress of the silence that ends the recording. */
+  quiet: 0,
+  /** Hands-free: the recording is long and still no silence, the background noise is too loud. */
+  noisy: false,
 });
 
 /** Receives the text of a transcription, whoever asked for it (the click, or the stop at MAX_SECONDS). */
-let sink: ((text: string) => void) | null = null;
-export function setDictationSink(fn: ((text: string) => void) | null) {
+let sink: ((text: string, ended: DictationEnd) => void) | null = null;
+export function setDictationSink(fn: ((text: string, ended: DictationEnd) => void) | null) {
   sink = fn;
 }
 let aborted = false;
@@ -34,7 +42,15 @@ let node: AudioWorkletNode | null = null;
 let chunks: Float32Array[] = [];
 let frames = 0;
 let rate = 48000;
-let autoStop: (() => void) | null = null;
+let autoStop: ((why: DictationEnd) => void) | null = null;
+let watch: SilenceWatch | null = null;
+
+function resetWatch() {
+  watch = null;
+  dictation.heard = false;
+  dictation.quiet = 0;
+  dictation.noisy = false;
+}
 
 function fail(e: DictationError) {
   dictation.state = 'error';
@@ -51,18 +67,19 @@ function release() {
 }
 
 /** Starts recording; call it from the gesture of the click (Safari wants the AudioContext created there). */
-export async function start(): Promise<void> {
+export async function start(opts: { handsFree?: boolean } = {}): Promise<void> {
   if (dictation.starting || dictation.state === 'recording' || dictation.state === 'transcribing') return;
   dictation.starting = true;
   aborted = false;
   try {
-    await begin();
+    await begin(opts);
   } finally {
     dictation.starting = false;
   }
 }
 
-async function begin(): Promise<void> {
+async function begin(opts: { handsFree?: boolean }): Promise<void> {
+  resetWatch();
   dictation.error = null;
   dictation.elapsed = 0;
   dictation.level = 0;
@@ -71,6 +88,7 @@ async function begin(): Promise<void> {
   try {
     ctx = new AudioContext();
     rate = ctx.sampleRate;
+    watch = opts.handsFree ? new SilenceWatch(rate) : null;
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (aborted) { release(); return; }
     await ctx.audioWorklet.addModule('/dictation-worklet.js');
@@ -83,11 +101,18 @@ async function begin(): Promise<void> {
       frames += ev.data.samples.length;
       dictation.level = ev.data.level;
       dictation.elapsed = frames / rate;
-      if (dictation.elapsed >= MAX_SECONDS) autoStop?.();
+      if (watch) {
+        watch.push(ev.data.samples);
+        dictation.heard = watch.heard;
+        dictation.quiet = watch.quiet;
+        dictation.noisy = watch.noisy;
+        if (watch.done) autoStop?.('silence');
+      }
+      if (dictation.elapsed >= MAX_SECONDS) autoStop?.('cap');
     };
     ctx.createMediaStreamSource(stream).connect(node);
     dictation.state = 'recording';
-    autoStop = () => void stop();
+    autoStop = (why) => void stop(why);
   } catch (e) {
     const name = e instanceof DOMException ? e.name : '';
     console.warn('dictation: start failed', e instanceof Error ? `${e.name}: ${e.message}` : e);
@@ -98,10 +123,11 @@ async function begin(): Promise<void> {
 }
 
 /** Stops recording and transcribes: returns the text, or '' when nothing came out (see dictation.error). */
-export async function stop(): Promise<string> {
+export async function stop(ended: DictationEnd = 'click'): Promise<string> {
   if (dictation.state !== 'recording') return '';
   autoStop = null;
   release();
+  resetWatch();
   dictation.state = 'transcribing';
   dictation.level = 0;
   const all = new Float32Array(frames);
@@ -115,7 +141,7 @@ export async function stop(): Promise<string> {
     const text = (res.text ?? '').trim();
     if (!text) { fail('silent'); return ''; }
     dictation.state = 'idle';
-    sink?.(text);
+    sink?.(text, ended);
     return text;
   } catch {
     fail('unreachable');
@@ -128,6 +154,7 @@ export function cancel() {
   if (dictation.starting) aborted = true;
   autoStop = null;
   release();
+  resetWatch();
   chunks = [];
   dictation.state = 'idle';
   dictation.error = null;

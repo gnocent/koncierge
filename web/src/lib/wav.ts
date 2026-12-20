@@ -60,3 +60,60 @@ export function isSilent(samples: Float32Array, rate: number): boolean {
   }
   return loud / rate < MIN_SOUND_SECONDS;
 }
+
+/** Seconds of continuous silence, once speech was heard, that end a hands-free recording. */
+export const SILENCE_SECONDS = 1;
+/** Seconds recorded without that silence after which the background noise is said. */
+export const NOISE_HINT_SECONDS = 20;
+/** Why a recording ended: the silence, the click on stop, or the cap of MAX_SECONDS. */
+export type DictationEnd = 'silence' | 'click' | 'cap';
+
+/** Follows a recording block by block (any size) and says when the speaker has finished; counts samples, never the clock. */
+export class SilenceWatch {
+  /** MIN_SOUND_SECONDS of sound heard, cumulated (the rule of isSilent). */
+  heard = false;
+  /** 0 to 1: share of SILENCE_SECONDS spent continuously below SOUND_LEVEL since the last sound; 0 until `heard`. */
+  quiet = 0;
+  /** Heard, then SILENCE_SECONDS of continuous silence; latched. */
+  done = false;
+  /** Heard, never done, and NOISE_HINT_SECONDS of sound without one calm window: a noise, since a speaker pauses between words. */
+  noisy = false;
+  private readonly rate: number;
+  private readonly win: number;
+  private sum = 0;
+  private count = 0;
+  private sound = 0;
+  private calm = 0;
+  private run = 0;
+
+  constructor(rate: number) {
+    this.rate = rate;
+    this.win = Math.max(1, Math.floor(rate / 50));
+  }
+
+  push(samples: Float32Array): void {
+    for (let i = 0; i < samples.length; i++) {
+      this.sum += samples[i] * samples[i];
+      if (++this.count < this.win) continue;
+      if (Math.sqrt(this.sum / this.count) >= SOUND_LEVEL) {
+        this.sound += this.count;
+        this.run += this.count;
+        this.calm = 0;
+      } else {
+        this.run = 0;
+        if (this.heard) this.calm += this.count;
+      }
+      this.sum = 0;
+      this.count = 0;
+      this.heard = this.sound / this.rate >= MIN_SOUND_SECONDS;
+    }
+    if (this.heard && this.calm >= SILENCE_SECONDS * this.rate) this.done = true;
+    this.quiet = this.heard ? Math.min(1, this.calm / (SILENCE_SECONDS * this.rate)) : 0;
+    this.noisy = this.heard && !this.done && this.run >= NOISE_HINT_SECONDS * this.rate;
+  }
+}
+
+/** A hands-free dictation sends by itself after the silence or the click, never at the cap nor with an empty text. */
+export function autoSends(ended: DictationEnd, text: string, handsFree: boolean): boolean {
+  return handsFree && ended !== 'cap' && text.trim() !== '';
+}

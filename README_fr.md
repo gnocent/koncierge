@@ -66,7 +66,7 @@ consumer group, un broker, un rack et une machine.
 
 <p align="center"><img src="docs/assets/topic-fil-fr.png" alt="La première vue d'un topic : débits produit et lu dans le temps avec le retard entre les deux, ses consumer groups, ses partitions et sa taille"></p>
 
-**Demandez à l'assistant.** Une question en langage courant, une réponse avec les chiffres du cluster et un graphique.
+**Demandez à l'assistant.** Une question en langage courant, tapée ou [dictée mains libres](docs/fr/4-use/voice-dictation.md), une réponse avec les chiffres du cluster et un graphique.
 
 <p align="center"><img src="docs/assets/assistant-fr.gif" width="360" alt="L'assistant répond à une question avec les chiffres du cluster et un graphique"></p>
 
@@ -121,15 +121,14 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.46, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
-passage complet au banc de 12 brokers date de la version 0.34, et les versions depuis la 0.43 n'ont passé que des tests ciblés. Koncierge n'a pas encore tourné sur un cluster de production :
+Version 0.47, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
+passage complet au banc de 12 brokers date de la version 0.34, celui de la suite d'interface entière de la version 0.46. Koncierge n'a pas encore tourné sur un cluster de production :
 [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir, et les [releases](https://github.com/gnocent/koncierge/releases)
 disent ce que chaque version a apporté.
 
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- La dictée mains libres pour l'assistant.
 - Un ménage de ce qui ne sert plus, des contrôles de la configuration et la connexion OIDC.
 
 Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)

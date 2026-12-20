@@ -31,6 +31,8 @@ class Prefs {
   zone = $state<TimeZoneMode>(load('koncierge.zone', ['local', 'utc'] as const, 'local'));
   /** The mesh behind the application: kept in this browser only (not in the account). */
   mesh = $state(load('koncierge.mesh', ['1', '0'] as const, '1') === '1');
+  /** The hands-free dictation: kept in this browser only, the right setting depends on the microphone and on the room. */
+  handsFree = $state(load('koncierge.handsfree', ['1', '0'] as const, '1') === '1');
   reducedMotion = $state(matchMedia('(prefers-reduced-motion: reduce)').matches);
   private systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
   dark = $derived(this.theme === 'dark' || (this.theme === 'auto' && this.systemDark));
@@ -61,6 +63,11 @@ class Prefs {
   setMesh(on: boolean) {
     this.mesh = on;
     save('koncierge.mesh', on ? '1' : '0');
+  }
+
+  setHandsFree(on: boolean) {
+    this.handsFree = on;
+    save('koncierge.handsfree', on ? '1' : '0');
   }
 
   /** Applies preferences (from the browser or the account profile). */

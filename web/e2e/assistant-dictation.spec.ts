@@ -21,6 +21,8 @@ async function setup(page: Page, dictation: boolean, transcribe?: (route: import
     chats.push(route.request().url());
     return route.abort();
   });
+  // These tests are the dictation with the hands-free mode off (the one of the 0.45); the mode has its own spec.
+  await page.addInitScript(() => localStorage.setItem('koncierge.handsfree', '0'));
   await page.setViewportSize({ width: 1500, height: 950 });
   await login(page, 'lecteur');
   await page.goto('/c/demo/journal');
