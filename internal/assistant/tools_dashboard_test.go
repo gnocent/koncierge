@@ -294,11 +294,11 @@ func TestDashboardThreadEventsSaturation(t *testing.T) {
 	}
 	for _, c := range []struct{ name, form, object, sel, window, want string }{
 		{"thread two names", "thread", "topic", `{"mode":"names","names":["orders","payments"]}`, "24h", "exactly one"},
-		{"thread window", "thread", "topic", one, "15d", "thread shows 1h, 24h or 7d"},
+		{"thread window", "thread", "topic", one, "15d", "thread shows 1h, 6h, 24h, 72h or 7d"},
 		{"events on a topic", "events", "topic", one, "7d", "events takes the cluster"},
-		{"events window", "events", "cluster", one, "1h", "events shows 24h, 7d or 15d"},
+		{"events window", "events", "cluster", one, "1h", "events shows 6h, 24h, 72h, 7d or 15d"},
 		{"saturation window", "saturation", "broker", all, "24h", "only shows the present"},
-		{"host on a thread", "thread", "host", one, "24h", "only for saturation"},
+		{"host on a thread", "thread", "host", one, "24h", "takes one topic or one group"},
 	} {
 		_, err := b.try("dashboard_set_block", blk(c.form, c.object, c.sel, c.window))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -441,6 +441,76 @@ func TestDashboardSetDescriptionSizes(t *testing.T) {
 	for _, w := range []string{"line (1 to 4 objects, default 6x3, smallest 4x2 cells)", "no room", "shortened", "global", "block.clusters", "never takes the window now"} {
 		if !strings.Contains(d, w) {
 			t.Errorf("description lacks %q", w)
+		}
+	}
+}
+
+// dry_run answers what the block would do (verdicts, count, place) and writes nothing.
+func TestDashboardSetBlockDryRun(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(4)
+	out := b.run("dashboard_set_block", `{"dry_run":true,"block":`+dashBlock+`}`)
+	if out["dry_run"] != true {
+		t.Fatalf("not a dry run: %v", out)
+	}
+	vs, _ := out["verdicts"].([]any)
+	if len(vs) != len(dashboard.Forms) {
+		t.Errorf("verdicts: %d, want one per form (%d)", len(vs), len(dashboard.Forms))
+	}
+	if p, _ := out["placed"].(map[string]any); p == nil || p["w"] != float64(3) {
+		t.Errorf("placed: %v", out["placed"])
+	}
+	if _, ok := out["count"]; !ok {
+		t.Errorf("no count: %v", out)
+	}
+	if _, ok := out["data"]; ok {
+		t.Errorf("the preview data is left out: %v", out["data"])
+	}
+	if ids := b.blockIDs(); len(ids) != 0 {
+		t.Errorf("a dry run wrote %v", ids)
+	}
+}
+
+// dry_run on a full dashboard: refused for the place, so no place is given.
+func TestDashboardSetBlockDryRunFullGivesNoPlace(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	b.collect(4)
+	for i := 0; i < 12; i++ {
+		b.run("dashboard_set_block", `{"block":`+dashBlock+`}`)
+	}
+	out := b.run("dashboard_set_block", `{"dry_run":true,"block":`+dashBlock+`}`)
+	if out["refuse"] == nil {
+		t.Fatalf("a 13th block is not refused: %v", out)
+	}
+	if _, ok := out["placed"]; ok {
+		t.Errorf("refused, yet placed: %v", out["placed"])
+	}
+}
+
+// The schema offers usual and dry_run; the description names the usual range, the new forms and the agent of the measures.
+func TestDashboardSetSchemaNewForms(t *testing.T) {
+	top := dashboardSetParams()["properties"].(map[string]any)
+	if top["dry_run"] == nil {
+		t.Error("no dry_run parameter")
+	}
+	if top["block"].(map[string]any)["properties"].(map[string]any)["usual"] == nil {
+		t.Error("no usual field")
+	}
+	forms := top["block"].(map[string]any)["properties"].(map[string]any)["form"].(map[string]any)["enum"].([]string)
+	for _, f := range []string{"partitions", "matrix", "calendar"} {
+		if !slices.Contains(forms, f) {
+			t.Errorf("form %s not offered", f)
+		}
+	}
+	d := dashboardSetDescription()
+	for _, w := range []string{"partitions is", "matrix is", "calendar is", "usual: true", "dry_run: true", "Measures by family", "lag: group_lag"} {
+		if !strings.Contains(d, w) {
+			t.Errorf("description lacks %q", w)
+		}
+	}
+	for _, m := range dashboard.Measures {
+		if m.Agent != "" && !strings.Contains(d, m.Name+" ("+m.Object+", in "+m.Unit+"; needs the "+m.Agent+" agent") {
+			t.Errorf("description lacks the agent of %s", m.Name)
 		}
 	}
 }

@@ -93,6 +93,10 @@
       flex: 0 1 auto;
       min-width: 96px;
     }
+    /* Pictograms alone: the line goes under the chosen one. */
+    a.active {
+      box-shadow: inset 0 -2px 0 var(--accent);
+    }
     a .lbl {
       position: absolute;
       width: 1px;
@@ -128,6 +132,14 @@
     color: var(--accent);
     background: var(--accent-soft);
     font-weight: 600;
+  }
+  /* The chosen domain is underlined as well as tinted: the tint alone is faint.
+     The pictogram and the counts are not underlined. */
+  a.active .lbl {
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
   }
   .nb {
     margin-left: var(--s1);

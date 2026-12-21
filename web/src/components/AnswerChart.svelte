@@ -7,6 +7,7 @@
   import { cut, labelWidth, spreadLabels } from '../lib/lineLabels';
   import { shortDate, shortTime, timeOfDay } from '../lib/format';
   import { t } from '../lib/i18n';
+  import { bandSegments, bandTop, outSegments, usualLegend } from '../lib/dashboardUsual';
   import { tip } from '../lib/tip';
   import { offsetAt } from '../lib/localDate';
   import { clusters } from '../lib/clusters.svelte';
@@ -57,7 +58,7 @@
   const multi = $derived(series.length > 0);
   const pts = $derived(chart.points ?? []);
   const every = $derived(multi ? series.flatMap((s) => s.points ?? []) : pts);
-  const top = $derived(niceTop(Math.max(0, ...every.map((p) => p.v)), chart.unit));
+  const top = $derived(niceTop(Math.max(0, ...every.map((p) => p.v), bandTop(chart.band)), chart.unit));
   // The axis spans the window that was read, widened to the points if the server gave fewer.
   const lo = $derived(Math.min(chart.from || Infinity, ...every.map((p) => p.t)));
   const hi = $derived(Math.max(chart.to || 0, ...every.map((p) => p.t)));
@@ -92,6 +93,20 @@
     }
     return { px, py, text, at };
   });
+  // The usual range (dashboard option `usual`), behind the first series: the stretches of the band, those of the curve outside
+  // it, and the phrase under the plot. Aligned on the points of the first series; nothing without `chart.band`.
+  const bandPts = $derived(multi ? (series[0]?.points ?? []) : []);
+  const bandPaths = $derived(
+    chart.band && bandPts.length > 1
+      ? bandSegments(bandPts, chart.band).map((seg) => {
+          const up = seg.map((p) => `${x(p.t).toFixed(1)},${y(p.hi).toFixed(1)}`);
+          const down = seg.map((p) => `${x(p.t).toFixed(1)},${y(p.lo).toFixed(1)}`).reverse();
+          return seg.length > 1 ? `M${up.join(' L')} L${down.join(' L')}Z` : '';
+        }).filter(Boolean)
+      : [],
+  );
+  const outPaths = $derived(chart.band && bandPts.length > 1 ? outSegments(bandPts, chart.band.out ?? []).map((seg) => poly(seg)) : []);
+  const bandNote = $derived(chart.band ? usualLegend(chart.band, { t: (k, v) => t(k as never, v) }, (v) => `${value(v, chart.unit)}${unitText(chart.unit)}`, offsetAt(chart.band.worst?.t ?? 0)) : null);
   const gridlines = $derived([0, top / 2, top]);
   // Bare: the margin follows the longest label of the axis (11 px text, 6 px from the axis); otherwise 46.
   const left = $derived(bare ? Math.max(30, labelWidth(Math.max(0, ...gridlines.map((g) => short(g, chart.unit).length)), 11) + 10) : 46);
@@ -281,12 +296,15 @@
     >
       {#if bubble && !bare}<title>{bubble}</title>{/if}
       {#if bare}{@render areaGrad('g1')}{/if}
+      {#if bandPaths.length}<defs><linearGradient id="{uid}-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="b0" /><stop offset="1" class="b1" /></linearGradient></defs>{/if}
       {@render axes()}
+      {#each bandPaths as d, k (k)}<path class="usual-band" d={d} fill="url(#{uid}-band)" data-testid="chart-usual-band" />{/each}
       {#if bare && (series[0]?.points?.length ?? 0) > 1}<path class="area-g" d={areaOf(series[0].points ?? [])} fill="url(#{uid}-area)" />{/if}
       {#each series as s, i (i)}
         {@const ps = s.points ?? []}
         {#if ps.length > 1}<polyline class="ser s{(i % 4) + 1}" class:ref={i === 0} points={poly(ps)} data-testid="chart-line" />{#if s.gone}<line class="ser s{(i % 4) + 1} gone" x1={x(ps[ps.length - 1].t)} x2={x(hi)} y1={y(ps[ps.length - 1].v)} y2={y(ps[ps.length - 1].v)} data-testid="chart-gone" />{/if}{/if}
       {/each}
+      {#each outPaths as pp, k (k)}<polyline class="ser ref usual-out" points={pp} data-testid="chart-usual-out" />{/each}
       {#if picked !== null}<line class="rule" x1={x(instant)} x2={x(instant)} y1={crest} y2={base} />{/if}
       {#each series as s, i (i)}
         {@const p = readings[i]}
@@ -295,6 +313,7 @@
       {@render peakMark('p1')}
       {#each labels as l (l.i)}<text class="endname e{(l.i % 4) + 1}" x={W - right + 5} y={l.y} font-size={LABEL_FONT}>{l.text}{#if valsOn}<tspan class="endval" dx="4">{l.val}</tspan>{/if}</text>{/each}
     </svg>
+    {#if bandNote}<p class="usual-note" class:out={bandNote.kind === 'outside'} data-testid="chart-usual-note" data-kind={bandNote.kind}>{bandNote.text}</p>{/if}
     {#if !bare}
     <ul class="legend multi" aria-label={t('chart.legend')} data-testid="chart-legend">
       {#each series as s, i (i)}
@@ -756,6 +775,25 @@
     stroke-dasharray: 9 3 1.5 3;
   }
   /* An object that left: the end of its curve is hatched, from its last point to the edge. */
+  .usual-band {
+    stroke: none;
+  }
+  .b0 { stop-color: var(--c1); stop-opacity: 0.28; }
+  .b1 { stop-color: var(--c1); stop-opacity: 0.08; }
+  .ser.usual-out {
+    stroke: var(--bad);
+    stroke-dasharray: none;
+  }
+  .usual-note {
+    flex: none;
+    margin: 0.1rem 0 0;
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--muted);
+  }
+  .usual-note.out {
+    color: var(--bad);
+  }
   .ser.gone {
     stroke-dasharray: 2 3;
     opacity: 0.6;

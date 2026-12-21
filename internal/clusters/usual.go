@@ -38,11 +38,13 @@ const (
 )
 
 // Usual is the usual value of an object at an hour. Days is how many of the 7 days had points, whether
-// the reference is known or not; Value means nothing when it is not known.
+// the reference is known or not; Value means nothing when it is not known. Lo and Hi are the 2nd smallest and the 2nd
+// largest of the means of the days (the extremes of one day are left out), known when Value is.
 type Usual struct {
-	Value float64
-	Days  int
-	Known bool
+	Value  float64
+	Lo, Hi float64
+	Days   int
+	Known  bool
 }
 
 // UsualHour is the usual value for the hour of the day that starts at Start (Unix seconds).
@@ -238,6 +240,7 @@ func (a *usualAcc) usual(day int64, hour int) Usual {
 	m := means[:n]
 	slices.Sort(m)
 	u.Value, u.Known = m[n/2], true
+	u.Lo, u.Hi = m[1], m[n-2]
 	if n%2 == 0 {
 		u.Value = (m[n/2-1] + m[n/2]) / 2
 	}

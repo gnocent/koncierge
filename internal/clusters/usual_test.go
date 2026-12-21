@@ -676,3 +676,26 @@ func TestUsualOfASeriesOf7CalendarDaysIsKnownInTheWeekOfAChangeOfTheClocks(t *te
 		t.Fatalf("usual = %+v, want 7 over 7 days", u)
 	}
 }
+
+func TestUsualGivesTheSecondSmallestAndSecondLargestMeanOfTheDays(t *testing.T) {
+	loc := usualParis(t)
+	for _, tc := range []struct {
+		skip   map[int]bool // day indexes without points
+		days   int
+		known  bool
+		lo, hi float64
+	}{
+		// The 2nd to the 8th of June read 10, 20 ... 70.
+		{nil, 7, true, 20, 60},
+		{map[int]bool{1: true}, 6, true, 30, 60},
+		{map[int]bool{1: true, 2: true}, 5, true, 40, 60},
+		{map[int]bool{1: true, 2: true, 3: true}, 4, false, 0, 0},
+	} {
+		a := newAt(loc, false)
+		gaugeFeed(a, usualDay(loc, 0), usualDay(loc, 8), byDay(loc, tc.skip, func(day int, _ time.Time) int64 { return int64(day) * 10 }))
+		u := a.At(usualAt(loc))
+		if u.Days != tc.days || u.Known != tc.known || !usualNear(u.Lo, tc.lo) || !usualNear(u.Hi, tc.hi) {
+			t.Errorf("without %v: usual = %+v, want %d days, known %v, lo %v, hi %v", tc.skip, u, tc.days, tc.known, tc.lo, tc.hi)
+		}
+	}
+}

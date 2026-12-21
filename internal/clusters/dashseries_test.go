@@ -98,3 +98,35 @@ func TestBlockSeriesAKeyWithNoPointIsEmpty(t *testing.T) {
 		}
 	}
 }
+
+// A measure that has a Scale gets its series at that scale, in every reduction, and the unscaled call is unchanged.
+func TestBlockSeriesScaled(t *testing.T) {
+	r, _, from, to := lateRig(t)
+	h := &handlers{s: r.server, reg: r.reg}
+	keys := []string{"clickstream", "late"}
+	for _, reduce := range []string{"sum", "each"} {
+		plain, err := h.blockSeries(r.ctx, r.c, collector.KindTopicEnd, keys, reduce, from, to, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scaled, err := h.blockSeriesScaled(r.ctx, r.c, collector.KindTopicEnd, keys, reduce, from, to, false, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for k, pts := range plain {
+			if len(scaled[k]) != len(pts) {
+				t.Fatalf("%s %s: %d points, %d scaled", reduce, k, len(pts), len(scaled[k]))
+			}
+			for i, p := range pts {
+				n++
+				if scaled[k][i].T != p.T || scaled[k][i].V != p.V*100 {
+					t.Errorf("%s %s: %+v became %+v", reduce, k, p, scaled[k][i])
+				}
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: no point", reduce)
+		}
+	}
+}

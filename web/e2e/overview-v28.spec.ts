@@ -255,7 +255,7 @@ test('the bar of the view chooses the map or the evolution in the address, and n
   await expect(page.getByTestId('cluster-map')).toBeVisible();
 });
 
-test('the six blocks: tiles of 150 px at least, one or two even rows at 1280 px under the bar, and neither the band nor the map overflows', async ({ page }) => {
+test('the six blocks: tiles of 150 px at least, one or two even rows at 1280 px above the bar, and neither the band nor the map overflows', async ({ page }) => {
   await page.goto('/c/banc');
   await expect(page.getByTestId('summary-brokers')).toContainText('12 en ligne');
   // Criterion 6 of the plan 0.42: a tile keeps 150 px at 1280 px, beyond that the band makes two even rows (checked by expectSummaryBand).

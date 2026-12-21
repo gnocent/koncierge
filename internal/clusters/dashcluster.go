@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"koncierge/internal/auth"
+	"koncierge/internal/dashboard"
 )
 
 // ClusterValue is the present value of a measure of a cluster (the measures of the object cluster of the dashboards).
@@ -20,7 +21,7 @@ type ClusterValue struct {
 	At int64 `json:"at"`
 }
 
-// clusterMeasure reads cluster_issues, cluster_partitions or cluster_alerts in the memo of the fleet and in the
+// clusterMeasure reads cluster_issues, cluster_partitions, cluster_alerts or cluster_lag in the memo of the fleet and in the
 // alerts of the store. It never asks the cluster.
 func (h *handlers) clusterMeasure(ctx context.Context, c *Cluster, measure string) (ClusterValue, error) {
 	v := ClusterValue{State: c.FleetState()}
@@ -56,6 +57,19 @@ func (h *handlers) clusterMeasure(ctx context.Context, c *Cluster, measure strin
 		}
 		if len(v.Parts) == 0 {
 			v.Parts = nil
+		}
+	case "cluster_lag":
+		if read && c.coll != nil {
+			if snap := c.coll.Latest(); snap.Topology != nil {
+				lag, _ := dashboard.MeasureByName("group_lag")
+				vals, err := h.currentValues(ctx, c, lag, snap.Topology.GroupNames())
+				if err != nil {
+					return v, err
+				}
+				for _, x := range vals {
+					v.Value += x
+				}
+			}
 		}
 	default:
 		return v, fmt.Errorf("clusters: %q is not a measure of a cluster", measure)

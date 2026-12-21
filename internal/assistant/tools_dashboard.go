@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,32 +37,16 @@ func dashboardTools() []*Tool {
 				if err := refuseCluster(a); err != nil {
 					return nil, err
 				}
-				b, _ := a["block"].(map[string]any)
-				if b == nil {
-					return nil, fmt.Errorf("block is required: an object describing the block")
-				}
-				body := map[string]any{}
-				for k, v := range b {
-					body[k] = v
-				}
-				if (body["col"] == nil) != (body["row"] == nil) {
-					return nil, fmt.Errorf("col and row go together: give both (the cell of the top left corner) or neither")
-				}
-				id, _ := body["id"].(string)
-				if id == "" {
-					raw := make([]byte, 6)
-					rand.Read(raw)
-					id = hex.EncodeToString(raw)
-				}
-				delete(body, "id")
-				if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" || f == "saturation" {
-					delete(body, "measure") // these forms have none: a model that gives one anyway is not refused for it
-				}
-				if f, _ := body["form"].(string); f == "events" && body["selection"] == nil {
-					body["selection"] = map[string]any{"mode": "all"} // events draws the cluster: its selection is ignored, none is asked for
+				dry, _ := a["dry_run"].(bool)
+				id, body, err := setBody(a, !dry)
+				if err != nil {
+					return nil, err
 				}
 				var before map[string]any
 				x.call("GET", dashboardPath(x, a, ""), nil, nil, &before) // the layout before: what the new block shortens is told by comparing
+				if dry {
+					return dryRun(x, a, id, body, before)
+				}
 				var out map[string]any
 				if err := x.call("PUT", dashboardPath(x, a, "/blocks/"+esc(id)), nil, body, &out); err != nil {
 					return nil, err
@@ -160,6 +145,70 @@ func dashboardTools() []*Tool {
 	}
 }
 
+// setBody is the body the block of dashboard_set_block makes: the id (made up when left out and fresh is set; a dry
+// run leaves it out, the draft names it itself), the block without the fields the form does not take.
+func setBody(a args, fresh bool) (string, map[string]any, error) {
+	b, _ := a["block"].(map[string]any)
+	if b == nil {
+		return "", nil, fmt.Errorf("block is required: an object describing the block")
+	}
+	body := map[string]any{}
+	for k, v := range b {
+		body[k] = v
+	}
+	if (body["col"] == nil) != (body["row"] == nil) {
+		return "", nil, fmt.Errorf("col and row go together: give both (the cell of the top left corner) or neither")
+	}
+	id, _ := body["id"].(string)
+	if id == "" && fresh {
+		raw := make([]byte, 6)
+		rand.Read(raw)
+		id = hex.EncodeToString(raw)
+	}
+	delete(body, "id")
+	if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" || f == "saturation" || f == "partitions" || f == "matrix" {
+		delete(body, "measure") // these forms have none: a model that gives one anyway is not refused for it
+	}
+	if f, _ := body["form"].(string); f == "events" && body["selection"] == nil {
+		body["selection"] = map[string]any{"mode": "all"} // events draws the cluster: its selection is ignored, none is asked for
+	}
+	return id, body, nil
+}
+
+// dryRun answers what dashboard_set_block would do, through the route of the block to blank (the same checks as the
+// PUT, nothing written): the verdict of each form, the number of objects, the place and the blocks it shortens.
+func dryRun(x *exec, a args, id string, body map[string]any, before map[string]any) (any, error) {
+	if id != "" {
+		body["id"] = id
+	}
+	var out map[string]any
+	if err := x.call("POST", dashboardPath(x, a, "/draft"), nil, body, &out); err != nil {
+		return nil, err
+	}
+	out["dry_run"] = true
+	delete(out, "data")                                                          // the preview of the page; the model reads the block once set
+	if b, _ := out["block"].(map[string]any); b != nil && out["refuse"] == nil { // refused for the place: none is given
+		out["placed"] = map[string]any{"col": b["col"], "row": b["row"], "w": b["w"], "h": b["h"]}
+	}
+	if ids, _ := out["shortened"].([]any); len(ids) > 0 {
+		was := boardBlocks(before)
+		cells, _ := out["cells"].([]any)
+		var short []map[string]any
+		for _, c := range cells {
+			m, _ := c.(map[string]any)
+			bid, _ := m["id"].(string)
+			for _, s := range ids {
+				if s == bid {
+					short = append(short, map[string]any{"block_id": bid, "title": was[bid]["title"], "h": m["h"]})
+				}
+			}
+		}
+		sort.Slice(short, func(i, j int) bool { return short[i]["block_id"].(string) < short[j]["block_id"].(string) })
+		out["shortened"] = short
+	}
+	return out, nil
+}
+
 // dashboardBlockParams are the parameters of the tools that act on one block.
 func dashboardBlockParams(more map[string]any, required ...string) map[string]any {
 	props := map[string]any{
@@ -241,6 +290,17 @@ func formNames() []string {
 	return out
 }
 
+// measureFamilies are the families of the measures, in the order the catalogue lists them first.
+func measureFamilies() []string {
+	var out []string
+	for _, m := range dashboard.Measures {
+		if !slices.Contains(out, m.Family) {
+			out = append(out, m.Family)
+		}
+	}
+	return out
+}
+
 func measureNames() []string {
 	out := make([]string, len(dashboard.Measures))
 	for i, m := range dashboard.Measures {
@@ -263,17 +323,36 @@ func dashboardSetDescription() string {
 		}
 		forms = append(forms, fmt.Sprintf("%s (%s, default %dx%d, smallest %dx%d cells)", f.Name, n, f.Default.W, f.Default.H, f.Min.W, f.Min.H))
 	}
-	for _, m := range dashboard.Measures {
-		measures = append(measures, fmt.Sprintf("%s (%s, in %s)", m.Name, m.Object, m.Unit))
+	for _, fam := range measureFamilies() {
+		var list []string
+		for _, m := range dashboard.Measures {
+			if m.Family != fam {
+				continue
+			}
+			n := fmt.Sprintf("%s (%s, in %s", m.Name, m.Object, m.Unit)
+			if m.Agent != "" {
+				n += "; needs the " + m.Agent + " agent"
+			}
+			if m.Usual {
+				n += "; takes usual"
+			}
+			list = append(list, n+")")
+		}
+		measures = append(measures, fam+": "+strings.Join(list, ", "))
 	}
 	return "Adds a block to the dashboard of the person, or replaces the one with the same id. " + boardHelp + " Forms: " + strings.Join(forms, "; ") +
-		". Measures (object, unit): " + strings.Join(measures, "; ") +
+		". Measures by family (object, unit; an agent measure is refused on a cluster without that agent, the catalogue route says which are available): " + strings.Join(measures, ". ") +
 		". Rules: a form shows only the number of objects it takes (use reduce sum or max to fold a selection into one); the window is now for the flow form and for the measures of a cluster; " +
 		"multiples is one small curve per object (2 to 30 named objects, or the selection all whose objects beyond 30 are counted; never the window now) with scale shared or own; treemap is topics, the area is the measure and the colour the growth of the size over the window; " +
 		"topology is every broker of the cluster by rack: selection all, one broker measure; " +
-		"thread is the production and the reading of one topic or one group (selection names with exactly one name, window 1h, 24h or 7d, no measure); " +
-		"events is the chronicle of the cluster in five lanes (object cluster, window 24h, 7d or 15d, no measure, the selection is ignored); " +
+		"thread is the production and the reading of one topic or one group (selection names with exactly one name, window 1h, 6h, 24h, 72h or 7d, no measure); " +
+		"events is the chronicle of the cluster in five lanes (object cluster, window 6h, 24h, 72h, 7d or 15d, no measure, the selection is ignored); " +
 		"saturation is the time left before the disks are full (object broker, rack or host, a machine admitted for this form only; selection all, names or pattern; window now, no measure); " +
+		"partitions is one bar per partition of one topic (selection names with exactly one name, window now, no measure); " +
+		"matrix is the lag of consumer groups on the topics they read (object group, selection top, names or pattern, window now, no measure); " +
+		"calendar is one measure by hour over 7d or 15d, one row per day (one object, a measure that keeps a series); " +
+		"usual: true on a line draws the usual range of the hour behind the curve (24h or 7d, one series read as it is, only for a measure marked takes usual, never with reduce sum or max). " +
+		"dry_run: true checks the block without writing anything and answers verdicts (for each form, ok, the reductions that admit it and the code of the refusal), count (the objects the selection finds), placed, shortened and refuse (blocks or rows when the place cannot be made), or error when the block itself is refused: use it to try a form before setting it. " +
 		"a block is about one cluster, except cluster_state. " +
 		"The selection all is only for multiples, topology and saturation; bars, line and heat take names, top or pattern; treemap, like multiples, never takes the window now. " +
 		"Size: without w and h, a new block takes its default size, or the largest that fits down to its smallest; on a full dashboard (12 columns, 16 rows) the other blocks are shortened, down to their smallest height, to make room; a refusal \"no room\" means that was not enough: remove a block or make one narrower. Give w and h only when the person asks for a size: it is kept when shortening the other blocks makes room for it, else the block takes the largest smaller size that fits; say so to the person when placed is smaller than asked. The answer gives placed (col, row, w, h) and shortened (the blocks shortened, with their new h). " +
@@ -304,13 +383,15 @@ func dashboardSetParams() map[string]any {
 		"clusters":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ids of the cluster (one, except for cluster_state)."},
 		"object":    enum("The kind of object shown.", dashboard.Objects...),
 		"selection": sel,
-		"measure":   enum("The measure; left out for the forms flow, cluster_state, thread, events and saturation, which have none.", measureNames()...),
+		"measure":   enum("The measure; left out for the forms flow, cluster_state, thread, events, saturation, partitions and matrix, which have none.", measureNames()...),
 		"reduce":    enum("each: one per object; sum or max: fold the selection into one.", dashboard.Reduces...),
 		"window":    enum("The period.", dashboard.Windows...),
+		"usual":     prop("boolean", "Form line only: draw the usual range of the hour behind the curve; 24h or 7d, one series, a measure marked takes usual."),
 		"scale":     enum("Form multiples only: shared (one scale for all the curves, the default) or own (one per curve).", "shared", "own"),
 	})
 	return object([]string{"block"}, map[string]any{
-		"board": boardProp,
-		"block": block,
+		"board":   boardProp,
+		"block":   block,
+		"dry_run": prop("boolean", "Check the block and answer what setting it would do (verdicts of every form, count, placed, shortened) without writing anything."),
 	})
 }

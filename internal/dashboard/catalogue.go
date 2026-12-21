@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -18,7 +17,7 @@ const (
 var (
 	Objects    = []string{ObjCluster, ObjBroker, ObjRack, ObjTopic, ObjGroup, ObjHost}
 	Reduces    = []string{"each", "sum", "max"}
-	Windows    = []string{"now", "1h", "24h", "7d", "15d"}
+	Windows    = []string{"now", "1h", "6h", "24h", "72h", "7d", "15d"}
 	Selections = []string{"names", "pattern", "top", "readers", "all"}
 )
 
@@ -51,6 +50,9 @@ var Forms = []Form{
 	{Name: "thread", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
 	{Name: "events", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
 	{Name: "saturation", Min: Size{3, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
+	{Name: "partitions", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
+	{Name: "matrix", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
+	{Name: "calendar", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
 }
 
 // Measure is something the collection already provides about an object.
@@ -61,34 +63,102 @@ type Measure struct {
 	Series bool // kept over time
 
 	// Where the series comes from in the collection (the kinds of internal/collector, as strings).
-	Kind     string // stored kind; empty for a rack, which has none of its own
-	Suffix   string // the key is the object, then "|"+Suffix when set (a broker: <id>|bytes_in)
-	Counter  bool   // a counter: the value shown is its rise per second
-	SumPairs bool   // kept per group|topic: the measure of a group sums the pairs of its topics
-	OfBroker string // a rack: the measure of a broker it sums over its brokers
+	Kind       string // stored kind; empty for a rack, which has none of its own
+	Suffix     string // the key is the object, then "|"+Suffix when set (a broker: <id>|bytes_in)
+	Counter    bool   // a counter: the value shown is its rise per second
+	SumPairs   bool   // kept per group|topic: the measure of a group sums the pairs of its topics
+	SumReaders bool   // kept per group|topic: the measure of a topic sums the pairs of the groups that read it
+	OfBroker   string // a rack: the measure of a broker it sums over its brokers
+
+	Family string  // the group of the menu of measures, one of Families
+	Agent  string  // "" or AgentBroker or AgentHost: the measure comes from an agent
+	Usual  bool    // the curve can draw the usual range of the series
+	Fold   string  // "" or FoldSum or FoldMax: how the items of a machine fold into one value
+	Scale  float64 // 0 or 1: nothing; else the factor applied to the value once read, so that it is ready to show (100 for a share stored from 0 to 1)
 }
+
+// Families of measures, Agents that provide some and Folds of the items of a machine.
+const (
+	FamLag         = "lag"
+	FamReading     = "reading"
+	FamRate        = "rate"
+	FamSize        = "size"
+	FamTraffic     = "traffic"
+	FamStorage     = "storage"
+	FamState       = "state"
+	FamRequests    = "requests"
+	FamProcess     = "process"
+	FamReplication = "replication"
+	FamSystem      = "system"
+	FamDisk        = "disk"
+	FamNetwork     = "network"
+
+	AgentBroker = "broker"
+	AgentHost   = "host"
+
+	FoldSum = "sum"
+	FoldMax = "max"
+)
+
+// Families lists the families of measures.
+var Families = []string{FamLag, FamReading, FamRate, FamSize, FamTraffic, FamStorage, FamState, FamRequests,
+	FamProcess, FamReplication, FamSystem, FamDisk, FamNetwork}
 
 // Measures is the catalogue of measures; the names of history are those of internal/assistant/tools_history.go.
 var Measures = []Measure{
-	{Name: "group_lag", Object: ObjGroup, Unit: "messages", Series: true, Kind: "group_total"},
-	{Name: "group_delay", Object: ObjGroup, Unit: "seconds", Series: true, Kind: "group_behind"},
-	{Name: "group_read", Object: ObjGroup, Unit: "messages per second (committed)", Series: true, Kind: "group_commit", Counter: true, SumPairs: true},
-	{Name: "topic_size", Object: ObjTopic, Unit: "bytes (all replicas)", Series: true, Kind: "topic_bytes"},
-	{Name: "topic_rate", Object: ObjTopic, Unit: "messages per second", Series: true, Kind: "topic_end", Counter: true},
-	{Name: "topic_bytes_in", Object: ObjTopic, Unit: "bytes per second (estimated)", Series: true, Kind: "topic_est", Counter: true},
-	{Name: TopicGrowth, Object: ObjTopic, Unit: "bytes (growth over the window)"},
-	{Name: "broker_disk", Object: ObjBroker, Unit: "bytes", Series: true, Kind: "broker_disk"},
-	{Name: "broker_leaders", Object: ObjBroker, Unit: "partitions led", Series: true, Kind: "broker_leaders"},
-	{Name: "broker_out_of_isr", Object: ObjBroker, Unit: "replicas out of the ISR", Series: true, Kind: "broker_out_of_isr"},
-	{Name: "broker_in", Object: ObjBroker, Unit: "bytes per second (estimated)", Series: true, Kind: "broker_est", Suffix: "bytes_in", Counter: true},
-	{Name: "broker_out", Object: ObjBroker, Unit: "bytes per second (estimated)", Series: true, Kind: "broker_est", Suffix: "bytes_out", Counter: true},
-	{Name: "broker_replicated", Object: ObjBroker, Unit: "bytes per second (estimated)", Series: true, Kind: "broker_est", Suffix: "bytes_replicated", Counter: true},
-	{Name: "rack_disk", Object: ObjRack, Unit: "bytes", Series: true, OfBroker: "broker_disk"},
-	{Name: "rack_in", Object: ObjRack, Unit: "bytes per second (estimated)", Series: true, OfBroker: "broker_in"},
-	{Name: "rack_out", Object: ObjRack, Unit: "bytes per second (estimated)", Series: true, OfBroker: "broker_out"},
-	{Name: "cluster_issues", Object: ObjCluster, Unit: "problems"},
-	{Name: "cluster_partitions", Object: ObjCluster, Unit: "partitions"},
-	{Name: "cluster_alerts", Object: ObjCluster, Unit: "open alerts"},
+	{Name: "group_lag", Object: ObjGroup, Unit: "messages", Series: true, Kind: "group_total", Family: FamLag, Usual: true},
+	{Name: "group_delay", Object: ObjGroup, Unit: "seconds", Series: true, Kind: "group_behind", Family: FamLag},
+	{Name: "group_read", Object: ObjGroup, Unit: "messages per second (committed)", Series: true, Kind: "group_commit", Counter: true, SumPairs: true, Family: FamReading},
+	{Name: "topic_size", Object: ObjTopic, Unit: "bytes (all replicas)", Series: true, Kind: "topic_bytes", Family: FamSize},
+	{Name: "topic_rate", Object: ObjTopic, Unit: "messages per second", Series: true, Kind: "topic_end", Counter: true, Family: FamRate, Usual: true},
+	{Name: "topic_bytes_in", Object: ObjTopic, Unit: "bytes per second (estimated)", Series: true, Kind: "topic_est", Counter: true, Family: FamRate},
+	{Name: TopicGrowth, Object: ObjTopic, Unit: "bytes (growth over the window)", Family: FamSize},
+	{Name: "broker_disk", Object: ObjBroker, Unit: "bytes", Series: true, Kind: "broker_disk", Family: FamStorage},
+	{Name: "broker_leaders", Object: ObjBroker, Unit: "partitions led", Series: true, Kind: "broker_leaders", Family: FamStorage},
+	{Name: "broker_out_of_isr", Object: ObjBroker, Unit: "replicas out of the ISR", Series: true, Kind: "broker_out_of_isr", Family: FamStorage},
+	{Name: "broker_in", Object: ObjBroker, Unit: "bytes per second (estimated)", Series: true, Kind: "broker_est", Suffix: "bytes_in", Counter: true, Family: FamTraffic},
+	{Name: "broker_out", Object: ObjBroker, Unit: "bytes per second (estimated)", Series: true, Kind: "broker_est", Suffix: "bytes_out", Counter: true, Family: FamTraffic},
+	{Name: "broker_replicated", Object: ObjBroker, Unit: "bytes per second (estimated)", Series: true, Kind: "broker_est", Suffix: "bytes_replicated", Counter: true, Family: FamTraffic},
+	{Name: "rack_disk", Object: ObjRack, Unit: "bytes", Series: true, OfBroker: "broker_disk", Family: FamStorage},
+	{Name: "rack_in", Object: ObjRack, Unit: "bytes per second (estimated)", Series: true, OfBroker: "broker_in", Family: FamTraffic},
+	{Name: "rack_out", Object: ObjRack, Unit: "bytes per second (estimated)", Series: true, OfBroker: "broker_out", Family: FamTraffic},
+	{Name: "group_commits", Object: ObjGroup, Unit: "commits per second", Series: true, Kind: "group_commits", Family: FamReading, Scale: 1.0 / 30},
+	{Name: "topic_readers_lag", Object: ObjTopic, Unit: "messages", Series: true, Kind: "group_lag", SumReaders: true, Family: FamReading},
+	{Name: "topic_readers", Object: ObjTopic, Unit: "groups", Family: FamReading},
+	{Name: "group_parts", Object: ObjGroup, Unit: "partitions", Series: true, Kind: "group_parts", Family: FamReading},
+	{Name: "broker_messages_in", Object: ObjBroker, Unit: "messages per second", Series: true, Kind: "broker_est", Suffix: "messages_in", Counter: true, Family: FamTraffic},
+	{Name: "broker_disk_ratio", Object: ObjBroker, Unit: "percent of the fullest log dir", Series: true, Kind: "broker_disk_ratio", Family: FamStorage, Scale: 100},
+	{Name: "broker_replicas", Object: ObjBroker, Unit: "replicas", Series: true, Kind: "broker_replicas", Family: FamStorage},
+	{Name: "rack_leaders", Object: ObjRack, Unit: "partitions led", Series: true, OfBroker: "broker_leaders", Family: FamStorage},
+	{Name: "rack_out_of_isr", Object: ObjRack, Unit: "replicas out of the ISR", Series: true, OfBroker: "broker_out_of_isr", Family: FamStorage},
+	{Name: "cluster_issues", Object: ObjCluster, Unit: "problems", Family: FamState},
+	{Name: "cluster_partitions", Object: ObjCluster, Unit: "partitions", Family: FamState},
+	{Name: "cluster_alerts", Object: ObjCluster, Unit: "open alerts", Family: FamState},
+	{Name: "cluster_rate", Object: ObjCluster, Unit: "bytes per second (estimated)", Series: true, OfBroker: "broker_in", Family: FamTraffic},
+	{Name: "cluster_size", Object: ObjCluster, Unit: "bytes", Series: true, OfBroker: "broker_disk", Family: FamStorage},
+	{Name: "cluster_lag", Object: ObjCluster, Unit: "messages", Family: FamLag},
+	{Name: "broker_produce_p99_ms", Object: ObjBroker, Unit: "milliseconds (99th percentile)", Series: true, Kind: "broker_metric", Suffix: "produce_p99_ms", Family: FamRequests, Agent: AgentBroker},
+	{Name: "broker_fetch_consumer_p99_ms", Object: ObjBroker, Unit: "milliseconds (99th percentile)", Series: true, Kind: "broker_metric", Suffix: "fetch_consumer_p99_ms", Family: FamRequests, Agent: AgentBroker},
+	{Name: "broker_request_handler_idle", Object: ObjBroker, Unit: "percent idle", Series: true, Kind: "broker_metric", Suffix: "request_handler_idle", Family: FamRequests, Scale: 100, Agent: AgentBroker},
+	{Name: "broker_network_idle", Object: ObjBroker, Unit: "percent idle", Series: true, Kind: "broker_metric", Suffix: "network_idle", Family: FamRequests, Scale: 100, Agent: AgentBroker},
+	{Name: "broker_request_queue_size", Object: ObjBroker, Unit: "requests queued", Series: true, Kind: "broker_metric", Suffix: "request_queue_size", Family: FamRequests, Agent: AgentBroker},
+	{Name: "broker_produce_failed", Object: ObjBroker, Unit: "requests per second", Series: true, Kind: "broker_metric", Suffix: "produce_failed", Family: FamRequests, Agent: AgentBroker},
+	{Name: "broker_fetch_failed", Object: ObjBroker, Unit: "requests per second", Series: true, Kind: "broker_metric", Suffix: "fetch_failed", Family: FamRequests, Agent: AgentBroker},
+	{Name: "broker_process_cpu", Object: ObjBroker, Unit: "percent of the CPU of the machine", Series: true, Kind: "broker_metric", Suffix: "process_cpu", Family: FamProcess, Usual: true, Scale: 100, Agent: AgentBroker},
+	{Name: "broker_heap_used_bytes", Object: ObjBroker, Unit: "bytes", Series: true, Kind: "broker_metric", Suffix: "heap_used_bytes", Family: FamProcess, Agent: AgentBroker},
+	{Name: "broker_fd_used_ratio", Object: ObjBroker, Unit: "percent of the file descriptors", Series: true, Kind: "broker_metric", Suffix: "fd_used_ratio", Family: FamProcess, Scale: 100, Agent: AgentBroker},
+	{Name: "broker_under_replicated_partitions", Object: ObjBroker, Unit: "partitions", Series: true, Kind: "broker_metric", Suffix: "under_replicated_partitions", Family: FamReplication, Agent: AgentBroker},
+	{Name: "broker_offline_partitions", Object: ObjBroker, Unit: "partitions", Series: true, Kind: "broker_metric", Suffix: "offline_partitions", Family: FamReplication, Agent: AgentBroker},
+	{Name: "broker_isr_shrinks", Object: ObjBroker, Unit: "changes per second", Series: true, Kind: "broker_metric", Suffix: "isr_shrinks", Family: FamReplication, Agent: AgentBroker},
+	{Name: "broker_isr_expands", Object: ObjBroker, Unit: "changes per second", Series: true, Kind: "broker_metric", Suffix: "isr_expands", Family: FamReplication, Agent: AgentBroker},
+	{Name: "host_cpu_busy", Object: ObjHost, Unit: "percent busy", Series: true, Kind: "host_metric", Suffix: "cpu_busy", Family: FamSystem, Scale: 100, Agent: AgentHost},
+	{Name: "host_memory_used_ratio", Object: ObjHost, Unit: "percent used", Series: true, Kind: "host_metric", Suffix: "memory_used_ratio", Family: FamSystem, Scale: 100, Agent: AgentHost},
+	{Name: "host_fs_used_ratio", Object: ObjHost, Unit: "percent of the fullest file system", Series: true, Kind: "host_metric", Suffix: "fs_used_ratio", Family: FamDisk, Fold: FoldMax, Scale: 100, Agent: AgentHost},
+	{Name: "host_disk_read_bytes", Object: ObjHost, Unit: "bytes per second", Series: true, Kind: "host_metric", Suffix: "disk_read_bytes", Family: FamDisk, Fold: FoldSum, Agent: AgentHost},
+	{Name: "host_disk_written_bytes", Object: ObjHost, Unit: "bytes per second", Series: true, Kind: "host_metric", Suffix: "disk_written_bytes", Family: FamDisk, Fold: FoldSum, Agent: AgentHost},
+	{Name: "host_disk_io_seconds", Object: ObjHost, Unit: "percent of the time busy (busiest disk)", Series: true, Kind: "host_metric", Suffix: "disk_io_seconds", Family: FamDisk, Fold: FoldMax, Scale: 100, Agent: AgentHost},
+	{Name: "host_net_receive_bytes", Object: ObjHost, Unit: "bytes per second", Series: true, Kind: "host_metric", Suffix: "net_receive_bytes", Family: FamNetwork, Fold: FoldSum, Agent: AgentHost},
+	{Name: "host_net_transmit_bytes", Object: ObjHost, Unit: "bytes per second", Series: true, Kind: "host_metric", Suffix: "net_transmit_bytes", Family: FamNetwork, Fold: FoldSum, Agent: AgentHost},
 }
 
 // TopicGrowth ranks topics by the growth of their size over the window: only for bars and as the By of a selection.
@@ -145,22 +215,22 @@ func has(list []string, s string) bool {
 func CheckObjects(form string, n int) error {
 	f, ok := FormByName(form)
 	if !ok {
-		return fmt.Errorf("unknown form %q: use one of %s", form, formNames())
+		return refuse(CodeOther, "unknown form %q: use one of %s", form, formNames())
 	}
 	if f.Name == "cluster_state" {
 		if n < 1 {
-			return fmt.Errorf("cluster_state takes at least 1 cluster")
+			return refuseObjects(1, 1<<10, n, "cluster_state takes at least 1 cluster")
 		}
 		return nil
 	}
 	if n < f.MinObjects || n > f.MaxObjects {
 		if f.Name == "thread" {
-			return fmt.Errorf("thread draws one topic or one group: name exactly one")
+			return refuseObjects(f.MinObjects, f.MaxObjects, n, "thread draws one topic or one group: name exactly one")
 		}
 		if f.MinObjects == f.MaxObjects {
-			return fmt.Errorf("%s takes %d object; use sum or max to fold a selection", f.Name, f.MinObjects)
+			return refuseObjects(f.MinObjects, f.MaxObjects, n, "%s takes %d object; use sum or max to fold a selection", f.Name, f.MinObjects)
 		}
-		return fmt.Errorf("%s takes %d to %d objects", f.Name, f.MinObjects, f.MaxObjects)
+		return refuseObjects(f.MinObjects, f.MaxObjects, n, "%s takes %d to %d objects", f.Name, f.MinObjects, f.MaxObjects)
 	}
 	return nil
 }
@@ -170,115 +240,157 @@ func CheckObjects(form string, n int) error {
 func Allowed(form, object, measure, window string) error {
 	f, ok := FormByName(form)
 	if !ok {
-		return fmt.Errorf("unknown form %q: use one of %s", form, formNames())
+		return refuse(CodeOther, "unknown form %q: use one of %s", form, formNames())
 	}
 	if !has(Windows, window) {
-		return fmt.Errorf("unknown window %q: use one of now, 1h, 24h, 7d, 15d", window)
+		return refuse(CodeWindow, "unknown window %q: use one of %s", window, strings.Join(Windows, ", "))
 	}
 	if !has(Objects, object) {
-		return fmt.Errorf("unknown object %q: use one of %s", object, strings.Join(Objects, ", "))
-	}
-	if object == ObjHost && f.Name != "saturation" {
-		return fmt.Errorf("the object host (a machine) is only for saturation, not %s", f.Name)
+		return refuse(CodeObject, "unknown object %q: use one of %s", object, strings.Join(Objects, ", "))
 	}
 	switch f.Name {
 	case "flow":
 		if object != ObjTopic && object != ObjGroup {
-			return fmt.Errorf("flow takes topics or one group, not %s", object)
+			return refuse(CodeObject, "flow takes topics or one group, not %s", object)
 		}
 		if measure != "" {
-			return fmt.Errorf("flow has no measure: it shows the rate and the lag of each link")
+			return refuse(CodeMeasure, "flow has no measure: it shows the rate and the lag of each link")
 		}
 		if window != "now" {
-			return fmt.Errorf("flow only shows the present: use window now")
+			return refuse(CodeWindow, "flow only shows the present: use window now")
 		}
 		return nil
 	case "cluster_state":
 		if object != ObjCluster {
-			return fmt.Errorf("cluster_state takes clusters, not %s", object)
+			return refuse(CodeObject, "cluster_state takes clusters, not %s", object)
 		}
 		if measure != "" {
-			return fmt.Errorf("cluster_state has no measure: it shows issues, partitions at risk and freshness")
+			return refuse(CodeMeasure, "cluster_state has no measure: it shows issues, partitions at risk and freshness")
 		}
 		if window != "now" {
-			return fmt.Errorf("cluster_state only shows the present: use window now")
+			return refuse(CodeWindow, "cluster_state only shows the present: use window now")
 		}
 		return nil
 	case "thread":
 		if object != ObjTopic && object != ObjGroup {
-			return fmt.Errorf("thread takes one topic or one group, not %s", object)
+			return refuse(CodeObject, "thread takes one topic or one group, not %s", object)
 		}
 		if measure != "" {
-			return fmt.Errorf("thread has no measure: it follows the production and the consumption of the topic or the group")
+			return refuse(CodeMeasure, "thread has no measure: it follows the production and the consumption of the topic or the group")
 		}
-		if window != "1h" && window != "24h" && window != "7d" {
-			return fmt.Errorf("thread shows 1h, 24h or 7d: use one of them, not %s", window)
+		if window != "1h" && window != "6h" && window != "24h" && window != "72h" && window != "7d" {
+			return refuse(CodeWindow, "thread shows 1h, 6h, 24h, 72h or 7d: use one of them, not %s", window)
 		}
 		return nil
 	case "events":
 		if object != ObjCluster {
-			return fmt.Errorf("events takes the cluster, not %s", object)
+			return refuse(CodeObject, "events takes the cluster, not %s", object)
 		}
 		if measure != "" {
-			return fmt.Errorf("events has no measure: it shows the events of the cluster over the window")
+			return refuse(CodeMeasure, "events has no measure: it shows the events of the cluster over the window")
 		}
-		if window != "24h" && window != "7d" && window != "15d" {
-			return fmt.Errorf("events shows 24h, 7d or 15d: use one of them, not %s", window)
+		if window != "6h" && window != "24h" && window != "72h" && window != "7d" && window != "15d" {
+			return refuse(CodeWindow, "events shows 6h, 24h, 72h, 7d or 15d: use one of them, not %s", window)
 		}
 		return nil
 	case "saturation":
 		if object != ObjBroker && object != ObjRack && object != ObjHost {
-			return fmt.Errorf("saturation takes brokers, racks or hosts, not %s", object)
+			return refuse(CodeObject, "saturation takes brokers, racks or hosts, not %s", object)
 		}
 		if measure != "" {
-			return fmt.Errorf("saturation has no measure: it projects the time left before each object is full")
+			return refuse(CodeMeasure, "saturation has no measure: it projects the time left before each object is full")
 		}
 		if window != "now" {
-			return fmt.Errorf("saturation only shows the present: use window now")
+			return refuse(CodeWindow, "saturation only shows the present: use window now")
+		}
+		return nil
+	case "partitions":
+		if object != ObjTopic {
+			return refuse(CodeObject, "partitions takes one topic, not %s", object)
+		}
+		if measure != "" {
+			return refuse(CodeMeasure, "partitions has no measure: it draws the size and the ISR of each partition")
+		}
+		if window != "now" {
+			return refuse(CodeWindow, "partitions only shows the present: use window now")
+		}
+		return nil
+	case "matrix":
+		if object != ObjGroup {
+			return refuse(CodeObject, "matrix takes groups, not %s", object)
+		}
+		if measure != "" {
+			return refuse(CodeMeasure, "matrix has no measure: it shows the lag of each group on each topic")
+		}
+		if window != "now" {
+			return refuse(CodeWindow, "matrix only shows the present: use window now")
+		}
+		return nil
+	case "calendar":
+		m, ok := MeasureByName(measure)
+		if !ok {
+			return refuse(CodeMeasure, "unknown measure %q for %s: use one of %s", measure, object, measureNames(object))
+		}
+		if m.Object != object {
+			return refuse(CodeMeasure, "the measure %s belongs to %s, not %s", m.Name, m.Object, object)
+		}
+		if !m.Series {
+			return refuse(CodeMeasure, "calendar draws a series by hour: the measure %s has none", m.Name)
+		}
+		if window != "7d" && window != "15d" {
+			return refuse(CodeWindow, "calendar shows 7d or 15d: use one of them, not %s", window)
 		}
 		return nil
 	}
 	m, ok := MeasureByName(measure)
 	if !ok {
-		return fmt.Errorf("unknown measure %q for %s: use one of %s", measure, object, measureNames(object))
+		return refuse(CodeMeasure, "unknown measure %q for %s: use one of %s", measure, object, measureNames(object))
 	}
 	if m.Object != object {
-		return fmt.Errorf("the measure %s belongs to %s, not %s", m.Name, m.Object, object)
+		return refuse(CodeMeasure, "the measure %s belongs to %s, not %s", m.Name, m.Object, object)
 	}
 	if m.Name == TopicGrowth {
 		if f.Name != "bars" {
-			return fmt.Errorf("topic_growth only ranks topics: use bars, or use it as the By of a top selection")
+			return refuse(CodeMeasure, "topic_growth only ranks topics: use bars, or use it as the By of a top selection")
 		}
 		if window == "now" {
-			return fmt.Errorf("topic_growth needs a window other than now")
+			return refuse(CodeWindow, "topic_growth needs a window other than now")
 		}
 		return nil
 	}
-	if object == ObjCluster {
+	if object == ObjCluster && m.Series {
+		if f.Name != "indicator" && f.Name != "line" {
+			return refuse(CodeMeasure, "the measure %s of a cluster is drawn by indicator, line or calendar, not %s", m.Name, f.Name)
+		}
+	} else if object == ObjCluster {
 		if f.Name != "indicator" {
-			return fmt.Errorf("the measure %s has no history: use indicator with window now, or cluster_state", m.Name)
+			return refuse(CodeMeasure, "the measure %s has no history: use indicator with window now, or cluster_state", m.Name)
 		}
 		if window != "now" {
-			return fmt.Errorf("the measure %s has no history: use indicator with window now", m.Name)
+			return refuse(CodeWindow, "the measure %s has no history: use indicator with window now", m.Name)
 		}
 		return nil
 	}
 	switch f.Name {
+	case "line", "heat":
+		if !m.Series {
+			return refuse(CodeMeasure, "%s draws a series over time: the measure %s has none, use indicator or bars with window now", f.Name, m.Name)
+		}
 	case "multiples":
 		if !m.Series {
-			return fmt.Errorf("multiples draws a series per object: the measure %s has none", m.Name)
+			return refuse(CodeMeasure, "multiples draws a series per object: the measure %s has none", m.Name)
 		}
 	case "treemap":
 		if object != ObjTopic || (m.Name != "topic_size" && m.Name != "topic_rate" && m.Name != "topic_bytes_in") {
-			return fmt.Errorf("treemap takes topics with topic_size, topic_rate or topic_bytes_in, not %s %s", object, m.Name)
+			return refuse(CodeMeasure, "treemap takes topics with topic_size, topic_rate or topic_bytes_in, not %s %s", object, m.Name)
 		}
 	case "topology":
 		if object != ObjBroker {
-			return fmt.Errorf("topology takes brokers, not %s", object)
+			return refuse(CodeObject, "topology takes brokers, not %s", object)
 		}
 	}
 	if (f.Name == "line" || f.Name == "heat" || f.Name == "multiples" || f.Name == "treemap") && window == "now" {
-		return fmt.Errorf("%s draws a series over time: use a window other than now", f.Name)
+		return refuse(CodeWindow, "%s draws a series over time: use a window other than now", f.Name)
 	}
 	return nil
 }

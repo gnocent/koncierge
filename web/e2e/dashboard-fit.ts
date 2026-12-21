@@ -45,6 +45,9 @@ export const drawing = (cell: Locator, form: string) =>
     thread: cell.getByTestId('dashboard-thread'),
     events: cell.getByTestId('dashboard-events'),
     saturation: cell.getByTestId('dashboard-saturation'),
+    partitions: cell.getByTestId('dashboard-partitions'),
+    matrix: cell.getByTestId('dashboard-matrix'),
+    calendar: cell.getByTestId('dashboard-calendar'),
   })[form]!;
 export type Box = { x: number; y: number; width: number; height: number };
 export const rect = async (l: Locator): Promise<Box> => {
@@ -161,6 +164,10 @@ export async function filling(cell: Locator, form: string, body: Box): Promise<n
     // The lanes and the marks they carry; the rows of disks and the trajectories beside them.
     events: '[data-testid=events-lane], [data-testid=events-segment], [data-testid=events-instant], [data-testid=events-pile]',
     saturation: '[data-testid=dashboard-saturation-row], [data-testid=dashboard-saturation-trajectory]',
+    partitions: '[data-testid=dashboard-partitions-bar] rect:not([fill=transparent])',
+    // The rows of groups, the names of the topics and the bubbles between them.
+    matrix: '[data-testid=dashboard-matrix-row], [data-testid=dashboard-matrix-topic], [data-testid=dashboard-matrix-bubble]',
+    calendar: '[data-testid=dashboard-calendar-cell]',
   };
   const span = await cell.evaluate(
     (root, q) => {

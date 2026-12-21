@@ -32,9 +32,11 @@ export interface DashboardBlock {
   selection: DashboardSelection;
   measure: string;
   reduce: 'each' | 'sum' | 'max';
-  window: 'now' | '1h' | '24h' | '7d' | '15d';
+  window: 'now' | '1h' | '6h' | '24h' | '72h' | '7d' | '15d';
   /** The forms of small multiples: one scale for every tile, or one for each. */
   scale?: 'shared' | 'own';
+  /** The form line: the band of the usual (the same hour of the 7 previous days), for one series over 24 h or 7 d. */
+  usual?: boolean;
 }
 
 /** A block of the global dashboard that uses a cluster the caller no longer sees: its place, nothing of what it showed. */
@@ -116,6 +118,23 @@ export interface DashboardEvents {
   partial: boolean;
 }
 
+/** One bar of the form partitions: a partition (or, packed, the first of a run of consecutive ones, `bytes` being the biggest of the run). */
+export interface DashboardPartRow {
+  id: number;
+  bytes: number;
+  /** A replica is out of the ISR (for a run: at least one partition of it). */
+  under: boolean;
+}
+
+/** The partitions of a topic by identifier; `mean` is the mean size of a partition; `packed` (over 200 partitions) is the length of a run. */
+export interface DashboardPartitions {
+  parts: DashboardPartRow[];
+  mean: number;
+  packed?: number;
+  /** The identifier of the last partition, when packed (the last run is shorter). */
+  last?: number;
+}
+
 /** The saturation of the disks: `followed` disks have a measure, `calm` of them are not listed (stable or falling). */
 export interface DashboardSaturation {
   state: 'on' | 'off';
@@ -182,6 +201,43 @@ export interface DashboardBlockData {
   events?: DashboardEvents;
   /** The form saturation. */
   saturation?: DashboardSaturation;
+  /** The option `usual` of a curve: `lo` and `hi` aligned on the points, null for an hour without a band. */
+  usual?: DashboardUsual;
+  /** True when no hour has a band yet. */
+  usual_missing?: boolean;
+  /** The form partitions. */
+  partitions?: DashboardPartitions;
+  /** The form matrix. */
+  matrix?: DashboardMatrix;
+  /** The form calendar. */
+  calendar?: DashboardCalendar;
+}
+
+/** The band of the usual of a curve. */
+export interface DashboardUsual {
+  lo: (number | null)[];
+  hi: (number | null)[];
+  /** Per point: -1 under the band, 0 inside, 1 above (the server compares, with its tolerance). */
+  out: (-1 | 0 | 1)[];
+  /** The hour furthest from the band (`t` starts the hour, Unix seconds; `bound` 0: say the gap in value); null when none. */
+  worst: { t: number; value: number; bound: number } | null;
+}
+
+/** The form matrix: indices into `groups` and `topics`; `lag` 0 is read without lag, `lost` says messages went unread. */
+export interface DashboardMatrix {
+  groups: { name: string; state: string }[];
+  topics: string[];
+  pairs: { g: number; t: number; lag: number; lost: boolean }[];
+  more_groups: number;
+  more_topics: number;
+}
+
+/** The form calendar: one row of 24 hours per day (null: no measure). */
+export interface DashboardCalendar {
+  from: number;
+  days: string[];
+  hours: (number | null)[][];
+  unit: string;
 }
 
 /** A block ready to add on the empty board of a cluster, with its data. */
@@ -205,20 +261,66 @@ export interface DashboardView {
 /** Code of the 409 of `undo` when no batch is left (an ApiError whose `code` is this). */
 export const NOTHING_TO_UNDO = 'nothing_to_undo';
 
+/** The catalogue of the server (GET …/dashboard/catalogue): what a block can be made of. */
+export interface DashboardCatalogue {
+  objects: { name: string; count: number; names?: string[] }[];
+  measures: { name: string; object: string; unit: string; family: string; series: boolean; agent: '' | 'broker' | 'host'; available: boolean; usual: boolean }[];
+  forms: { name: string; min: DashboardSize; default: DashboardSize; max: DashboardSize; min_objects: number; max_objects: number; sum: boolean; objects: string[]; windows: string[] }[];
+  windows: string[];
+  max_window: string;
+  reduces: string[];
+  selections: string[];
+  limits: { blocks: number; rows: number; selection: number };
+}
+
+/** The verdict of the server on one form for a draft: `ok`, or the code of the refusal with its bounds (`min`, `max`) and the count `n` it found. */
+export interface DraftVerdict {
+  form: string;
+  ok: boolean;
+  code?: string;
+  min?: number;
+  max?: number;
+  n?: number;
+  /** Admitted only without a measure: the block is saved with none. */
+  bare?: boolean;
+  /** The reductions under which the form is admitted; `ok` means the list is not empty. */
+  reduces: string[];
+}
+
+/** POST …/dashboard/draft: nothing is saved. `block`, `cells`, `shortened` and `data` are absent when the form of the draft is refused (`error` says why). */
+export interface DashboardDraft {
+  verdicts: DraftVerdict[];
+  block?: DashboardBlock;
+  cells?: { id: string; col: number; row: number; w: number; h: number }[];
+  shortened?: string[];
+  data?: DashboardBlockData;
+  error?: { code: string; message: string };
+  /** The number of objects the selection resolves. */
+  count?: number;
+  /** Set when the place cannot be made: the board is full (`blocks`) or out of rows (`rows`). */
+  refuse?: 'blocks' | 'rows';
+}
+
 /** The base of the routes: the board of a cluster, or the global one when `cluster` is absent. */
-const base = (cluster?: string) => (cluster ? `/clusters/${enc(cluster)}/dashboard` : '/dashboard');
+export const dashboardBase = (cluster?: string) => (cluster ? `/clusters/${enc(cluster)}/dashboard` : '/dashboard');
 
 export const dashboardApi = {
-  dashboard: (cluster?: string, s?: AbortSignal) => get<DashboardView>(base(cluster), {}, s),
+  dashboard: (cluster?: string, s?: AbortSignal) => get<DashboardView>(dashboardBase(cluster), {}, s),
   /** Adds the block or replaces the one with this id. */
-  dashboardPutBlock: (b: DashboardBlock, cluster?: string) => put<DashboardView>(`${base(cluster)}/blocks/${enc(b.id)}`, b),
-  dashboardRemoveBlock: (id: string, cluster?: string) => send<DashboardView>('DELETE', `${base(cluster)}/blocks/${enc(id)}`),
+  dashboardPutBlock: (b: DashboardBlock, cluster?: string) => put<DashboardView>(`${dashboardBase(cluster)}/blocks/${enc(b.id)}`, b),
+  dashboardRemoveBlock: (id: string, cluster?: string) => send<DashboardView>('DELETE', `${dashboardBase(cluster)}/blocks/${enc(id)}`),
   /** Puts the block at the cell (col, row); the blocks it covers are pushed down. */
-  dashboardMoveBlockTo: (id: string, col: number, row: number, cluster?: string) => post<DashboardView>(`${base(cluster)}/blocks/${enc(id)}/move`, { col, row }),
-  dashboardResizeBlock: (id: string, w: number, h: number, cluster?: string) => post<DashboardView>(`${base(cluster)}/blocks/${enc(id)}/resize`, { w, h }),
+  dashboardMoveBlockTo: (id: string, col: number, row: number, cluster?: string) => post<DashboardView>(`${dashboardBase(cluster)}/blocks/${enc(id)}/move`, { col, row }),
+  dashboardResizeBlock: (id: string, w: number, h: number, cluster?: string) => post<DashboardView>(`${dashboardBase(cluster)}/blocks/${enc(id)}/resize`, { w, h }),
   /** Undoes the last batch; a 409 with the code NOTHING_TO_UNDO when none is left. */
-  dashboardUndo: (cluster?: string) => post<DashboardView>(`${base(cluster)}/undo`),
-  dashboardBlockData: (id: string, cluster?: string, s?: AbortSignal) => get<DashboardBlockData>(`${base(cluster)}/blocks/${enc(id)}/data`, {}, s),
+  dashboardUndo: (cluster?: string) => post<DashboardView>(`${dashboardBase(cluster)}/undo`),
+  dashboardBlockData: (id: string, cluster?: string, s?: AbortSignal) => get<DashboardBlockData>(`${dashboardBase(cluster)}/blocks/${enc(id)}/data`, {}, s),
   /** The scopes where the caller has a dashboard: a cluster id, "" for the global one. */
   dashboardScopes: (s?: AbortSignal) => get<{ scopes: string[] }>('/dashboard/scopes', {}, s).then((r) => r.scopes),
 };
+
+/** The catalogue at `base` (dashboardBase(cluster), or '/dashboard'); on the global board `cluster` names the cluster asked. */
+export const getDashboardCatalogue = (base: string, cluster?: string, s?: AbortSignal) => get<DashboardCatalogue>(`${base}/catalogue`, cluster ? { cluster } : {}, s);
+
+/** The verdicts, the place and the preview of a block being composed; the board is not touched. */
+export const postDashboardDraft = (base: string, block: DashboardBlock) => post<DashboardDraft>(`${base}/draft`, block);

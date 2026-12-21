@@ -1,0 +1,159 @@
+// Unit tests of the choices of the block menu: `npm run test:unit`.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { blockOf, choicesOf, savedBlockOf, formChoices, measureGroups, midCut, newId, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withObject } from '../src/lib/dashboardDraft.ts';
+import type { DashboardBlock, DashboardCatalogue, DashboardDraft, DashboardView, DraftVerdict } from '../src/lib/api/dashboard.ts';
+
+const FORMS = ['indicator', 'line', 'bars', 'heat', 'multiples', 'treemap', 'topology', 'saturation', 'flow', 'thread', 'events', 'cluster_state', 'partitions', 'matrix', 'calendar'];
+const block = (x: Partial<DashboardBlock>): DashboardBlock => ({
+  id: 'b0123456789', form: 'line', title: 'T', w: 6, h: 4, clusters: ['prod'], object: 'broker',
+  selection: { mode: 'all' }, measure: 'broker_in', reduce: 'each', window: '24h', ...x,
+});
+
+test('round trip on a block of each form', () => {
+  for (const form of FORMS) {
+    const b = block({ form, ...(form === 'multiples' ? { scale: 'own' as const } : {}), ...(form === 'line' ? { usual: true } : {}) });
+    assert.deepEqual(blockOf(choicesOf(b)), b, form);
+  }
+});
+
+test('a new block has no size, a touched one keeps it', () => {
+  const c = startChoices('prod', cat);
+  assert.equal(blockOf(c).w, 0);
+  assert.equal(blockOf(c).h, 0);
+  assert.equal(blockOf({ ...c, w: 4, h: 3, sized: true }).w, 4);
+});
+
+test('start: first object with some, all when small, top 5 otherwise', () => {
+  const c = startChoices('prod', cat);
+  assert.equal(c.object, 'broker');
+  assert.deepEqual(c.selection, { mode: 'all' });
+  assert.equal(c.window, '24h');
+  const big = withObject(c, 'topic', cat);
+  assert.deepEqual(big.selection, { mode: 'top', n: 5, by: 'topic_size' });
+  assert.equal(big.measure, 'topic_size');
+});
+
+test('changing the object resets selection and measure and drops usual', () => {
+  const c = { ...startChoices('prod', cat), usual: true, selection: { mode: 'names' as const, names: ['1'] } };
+  const o = withObject(c, 'topic', cat);
+  assert.equal(o.object, 'topic');
+  assert.equal(o.usual, undefined);
+  assert.equal(o.selection.mode, 'top');
+});
+
+test('changing the form keeps the reduction when admitted, else takes the first', () => {
+  const c = { ...startChoices('prod', cat), reduce: 'each' as const, usual: true };
+  const v: DraftVerdict = { form: 'indicator', ok: true, reduces: ['sum'] };
+  const f = withForm(c, 'indicator', v);
+  assert.equal(f.reduce, 'sum');
+  assert.equal(f.usual, undefined);
+  assert.equal(withForm({ ...c, reduce: 'sum' }, 'bars', { form: 'bars', ok: true, reduces: ['each', 'sum'] }).reduce, 'sum');
+  assert.equal(withForm({ ...c, scale: 'own' }, 'bars').scale, undefined);
+  assert.equal(withForm({ ...c, scale: 'own' }, 'multiples').scale, 'own');
+});
+
+test('newId has the form of an identifier', () => {
+  assert.match(newId(), /^b[0-9a-f]{10}$/);
+});
+
+const cat: DashboardCatalogue = {
+  objects: [{ name: 'cluster', count: 0 }, { name: 'broker', count: 3, names: ['1', '2', '3'] }, { name: 'topic', count: 500 }],
+  measures: [
+    { name: 'topic_size', object: 'topic', unit: 'bytes', family: 'size', series: true, agent: '', available: true, usual: false },
+    { name: 'broker_in', object: 'broker', unit: 'bytes', family: 'traffic', series: true, agent: '', available: true, usual: false },
+    { name: 'broker_disk', object: 'broker', unit: 'bytes', family: 'storage', series: true, agent: '', available: true, usual: false },
+    { name: 'broker_p99', object: 'broker', unit: 'ms', family: 'requests', series: true, agent: 'broker', available: false, usual: false },
+    { name: 'broker_cpu', object: 'broker', unit: '%', family: 'process', series: true, agent: 'broker', available: false, usual: false },
+    { name: 'broker_out', object: 'broker', unit: 'bytes', family: 'traffic', series: true, agent: '', available: true, usual: false },
+  ],
+  forms: [
+    { name: 'line', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 1, max_objects: 12, sum: true, objects: ['broker', 'topic'], windows: ['1h', '24h'] },
+    { name: 'indicator', min: { w: 2, h: 2 }, default: { w: 3, h: 2 }, max: { w: 6, h: 4 }, min_objects: 1, max_objects: 1, sum: true, objects: ['broker'], windows: ['now'] },
+    { name: 'bars', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 2, max_objects: 20, sum: false, objects: ['topic'], windows: ['now'] },
+    { name: 'heat', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 1, max_objects: 20, sum: false, objects: ['topic'], windows: ['24h'] },
+  ],
+  windows: ['now', '1h', '24h'], max_window: '24h', reduces: ['each', 'sum', 'max'], selections: ['all', 'top'],
+  limits: { blocks: 12, rows: 16, selection: 12 },
+};
+
+test('measure groups: families in order, agent measures hidden without an agent', () => {
+  const g = measureGroups(cat, 'broker');
+  assert.deepEqual(g.groups, [
+    { family: 'traffic', measures: [{ name: 'broker_in', agent: false }, { name: 'broker_out', agent: false }] },
+    { family: 'storage', measures: [{ name: 'broker_disk', agent: false }] },
+  ]);
+  assert.equal(g.hidden, 2);
+  const withAgent = { ...cat, measures: cat.measures.map((m) => ({ ...m, available: true })) };
+  const h = measureGroups(withAgent, 'broker');
+  assert.equal(h.hidden, 0);
+  assert.deepEqual(h.groups.map((x) => x.family), ['traffic', 'storage', 'requests', 'process']);
+  assert.equal(h.groups[2].measures[0].agent, true);
+});
+
+test('form choices: every refusal code', () => {
+  const v = (form: string, x: Partial<DraftVerdict>): DraftVerdict => ({ form, ok: false, reduces: [], ...x });
+  const r = formChoices(cat, [
+    { form: 'line', ok: true, reduces: ['each'] },
+    v('indicator', { code: 'objects', min: 1, max: 1, n: 3 }),
+    v('bars', { code: 'objects', min: 2, max: 20, n: 1 }),
+    v('heat', { code: 'window' }),
+  ]);
+  assert.deepEqual(r.map((x) => x.form), ['line', 'indicator', 'bars', 'heat']);
+  assert.equal(r[0].ok, true);
+  assert.deepEqual(r[1].why, { key: 'dashboard.menu.why.atMost', params: { max: 1 } });
+  assert.deepEqual(r[2].why, { key: 'dashboard.menu.why.atLeast', params: { min: 2 } });
+  assert.deepEqual(r[3].why, { key: 'dashboard.menu.why.window', params: { windows: '24h' } });
+  const o = formChoices(cat, [v('bars', { code: 'object' }), v('line', { code: 'agent' }), v('heat', {})]);
+  assert.deepEqual(o[2].why, { key: 'dashboard.menu.why.object', params: { objects: 'topic' } });
+  assert.equal(o[0].why?.key, 'dashboard.refusal.agent');
+  assert.equal(o[3].why?.key, 'dashboard.refusal.other');
+});
+
+test('size ladder: width by 2 columns, height interpolated, steps stop at the ends', () => {
+  const l = sizeLadder({ min: { w: 4, h: 3 }, max: { w: 12, h: 8 } });
+  assert.deepEqual(l.map((s) => s.w), [4, 6, 8, 10, 12]);
+  assert.deepEqual(l[0], { w: 4, h: 3 });
+  assert.deepEqual(l[4], { w: 12, h: 8 });
+  assert.deepEqual(stepSize(l, { w: 6, h: 4 }, 1).w, 8);
+  assert.deepEqual(stepSize(l, { w: 5, h: 4 }, -1).w, 4);
+  assert.deepEqual(stepSize(l, { w: 4, h: 3 }, -1), l[0]);
+  assert.deepEqual(stepSize(l, { w: 12, h: 8 }, 1), l[4]);
+  assert.equal(sizeLadder({ min: { w: 3, h: 2 }, max: { w: 3, h: 2 } }).length, 1);
+});
+
+const view = (): DashboardView => ({
+  version: 1, rows: 4, forms: [], layout: [],
+  blocks: [block({ id: 'a', title: 'Alpha' }), block({ id: 'b', title: 'Beta', w: 4, h: 3 })],
+});
+
+test('place line: new, kept, resized, shortened, refused', () => {
+  const v = view();
+  const d = (x: Partial<DashboardDraft>): DashboardDraft => ({ verdicts: [], ...x });
+  assert.equal(placeLine(d({ block: block({ id: 'n' }) }), v, 'n').key, 'dashboard.menu.place.free');
+  assert.equal(placeLine(d({ block: block({ id: 'a' }) }), v, 'a').key, 'dashboard.menu.place.kept');
+  assert.deepEqual(placeLine(d({ block: block({ id: 'a', w: 4, h: 3 }) }), v, 'a'), { key: 'dashboard.menu.place.resized', params: { from: '6×4', to: '4×3' } });
+  assert.deepEqual(placeLine(d({ shortened: ['a'] }), v, 'n'), { key: 'dashboard.menu.shortened.one', params: { n: 1, titles: 'Alpha' } });
+  assert.deepEqual(placeLine(d({ shortened: ['a', 'b'] }), v, 'n'), { key: 'dashboard.menu.shortened.other', params: { n: 2, titles: 'Alpha, Beta' } });
+  assert.equal(placeLine(d({ refuse: 'rows', shortened: ['a'] }), v, 'n').key, 'dashboard.menu.place.refuse.rows');
+  assert.equal(placeLine(d({ refuse: 'blocks' }), v, 'n').key, 'dashboard.menu.place.refuse.blocks');
+});
+
+test('selection line and name cut', () => {
+  assert.deepEqual(selectionLine(12, 500, 'topic'), { key: 'dashboard.menu.count', params: { n: 12, total: 500, object: 'dashboard.menu.obj.topic' } });
+  assert.equal(selectionLine(0, 500, 'topic').key, 'dashboard.menu.count.none');
+  assert.equal(midCut('short'), 'short');
+  const long = 'payments.authorized.v1.very-long-topic-name-eu-west';
+  const c = midCut(long, 24);
+  assert.equal(c.length, 24);
+  assert.ok(c.startsWith('payments.aut') && c.endsWith('eu-west') && c.includes('…'));
+});
+
+test('a form admitted only without a measure is saved with none, the choices keep it', () => {
+  const c = choicesOf(block({ form: 'matrix', object: 'group', measure: 'group_lag' }));
+  const v: DraftVerdict = { form: 'matrix', ok: true, reduces: ['each'], bare: true };
+  assert.equal(savedBlockOf(c, v).measure, '');
+  assert.equal(c.measure, 'group_lag');
+  assert.equal(savedBlockOf(c, { ...v, bare: undefined }).measure, 'group_lag');
+  assert.equal(savedBlockOf(c).measure, 'group_lag');
+});

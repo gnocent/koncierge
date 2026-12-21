@@ -242,6 +242,7 @@
 
 <Screen id="familles" {fil} actions={acts} {etat}>
   {@render banners?.()}
+  {#if band}<Indicators items={band} testid="summary-band" />{/if}
   <div class="viewbar" data-testid="viewbar">
     <ViewSwitch items={views} valeur={mode} onchange={show} />
     {#if !table}
@@ -253,7 +254,6 @@
     {/if}
     <input type="search" placeholder={t('org.search')} aria-label={t('org.search')} value={q} oninput={filter} data-testid="org-filter" />
   </div>
-  {#if band}<Indicators items={band} testid="summary-band" />{/if}
   <section class="panel zone" data-testid="org">
   <ToolsSlot off={time}>
     <div data-testid="org-filters">

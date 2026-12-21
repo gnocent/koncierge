@@ -4,6 +4,7 @@
   import { dashboardApi, type DashboardBlock } from '../../lib/api';
   import { onLive, wrote } from '../../lib/dashboard.svelte';
   import { boardPath } from '../../lib/dashboardPage';
+  import { newId } from '../../lib/dashboardDraft';
   import { t } from '../../lib/i18n';
 
   let { block, testid = 'pin-button', compact = false }: { block: DashboardBlock; testid?: string; compact?: boolean } = $props();
@@ -33,8 +34,6 @@
       if (pop?.matches(':popover-open')) pop.hidePopover();
     };
   });
-
-  const newId = () => `b${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`;
 
   async function pin() {
     if (busy) return;

@@ -85,6 +85,74 @@ type blockData struct {
 	Thread     *threadAnswer     `json:"thread,omitempty"`
 	Events     *eventsAnswer     `json:"events,omitempty"`
 	Saturation *saturationAnswer `json:"saturation,omitempty"`
+	// Usual is the usual band of a curve (the measure admits it), UsualMissing that the band was asked for and cannot be drawn.
+	Usual        *usualBandData `json:"usual,omitempty"`
+	UsualMissing bool           `json:"usual_missing,omitempty"`
+	// Partitions, Matrix and Calendar are the answers of the forms partitions, matrix and calendar.
+	Partitions *partitionsData `json:"partitions,omitempty"`
+	Matrix     *matrixData     `json:"matrix,omitempty"`
+	Calendar   *calendarData   `json:"calendar,omitempty"`
+}
+
+// usualBandData is the usual band of a series: per point of the curve its low and high bounds (null where unknown), for
+// each point -1, 0 or 1 when the mean of its hour is below, in or above the band, and the worst hour (null when none is out).
+type usualBandData struct {
+	Lo    []*float64  `json:"lo"`
+	Hi    []*float64  `json:"hi"`
+	Out   []int       `json:"out"`
+	Worst *usualWorst `json:"worst"`
+}
+
+type usualWorst struct {
+	T     int64   `json:"t"`
+	Value float64 `json:"value"`
+	Bound float64 `json:"bound"`
+}
+
+// partitionsData is the answer of the form partitions: the partitions of a topic, their mean size and, when there are too
+// many to draw, how they are packed.
+type partitionsData struct {
+	Parts  []partitionRow `json:"parts"`
+	Mean   float64        `json:"mean"`
+	Packed int            `json:"packed,omitempty"`
+	// Last is the identifier of the last partition when packed (the last run is shorter).
+	Last int `json:"last,omitempty"`
+}
+
+type partitionRow struct {
+	ID    int   `json:"id"`
+	Bytes int64 `json:"bytes"`
+	Under bool  `json:"under"`
+}
+
+// matrixData is the answer of the form matrix: groups by topics, a pair carrying its lag and whether the group lost the topic.
+type matrixData struct {
+	Groups     []matrixGroup `json:"groups"`
+	Topics     []string      `json:"topics"`
+	Pairs      []matrixPair  `json:"pairs"`
+	MoreGroups int           `json:"more_groups"`
+	MoreTopics int           `json:"more_topics"`
+}
+
+type matrixGroup struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
+type matrixPair struct {
+	G    int   `json:"g"`
+	T    int   `json:"t"`
+	Lag  int64 `json:"lag"`
+	Lost bool  `json:"lost"`
+}
+
+// calendarData is the answer of the form calendar: from (Unix seconds), one label per day and 24 hourly cells per day (null
+// without point).
+type calendarData struct {
+	From  int64        `json:"from"`
+	Days  []string     `json:"days"`
+	Hours [][]*float64 `json:"hours"`
+	Unit  string       `json:"unit"`
 }
 
 // dashHeatCols is the number of columns of a heat grid, whatever the window.
@@ -169,23 +237,7 @@ func (h *handlers) dashboardData(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, unknownBlock(id))
 		return
 	}
-	b := d.Blocks[i]
-	if len(b.Clusters) == 0 {
-		h.s.Fail(w, r, api.BadRequest("the block has no cluster"))
-		return
-	}
-	if b.Form == "cluster_state" {
-		h.clusterStateData(w, r, b)
-		return
-	}
-	for _, cl := range b.Clusters {
-		if scope == "" && !h.visible(r, cl) {
-			h.s.Fail(w, r, api.NotFound("not accessible"))
-			return
-		}
-	}
-	see := h.s.User(r).RoleOn(b.Clusters[0]) == auth.RoleOperator
-	out, err := h.blockData(r.Context(), b, see)
+	out, err := h.dataOf(r, scope, d.Blocks[i])
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -193,9 +245,27 @@ func (h *handlers) dashboardData(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
+// dataOf computes the data of a block for the caller of r, whether the block is recorded or not: the visibility of its
+// clusters (scope is the dashboard it belongs to, "" for the global one) and the role of the caller are checked here.
+func (h *handlers) dataOf(r *http.Request, scope string, b dashboard.Block) (blockData, error) {
+	if len(b.Clusters) == 0 {
+		return blockData{}, api.BadRequest("the block has no cluster")
+	}
+	if b.Form == "cluster_state" {
+		return h.clusterStateData(r, b)
+	}
+	for _, cl := range b.Clusters {
+		if scope == "" && !h.visible(r, cl) {
+			return blockData{}, api.NotFound("not accessible")
+		}
+	}
+	see := h.s.User(r).RoleOn(b.Clusters[0]) == auth.RoleOperator
+	return h.blockData(r.Context(), b, see)
+}
+
 // clusterStateData answers a block cluster_state: one line per cluster, a cluster the caller does not see being a bare
 // inaccessible line. The block is refused only when the caller sees none of its clusters.
-func (h *handlers) clusterStateData(w http.ResponseWriter, r *http.Request, b dashboard.Block) {
+func (h *handlers) clusterStateData(r *http.Request, b dashboard.Block) (blockData, error) {
 	me := h.s.User(r)
 	out := blockData{Form: b.Form, Objects: []dataObject{}, State: "ok", Clusters: make([]clusterRow, 0, len(b.Clusters))}
 	seen := false
@@ -212,14 +282,35 @@ func (h *handlers) clusterStateData(w http.ResponseWriter, r *http.Request, b da
 		}
 	}
 	if !seen {
-		h.s.Fail(w, r, api.NotFound("not accessible"))
-		return
+		return blockData{}, api.NotFound("not accessible")
 	}
-	api.WriteJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // blockData answers a block; see says that the caller is an operator of the cluster of the block (it shows the gestures).
 func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (blockData, error) {
+	out, err := h.plainBlockData(ctx, b, see)
+	if err != nil || b.Form != "line" || !b.Usual {
+		return out, err
+	}
+	c, ok := h.reg.Get(b.Clusters[0])
+	if !ok {
+		return out, nil
+	}
+	return h.usualData(ctx, c, b, see, out)
+}
+
+// plainBlockData is blockData without the options of a form.
+func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bool) (res blockData, err error) {
+	defer func() { // the page reads the indicator of a cluster in data.cluster, whatever the source of its measure
+		if err == nil && b.Object == dashboard.ObjCluster && b.Form == "indicator" && res.Cluster == nil && len(res.Objects) > 0 {
+			cv := ClusterValue{State: res.State, At: res.At}
+			if v := res.Objects[0].Value; v != nil {
+				cv.Value = *v
+			}
+			res.Cluster = &cv
+		}
+	}()
 	out := blockData{Form: b.Form, Objects: []dataObject{}}
 	c, ok := h.reg.Get(b.Clusters[0])
 	if !ok {
@@ -230,7 +321,7 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 		out.At = m.At
 	}
 	switch b.Form {
-	case "indicator", "line", "bars", "flow", "heat", "multiples", "treemap", "topology", "thread", "events", "saturation":
+	case "indicator", "line", "bars", "flow", "heat", "multiples", "treemap", "topology", "thread", "events", "saturation", "partitions", "matrix", "calendar":
 	default:
 		return out, notYet("the form " + b.Form)
 	}
@@ -243,8 +334,14 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 		return h.eventsData(ctx, c, b, see, out)
 	case "saturation":
 		return h.saturationData(ctx, c, b, see, out)
+	case "partitions":
+		return h.partitionsData(ctx, c, b, see, out)
+	case "matrix":
+		return h.matrixData(ctx, c, b, see, out)
+	case "calendar":
+		return h.calendarData(ctx, c, b, see, out)
 	}
-	if b.Object == dashboard.ObjCluster {
+	if cm, ok := dashboard.MeasureByName(b.Measure); b.Object == dashboard.ObjCluster && !(ok && cm.Series) {
 		if b.Form != "indicator" {
 			return out, notYet("the form " + b.Form + " for a cluster")
 		}
@@ -270,6 +367,9 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 	names, gone, _, err := h.resolveRender(ctx, b)
 	if err != nil {
 		return out, api.BadRequest(err.Error())
+	}
+	if b.Object == dashboard.ObjCluster {
+		names = names[:1] // the page draws the first cluster of the block
 	}
 	switch b.Form {
 	case "multiples":
@@ -298,7 +398,7 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 		step = secs / dashHeatCols
 		if kind != "" {
 			eff := int64(h.gridStep(c, kind, from))
-			if folded || m.OfBroker != "" || m.SumPairs {
+			if folded || grouped(m) {
 				eff = max(eff, int64(collector.StepAgg))
 			}
 			step = max(step, eff)
@@ -308,7 +408,7 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 		from = now - int64(cols)*step
 	}
 	canCurve := kind != "" && m.Name != dashboard.TopicGrowth
-	grouped := m.OfBroker != "" || m.SumPairs // a series is the sum of those of the members of the object
+	grouped := grouped(m) // a series is the reduction of those of the members of the object
 	if (b.Form == "line" || b.Form == "heat") && !canCurve {
 		return out, notYet("a curve of the measure " + m.Name)
 	}
@@ -325,11 +425,11 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 				if len(keysOf[n]) == 0 {
 					continue
 				}
-				got, err := h.blockSeries(ctx, c, kind, keysOf[n], "sum", from, now, false)
+				got, err := h.blockSeriesScaled(ctx, c, kind, keysOf[n], objectReduce(m), from, now, false, m.Scale)
 				if err != nil {
 					return out, err
 				}
-				pts[n] = got["sum"]
+				pts[n] = got[objectReduce(m)]
 			}
 			if folded {
 				pts[b.Reduce] = foldPoints(b.Reduce, pts)
@@ -339,7 +439,7 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (
 			for i, n := range names {
 				keys[i] = keysOf[n][0]
 			}
-			if pts, err = h.blockSeries(ctx, c, kind, keys, b.Reduce, from, now, false); err != nil {
+			if pts, err = h.blockSeriesScaled(ctx, c, kind, keys, b.Reduce, from, now, false, m.Scale); err != nil {
 				return out, err
 			}
 		}
@@ -489,16 +589,16 @@ func (h *handlers) lastAt(ctx context.Context, c *Cluster, m dashboard.Measure, 
 		return 0, nil // a rack or a group that is gone has no member left to name its series
 	}
 	reduce := "each"
-	if m.OfBroker != "" || m.SumPairs {
-		reduce = "sum"
+	if grouped(m) {
+		reduce = objectReduce(m)
 	}
-	got, err := h.blockSeries(ctx, c, kind, keys, reduce, now-int64(span/time.Second), now, false)
+	got, err := h.blockSeriesScaled(ctx, c, kind, keys, reduce, now-int64(span/time.Second), now, false, m.Scale)
 	if err != nil {
 		return 0, err
 	}
 	k := keys[0]
-	if reduce == "sum" {
-		k = "sum"
+	if reduce != "each" {
+		k = reduce
 	}
 	if p := got[k]; len(p) > 0 {
 		return p[len(p)-1].T * 1000, nil
@@ -507,7 +607,8 @@ func (h *handlers) lastAt(ctx context.Context, c *Cluster, m dashboard.Measure, 
 }
 
 // memberKeys are the kind of the series of a measure and, for each object, the keys of the series that make its own: its
-// own for most measures, those of its brokers for a rack, of its group|topic pairs for a group (to be summed).
+// own for most measures, those of its brokers for a rack, of its group|topic pairs for a group (to be summed), of its
+// items for a machine (folded by m.Fold).
 func memberKeys(c *Cluster, m dashboard.Measure, names []string) (string, map[string][]string) {
 	out := make(map[string][]string, len(names))
 	switch {
@@ -516,12 +617,32 @@ func memberKeys(c *Cluster, m dashboard.Measure, names []string) (string, map[st
 		if !ok || c.coll == nil {
 			return "", out
 		}
-		for r, ids := range rackMembers(c, names) {
+		members := rackMembers(c, names)
+		if m.Object == dashboard.ObjCluster {
+			members = clusterMembers(c, names)
+		}
+		for r, ids := range members {
 			for _, id := range ids {
 				out[r] = append(out[r], seriesKey(bm, id))
 			}
 		}
 		return bm.Kind, out
+	case m.Object == dashboard.ObjHost:
+		if c.coll == nil {
+			return "", out
+		}
+		for n, keys := range hostItemKeys(c, m.Suffix, names) {
+			out[n] = keys
+		}
+		return m.Kind, out
+	case m.SumReaders:
+		if c.coll == nil {
+			return "", out
+		}
+		for t, keys := range readerPairs(c, names) {
+			out[t] = keys
+		}
+		return m.Kind, out
 	case m.SumPairs:
 		if c.coll == nil {
 			return "", out

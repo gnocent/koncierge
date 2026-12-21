@@ -64,7 +64,7 @@ func (h *handlers) multiplesData(ctx context.Context, c *Cluster, b dashboard.Bl
 	if err != nil {
 		return out, err
 	}
-	grouped := m.OfBroker != "" || m.SumPairs
+	grouped := grouped(m)
 	pts := map[string][]CurvePoint{}
 	if canCurve {
 		if grouped {
@@ -72,18 +72,18 @@ func (h *handlers) multiplesData(ctx context.Context, c *Cluster, b dashboard.Bl
 				if len(keysOf[n]) == 0 {
 					continue
 				}
-				got, err := h.blockSeries(ctx, c, kind, keysOf[n], "sum", from, now, false)
+				got, err := h.blockSeriesScaled(ctx, c, kind, keysOf[n], objectReduce(m), from, now, false, m.Scale)
 				if err != nil {
 					return out, err
 				}
-				pts[n] = got["sum"]
+				pts[n] = got[objectReduce(m)]
 			}
 		} else {
 			keys := make([]string, len(names))
 			for i, n := range names {
 				keys[i] = keysOf[n][0]
 			}
-			got, err := h.blockSeries(ctx, c, kind, keys, "each", from, now, false)
+			got, err := h.blockSeriesScaled(ctx, c, kind, keys, "each", from, now, false, m.Scale)
 			if err != nil {
 				return out, err
 			}

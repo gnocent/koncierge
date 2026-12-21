@@ -15,6 +15,26 @@ import (
 // speeds of a counter, the values of a gauge. A key that has no measure in a slice is not in it, one that starts
 // later makes no step; a key with no point at all is an empty series, not an error. past is the date past of the route.
 func (h *handlers) blockSeries(ctx context.Context, c *Cluster, kind string, keys []string, reduce string, from, to int64, past bool) (map[string][]CurvePoint, error) {
+	return h.blockSeriesScaled(ctx, c, kind, keys, reduce, from, to, past, 0)
+}
+
+// blockSeriesScaled is blockSeries with the points multiplied by scale (0 or 1: as they are), the way a measure of the
+// catalogue is shown (Measure.Scale), so that a value and its series are in the same unit.
+func (h *handlers) blockSeriesScaled(ctx context.Context, c *Cluster, kind string, keys []string, reduce string, from, to int64, past bool, scale float64) (map[string][]CurvePoint, error) {
+	out, err := h.blockSeriesRaw(ctx, c, kind, keys, reduce, from, to, past)
+	if err != nil || scale == 0 || scale == 1 {
+		return out, err
+	}
+	for k, pts := range out {
+		for i := range pts {
+			pts[i].V *= scale
+		}
+		out[k] = pts
+	}
+	return out, nil
+}
+
+func (h *handlers) blockSeriesRaw(ctx context.Context, c *Cluster, kind string, keys []string, reduce string, from, to int64, past bool) (map[string][]CurvePoint, error) {
 	counter, known := curveKinds[kind]
 	if !known {
 		return nil, api.BadRequest("unknown kind of curve: " + kind)

@@ -587,3 +587,16 @@ func TestDashboardClusterStateRewriteKeepsHiddenClusters(t *testing.T) {
 		t.Errorf("the view leaks: %s", raw)
 	}
 }
+
+func TestDashboardAgentMeasureOnAClusterNotStarted(t *testing.T) {
+	r := newRig(t)
+	r.c.coll = nil
+	b := map[string]any{"form": "bars", "clusters": []string{"demo"}, "object": "broker",
+		"selection": map[string]any{"mode": "all"}, "measure": "broker_disk", "reduce": "each", "window": "now"}
+	if code, _, body := r.dash(context.Background(), dashAlice, "PUT", "/blocks/b1", b); code == 500 {
+		t.Errorf("write: %d %s", code, body)
+	}
+	if code, _, raw := r.draft(dashAlice, dashPath, b); code != 200 {
+		t.Errorf("draft: %d %s", code, raw)
+	}
+}

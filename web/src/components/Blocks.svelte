@@ -15,6 +15,8 @@
     beyond?: boolean;
     /** Still there but out of use (deleted softly): it can be taken, and is drawn apart. */
     gone?: boolean;
+    /** A small orange square marks the block (a measure that comes from an agent). */
+    mark?: boolean;
   }
 </script>
 
@@ -68,6 +70,7 @@
     data-testid={c.testid ?? `${name}-${c.key ?? c.value}`}
     onclick={() => (values ? ontoggle?.(c.value) : onchange?.(c.value))}
   >
+    {#if c.mark}<span class="mark" aria-hidden="true"></span>{/if}
     <span class="text">{c.text}</span>
     {#if c.tag}<span class="tag">{c.tag}</span>{/if}
   </button>
@@ -179,5 +182,13 @@
     margin: 0;
     font-size: 0.76rem;
     color: var(--muted);
+  }
+  .mark {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-right: 0.3rem;
+    border-radius: 1px;
+    background: linear-gradient(135deg, #fdba74, #ea580c);
   }
 </style>

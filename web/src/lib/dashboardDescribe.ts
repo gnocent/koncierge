@@ -65,6 +65,11 @@ export function describe(b: DashboardBlock, tr: Tr): string {
     const m = tr.t(`dashboard.measure.${b.measure}`);
     return [m, selection(tr, b), tr.t(`dashboard.${b.form}.desc`), win].join(tr.t('dashboard.desc.join'));
   }
+  if (b.form === 'partitions' || b.form === 'matrix' || b.form === 'calendar') {
+    const what = b.form === 'matrix' ? '' : raw(b.selection);
+    const m = b.form === 'calendar' ? tr.t(`dashboard.measure.${b.measure}`) : '';
+    return [m, tr.t(`dashboard.${b.form}.desc`), what, win].filter(Boolean).join(tr.t('dashboard.desc.join'));
+  }
   let parts: string[];
   if (b.form === 'flow') {
     const v = raw(b.selection);
@@ -72,6 +77,7 @@ export function describe(b: DashboardBlock, tr: Tr): string {
     parts = [flow, tr.t(b.measure === 'group_read' ? 'dashboard.desc.flowRead' : 'dashboard.desc.flowColor'), win];
   } else {
     parts = [tr.t(`dashboard.measure.${b.measure}`), selection(tr, b), reduce(tr, b), win];
+    if (b.usual) parts.push(tr.t('dashboard.menu.usual').toLowerCase());
   }
   return parts.join(tr.t('dashboard.desc.join'));
 }
@@ -86,6 +92,9 @@ export function titleOf(b: DashboardBlock, tr: Tr): string {
   // No measure here: events comes before the cluster object (its object is the cluster).
   if (b.form === 'events') return tr.t('dashboard.events.title', { cluster: b.clusters.join(', ') });
   if (b.form === 'thread') return tr.t('dashboard.thread.title', { name: raw(b.selection) });
+  if (b.form === 'partitions') return tr.t('dashboard.partitions.title', { name: raw(b.selection) });
+  if (b.form === 'matrix') return tr.t('dashboard.matrix.title');
+  if (b.form === 'calendar') return tr.t('dashboard.calendar.title', { measure: tr.t(`dashboard.measure.${b.measure}`), name: raw(b.selection), window: tr.t(`dashboard.window.${b.window}`) });
   if (b.form === 'saturation') return tr.t(b.object === 'host' ? 'dashboard.saturation.title.host' : b.object === 'rack' ? 'dashboard.saturation.title.rack' : 'dashboard.saturation.title', { cluster: b.clusters.join(', ') });
   if (b.object === 'cluster') return [tr.t(`dashboard.measure.${b.measure}`), b.clusters.join(', ')].join(tr.t('dashboard.desc.join'));
   if (b.form === 'multiples' || b.form === 'treemap' || b.form === 'topology') return tr.t(`dashboard.${b.form}.title`, { measure: tr.t(`dashboard.measure.${b.measure}`), objects: plural(tr, b.object) });

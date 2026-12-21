@@ -745,8 +745,9 @@ import { levelOf } from '../lib/level';
       <PlaceBand ref={placeRef} band={place.band} grid={placeGrid} hrefOf={(pane) => keep(placeBase, { pane })} cap={levelOf({ level: zoom.level }).niveau} />
     {/if}
     <div class="right" data-anchor="map">
-    {#if view === 'cluster'}{@render viewbar()}{/if}
+    <!-- The band comes first under the title line, the bar of the view under it (the band stands at the same place on every screen that has one, frame.spec.ts). -->
     {#if view === 'cluster'}<Indicators items={band} testid="summary-band" />{/if}
+    {#if view === 'cluster'}{@render viewbar()}{/if}
     {#if view === 'cluster' && picking && !sim}
       <div class="pick" role="group" aria-label={t('phys.home.sim.pick')} data-testid="sim-pick">
         {#each upBrokers as id (id)}

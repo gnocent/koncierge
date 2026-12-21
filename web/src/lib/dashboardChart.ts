@@ -1,12 +1,15 @@
 // The data of a dashboard block (GET …/dashboard/blocks/{id}/data) as a Chart, for the forms line and bars.
 // Pure: the translation is injected (`Tr`), as in dashboardDescribe.ts; the name read is dashboard.more.
-import type { DashboardBlockData } from './api/dashboard';
-import type { Chart, ChartItem, ChartSeries } from './chart';
+import type { DashboardBlockData, DashboardUsual } from './api/dashboard';
+import type { Chart, ChartBand, ChartItem, ChartSeries } from './chart';
 import type { Tr } from './dashboardDescribe';
 import { commonPrefix, shortName } from './dashboardNames.ts';
 
 /** The chart, and the text of the objects set aside ("+ 3 autres"), empty when none. */
-export type BlockChart = Chart & { moreText: string };
+export type BlockChart = Chart & { moreText: string; usual?: DashboardUsual };
+
+/** The units drawn bare (no word after the figure): the others are plain counts. */
+export const VALUE_UNITS = ['bytes', 'bytes/s', 'seconds', 'percent', 'messages/s', 'ms', 'rate'];
 
 /** The unit of a Chart for the unit string of the server's catalogue ("bytes per second (estimated)" → bytes/s). */
 export function chartUnit(unit: string): string {
@@ -14,6 +17,9 @@ export function chartUnit(unit: string): string {
   if (unit.startsWith('bytes')) return 'bytes';
   if (unit.startsWith('messages per second')) return 'messages/s';
   if (unit === 'seconds') return 'seconds';
+  if (unit.startsWith('percent')) return 'percent';
+  if (unit.startsWith('milliseconds')) return 'ms';
+  if (/ per second/.test(unit)) return 'rate';
   return unit;
 }
 
@@ -52,5 +58,10 @@ export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): B
   });
   // The dotted extension of a gone series runs to the instant of the reading.
   const to = data.at > 0 ? data.at : undefined;
-  return { ...base, type: 'line', series, ...(to ? { to } : {}) };
+  const band: ChartBand | undefined = data.usual
+    ? { ...data.usual, worst: data.usual.worst ? { ...data.usual.worst, t: data.usual.worst.t * 1000 } : null }
+    : data.usual_missing
+      ? { lo: [], hi: [], out: [], worst: null, missing: true }
+      : undefined;
+  return { ...base, type: 'line', series, ...(to ? { to } : {}), ...(data.usual ? { usual: data.usual } : {}), ...(band ? { band } : {}) };
 }

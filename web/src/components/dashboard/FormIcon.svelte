@@ -1,0 +1,124 @@
+<script lang="ts">
+  // The small drawing of a form in the gallery of the editor: illustrated, several colours, gradients, never a flat fill. `off`: greyed out (the form is refused).
+  // An unknown form draws a neutral frame.
+  let { form, off = false }: { form: string; off?: boolean } = $props();
+
+  const uid = `fi${Math.random().toString(36).slice(2, 8)}`;
+  const heat = [0.2, 0.55, 0.9, 0.4, 0.75, 0.3, 0.95, 0.6, 0.25, 0.8, 0.45, 0.65];
+  const tree = [
+    { x: 2, y: 2, w: 24, h: 18 },
+    { x: 28, y: 2, w: 18, h: 10 },
+    { x: 28, y: 14, w: 10, h: 6 },
+    { x: 40, y: 14, w: 6, h: 6 },
+    { x: 2, y: 22, w: 14, h: 8 },
+    { x: 18, y: 22, w: 28, h: 8 },
+  ];
+</script>
+
+<svg viewBox="0 0 48 32" class:off aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="{uid}-a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--series-6)" /><stop offset="1" style="stop-color: var(--series-1)" /></linearGradient>
+    <linearGradient id="{uid}-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color: var(--series-2)" /><stop offset="1" style="stop-color: var(--series-5)" /></linearGradient>
+    <linearGradient id="{uid}-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: var(--warn)" /><stop offset="1" style="stop-color: var(--bad)" /></linearGradient>
+    <linearGradient id="{uid}-v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color: color-mix(in srgb, var(--series-4) 55%, transparent)" /><stop offset="1" style="stop-color: color-mix(in srgb, var(--series-4) 0%, transparent)" /></linearGradient>
+  </defs>
+  {#if form === 'indicator'}
+    <text x="3" y="17" class="big" fill="url(#{uid}-b)">42</text>
+    <path d="M3 28 12 23 20 26 29 19 37 22 45 15" fill="none" stroke="url(#{uid}-a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  {:else if form === 'line'}
+    <path d="M2 28 10 20 18 23 28 9 36 16 46 6V30H2Z" fill="url(#{uid}-v)" />
+    <path d="M2 28 10 20 18 23 28 9 36 16 46 6" fill="none" stroke="url(#{uid}-a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M23 9h10" stroke="url(#{uid}-w)" stroke-width="2" stroke-linecap="round" />
+  {:else if form === 'bars'}
+    <rect x="3" y="4" width="40" height="5" rx="2.5" fill="url(#{uid}-a)" />
+    <rect x="3" y="13" width="30" height="5" rx="2.5" fill="url(#{uid}-b)" />
+    <rect x="3" y="22" width="18" height="5" rx="2.5" fill="url(#{uid}-w)" />
+  {:else if form === 'heat'}
+    {#each heat as v, i (i)}
+      <rect x={3 + (i % 4) * 11} y={3 + Math.floor(i / 4) * 9} width="9" height="7" rx="1.5" fill="url(#{uid}-{v > 0.7 ? 'w' : v > 0.45 ? 'b' : 'a'})" opacity={0.4 + v * 0.6} />
+    {/each}
+  {:else if form === 'multiples'}
+    {#each [0, 1, 2, 3] as i (i)}
+      {@const x = 2 + (i % 2) * 23}
+      {@const y = 2 + Math.floor(i / 2) * 15}
+      <rect {x} {y} width="21" height="13" rx="2" fill="none" stroke="var(--border-strong)" />
+      <path d="M{x + 2} {y + 10} {x + 7} {y + 6 + (i % 3) * 2} {x + 12} {y + 9} {x + 19} {y + 3 + (i % 2) * 3}" fill="none" stroke="url(#{uid}-{i % 2 ? 'b' : 'a'})" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    {/each}
+  {:else if form === 'treemap'}
+    {#each tree as r, i (i)}
+      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx="2" fill="url(#{uid}-{i === 1 ? 'b' : i === 3 ? 'w' : 'a'})" opacity={1 - i * 0.09} />
+    {/each}
+  {:else if form === 'topology'}
+    <path d="M24 9 11 22M24 9 24 22M24 9 37 22" stroke="var(--border-strong)" stroke-width="1.5" fill="none" />
+    <circle cx="24" cy="8" r="5" fill="url(#{uid}-b)" />
+    {#each [11, 24, 37] as x (x)}
+      <rect x={x - 5} y="20" width="10" height="9" rx="2" fill="url(#{uid}-a)" />
+    {/each}
+  {:else if form === 'saturation'}
+    {#each [26, 17, 8] as w, i (i)}
+      <rect x="3" y={4 + i * 9} width="36" height="6" rx="3" fill="none" stroke="var(--border-strong)" />
+      <rect x="3" y={4 + i * 9} width={w + 6} height="6" rx="3" fill="url(#{uid}-{i === 0 ? 'w' : 'a'})" />
+    {/each}
+    <path d="M42 2V30" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="2 2" />
+  {:else if form === 'flow'}
+    <path d="M4 6C20 6 20 12 44 10V15C22 17 22 12 4 12Z" fill="url(#{uid}-a)" opacity="0.85" />
+    <path d="M4 18C20 18 24 26 44 24V29C24 30 20 24 4 24Z" fill="url(#{uid}-b)" opacity="0.85" />
+    <rect x="2" y="4" width="3" height="22" rx="1.5" fill="url(#{uid}-w)" />
+  {:else if form === 'thread'}
+    <path d="M2 16H46" stroke="var(--border-strong)" stroke-width="1.5" />
+    <path d="M2 14 9 7 16 11 24 4 32 9 46 5V14Z" fill="url(#{uid}-v)" />
+    <path d="M2 14 9 7 16 11 24 4 32 9 46 5" fill="none" stroke="url(#{uid}-a)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M2 18 10 24 18 21 28 28 38 22 46 26V18Z" fill="url(#{uid}-w)" opacity="0.55" />
+    <path d="M2 18 10 24 18 21 28 28 38 22 46 26" fill="none" stroke="url(#{uid}-b)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  {:else if form === 'events'}
+    <path d="M4 16H44" stroke="var(--border-strong)" stroke-width="1.5" />
+    <circle cx="9" cy="16" r="3.5" fill="url(#{uid}-a)" />
+    <circle cx="20" cy="16" r="3.5" fill="url(#{uid}-w)" />
+    <circle cx="31" cy="16" r="3.5" fill="url(#{uid}-b)" />
+    <circle cx="41" cy="16" r="3.5" fill="url(#{uid}-a)" />
+    <path d="M20 12V5M31 12V8" stroke="var(--border-strong)" stroke-width="1.5" stroke-linecap="round" />
+  {:else if form === 'cluster_state'}
+    {#each [0, 1, 2] as i (i)}
+      <rect x={3 + i * 15} y="4" width="12" height="24" rx="2.5" fill="none" stroke="var(--border-strong)" />
+      <circle cx={9 + i * 15} cy="10" r="2.5" fill="url(#{uid}-{i === 1 ? 'w' : 'a'})" />
+      <rect x={6 + i * 15} y="16" width="6" height="3" rx="1.5" fill="url(#{uid}-b)" />
+      <rect x={6 + i * 15} y="21" width="6" height="3" rx="1.5" fill="url(#{uid}-a)" />
+    {/each}
+  {:else if form === 'partitions'}
+    {#each [0, 1, 2] as r (r)}
+      {#each [0, 1, 2, 3, 4] as c (c)}
+        <circle cx={7 + c * 8.5} cy={7 + r * 9} r="3.2" fill="url(#{uid}-{(r * 5 + c) % 7 === 3 ? 'w' : (r + c) % 2 ? 'b' : 'a'})" />
+      {/each}
+    {/each}
+  {:else if form === 'matrix'}
+    {#each [0, 1, 2, 3] as r (r)}
+      {#each [0, 1, 2, 3, 4] as c (c)}
+        <rect x={3 + c * 8.8} y={2 + r * 7.5} width="7" height="6" rx="1.2" fill="url(#{uid}-{r === c ? 'w' : (r + c) % 2 ? 'b' : 'a'})" opacity={r === c ? 1 : 0.45} />
+      {/each}
+    {/each}
+  {:else if form === 'calendar'}
+    <rect x="3" y="4" width="42" height="25" rx="3" fill="none" stroke="var(--border-strong)" />
+    <rect x="3" y="4" width="42" height="7" rx="3" fill="url(#{uid}-a)" />
+    {#each [0, 1, 2, 3, 4, 5] as i (i)}
+      <rect x={7 + (i % 3) * 13} y={14 + Math.floor(i / 3) * 7} width="9" height="5" rx="1.2" fill="url(#{uid}-{i === 4 ? 'w' : i % 2 ? 'b' : 'a'})" opacity={i === 4 ? 1 : 0.6} />
+    {/each}
+  {:else}
+    <rect x="3" y="3" width="42" height="26" rx="4" fill="none" stroke="var(--border-strong)" stroke-dasharray="3 2" />
+  {/if}
+</svg>
+
+<style>
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  svg.off {
+    filter: grayscale(1);
+    opacity: 0.45;
+  }
+  .big {
+    font-size: var(--t3);
+    font-weight: 700;
+  }
+</style>

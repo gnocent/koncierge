@@ -215,11 +215,6 @@
     {#if readers}
       <span class="muted count" data-testid="consumers-count">{q ? t('consumers.shown', { n: num(found.length), total: num(readers.length) }) : tn('flow.groupCount', readers.length)}</span>
     {/if}
-    <span class="spacer"></span>
-    {#if readers?.length}<ViewSwitch items={views} valeur={view} onchange={showView} />{/if}
-    {#if (readers?.length ?? 0) > FILTER}
-      <input type="search" placeholder={t('org.search')} aria-label={t('org.search')} bind:value={q} data-testid="consumers-filter" />
-    {/if}
   </header>
   {#if poll.status === 'failed' && !readers}
     <div class="banner warn">{t('common.error', { msg: poll.message })}</div>
@@ -228,7 +223,14 @@
   {:else if !readers.length}
     <p class="muted none" data-testid="consumers-none">{t('topic.noReader')}</p>
   {:else}
+    <!-- The band comes first under the title line, the bar of the view under it (the band stands at the same place on every screen that has one, frame.spec.ts). -->
     {#if band}<Indicators items={band} testid="consumers-indicators" />{/if}
+    <div class="viewbar">
+      <ViewSwitch items={views} valeur={view} onchange={showView} />
+      {#if readers.length > FILTER}
+        <input type="search" placeholder={t('org.search')} aria-label={t('org.search')} bind:value={q} data-testid="consumers-filter" />
+      {/if}
+    </div>
     <p class="muted help">{t('consumers.help')}</p>
     {#if diverge && at === undefined}
       <p class="advice" data-testid="consumers-align-advice">
@@ -341,9 +343,6 @@
   .count {
     font-size: var(--t1);
     font-variant-numeric: tabular-nums;
-  }
-  header input {
-    width: 16rem;
   }
   .help,
   .more,

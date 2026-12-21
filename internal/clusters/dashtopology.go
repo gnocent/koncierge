@@ -63,7 +63,7 @@ func (h *handlers) topologyData(ctx context.Context, c *Cluster, b dashboard.Blo
 	}
 	now := h.reg.clk.Now().Unix()
 	from := now - int64(dashboard.WindowLen(b.Window)/time.Second)
-	got, err := h.blockSeries(ctx, c, kind, keys, "each", from, now, false)
+	got, err := h.blockSeriesScaled(ctx, c, kind, keys, "each", from, now, false, m.Scale)
 	if err != nil {
 		return out, err
 	}

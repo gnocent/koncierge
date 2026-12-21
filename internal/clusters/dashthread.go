@@ -36,7 +36,7 @@ type threadAnswer struct {
 const threadReaders = 3
 
 // threadCols is the columns of the curves by window: the series of a topic and of a group have a step of 300 s.
-var threadCols = map[string]int{"1h": 12, "24h": 96, "7d": 168}
+var threadCols = map[string]int{"1h": 12, "6h": 72, "24h": 96, "72h": 144, "7d": 168}
 
 // threadData answers a block of the form thread: for a topic, what it receives, then what its (at most three) busiest-lagging groups
 // read, with their lag; for a group, what the topics it reads produce, and the group alone as reader. Without collection, an empty and valid answer; a topic or a group that has gone is lost.

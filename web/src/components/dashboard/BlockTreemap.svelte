@@ -7,7 +7,7 @@
   // over the window of the block (the layout comes from lib/dashboardTreemap.ts). Drawn in SVG at the size measured for the body.
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
-  import { chartUnit } from '../../lib/dashboardChart';
+  import { chartUnit, VALUE_UNITS } from '../../lib/dashboardChart';
   import { compactNumber } from '../../lib/dashboardFit';
   import { objectPath } from '../../lib/dashboardPage';
   import { layoutTreemap, type TreemapHue, type TreemapTile } from '../../lib/dashboardTreemap';
@@ -32,7 +32,7 @@
 
   const layout = $derived(w > 0 && h > 0 ? layoutTreemap(data, w, h, block.w) : undefined);
   const cluster = $derived(block.clusters[0] ?? '');
-  const plain = $derived(!['bytes', 'bytes/s', 'seconds', 'percent', 'messages/s'].includes(chartUnit(data.unit)));
+  const plain = $derived(!VALUE_UNITS.includes(chartUnit(data.unit)));
   const brief = (v: number) => (plain ? compactNumber(v, locale()) : figure(v, chartUnit(data.unit)));
   const exact = (v: number) => figure(v, chartUnit(data.unit));
   const win = $derived(t(`dashboard.window.${block.window === 'now' ? '1h' : block.window}` as never));

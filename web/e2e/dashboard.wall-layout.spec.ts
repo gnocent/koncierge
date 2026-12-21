@@ -107,7 +107,7 @@ for (const [width, height] of [
     const over = await grid(page).evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
     expect(over.s).toBeLessThanOrEqual(over.c);
     await expect(page.getByTestId('dashboard-readonly')).toBeVisible();
-    for (const t of ['dashboard-undo', 'dashboard-handle', 'dashboard-remove', 'dashboard-wall']) await expect(page.getByTestId(t)).toHaveCount(0);
+    for (const t of ['dashboard-undo', 'dashboard-handle', 'dashboard-remove', 'dashboard-wall', 'dashboard-add-block', 'dashboard-edit']) await expect(page.getByTestId(t)).toHaveCount(0);
     expect(writes).toEqual([]);
 
     // A block written by the API is there after a reload.
@@ -239,6 +239,8 @@ test('under 900 px there is no wall button and ?wall=1 opens no layer', async ({
   await page.goto(`/c/${BOARD}/dashboard`);
   await expect(cells(page).first()).toBeVisible();
   await expect(page.getByTestId('dashboard-wall')).toHaveCount(0);
+  await expect(page.getByTestId('dashboard-add-block')).toHaveCount(0);
+  await expect(page.getByTestId('dashboard-edit')).toHaveCount(0);
   await page.goto(`/c/${BOARD}/dashboard?wall=1`);
   await expect(cells(page).first()).toBeVisible();
   await expect(wall(page)).toHaveCount(0);
@@ -255,6 +257,8 @@ test('on the wall every block asks its data again after a minute of the clock', 
   });
   await page.goto(`/c/${BOARD}/dashboard?wall=1`);
   await expect(wall(page)).toBeVisible();
+  await expect(page.getByTestId('dashboard-add-block')).toHaveCount(0);
+  await expect(page.getByTestId('dashboard-edit')).toHaveCount(0);
   await expect(page.getByTestId('dashboard-wall-cell')).toHaveCount(ids);
   await expect.poll(() => reads).toBeGreaterThanOrEqual(ids);
   const before = reads;
@@ -333,4 +337,29 @@ test('the thread, events and saturation forms are drawn inside their cell on the
   await enter(page);
   await expect(page.getByTestId('dashboard-wall-cell')).toHaveCount(moreForms.length);
   await drawnInside(page, 'dashboard-wall-cell', moreForms);
+});
+
+// The forms of the partitions of a topic, the matrix of the groups and the calendar of the days follow the wall and the single column the same way.
+const lastForms: [string, string, Record<string, unknown>][] = [
+  ['dashboard-partitions', 'partitions', { object: 'topic', selection: { mode: 'names', names: ['orders'] }, window: 'now' }],
+  ['dashboard-matrix', 'matrix', { object: 'group', selection: { mode: 'top', n: 12, by: 'group_lag' }, window: 'now' }],
+  ['dashboard-calendar', 'calendar', { object: 'topic', selection: { mode: 'names', names: ['orders'] }, measure: 'topic_size', window: '7d' }],
+];
+test('the partitions, matrix and calendar forms are drawn inside their cell in the single column under 900 px', async ({ page }) => {
+  await threeForms(page, lastForms);
+  await page.setViewportSize({ width: 412, height: 900 });
+  await page.goto(`/c/${BOARD}/dashboard`);
+  await expect(cells(page)).toHaveCount(lastForms.length);
+  await drawnInside(page, 'dashboard-cell', lastForms);
+  const over = await grid(page).evaluate((e) => ({ s: e.scrollWidth, c: e.clientWidth }));
+  expect(over.s).toBeLessThanOrEqual(over.c);
+});
+test('the partitions, matrix and calendar forms are drawn inside their cell on the wall at 1920 x 1080', async ({ page }) => {
+  await threeForms(page, lastForms);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/c/${BOARD}/dashboard`);
+  await expect(grid(page)).toBeVisible();
+  await enter(page);
+  await expect(page.getByTestId('dashboard-wall-cell')).toHaveCount(lastForms.length);
+  await drawnInside(page, 'dashboard-wall-cell', lastForms);
 });

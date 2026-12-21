@@ -5,7 +5,7 @@
   // A stopped broker is hatched in red, a broker without a measure has a hatched track. Each tile leads to the page of the broker.
   import type { DashboardBlock, DashboardBlockData, DashboardObject } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
-  import { chartUnit } from '../../lib/dashboardChart';
+  import { chartUnit, VALUE_UNITS } from '../../lib/dashboardChart';
   import { compactNumber } from '../../lib/dashboardFit';
   import { blockMax, curveTop, layoutTopology, tileOrigin } from '../../lib/dashboardTopology';
   import { objectPath } from '../../lib/dashboardPage';
@@ -40,7 +40,7 @@
   const disk = $derived(block.measure === 'broker_disk');
   const tinted = $derived(disk || block.measure === 'broker_out_of_isr');
   const unit = $derived(chartUnit(data.unit));
-  const plain = $derived(!['bytes', 'bytes/s', 'seconds', 'percent', 'messages/s'].includes(unit));
+  const plain = $derived(!VALUE_UNITS.includes(unit));
   const brief = (v: number) => (plain ? compactNumber(v, locale()) : figure(v, unit));
   const cluster = $derived(block.clusters[0] ?? '');
 

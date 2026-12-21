@@ -194,3 +194,19 @@ func TestThreadReaderWithALagNotReadHasNoLagNow(t *testing.T) {
 		t.Errorf("read: %+v", rd)
 	}
 }
+
+// Every window a thread admits has columns, and a step that is a multiple of the 300 s of the series.
+func TestThreadColsCoverTheWindows(t *testing.T) {
+	for _, w := range dashboard.Windows {
+		if dashboard.Allowed("thread", dashboard.ObjTopic, "", w) != nil {
+			continue
+		}
+		cols := threadCols[w]
+		if cols <= 0 {
+			t.Fatalf("window %s: no columns", w)
+		}
+		if step := int64(dashboard.WindowLen(w).Seconds()) / int64(cols); step%300 != 0 {
+			t.Errorf("window %s: step %d s is not a multiple of 300", w, step)
+		}
+	}
+}

@@ -450,11 +450,11 @@
 <Screen id={screenId} {fil} {etat} aide={t('pagehelp.approvals')} actions={operates && (items?.length || wanted !== undefined) ? acts : undefined} droite={operates && wanted !== undefined ? side : undefined}>
 {@render banners?.()}
 {#if operates}
+  {#if everything}<Indicators items={band} testid="approvals-indicators" />{/if}
   <div class="bar">
     <Blocks label={t('approval.filter')} {choices} value={status} onchange={(v) => router.set({ state: v === 'pending' ? null : v })} name="approvals-state" />
     <ViewSwitch items={views} valeur={view} onchange={(v) => router.set({ as: v === 'table' || v === 'kinds' ? v : null })} />
   </div>
-  {#if everything}<Indicators items={band} testid="approvals-indicators" />{/if}
   {#if items === null}
     <p class="muted loading">{t('common.loading')}</p>
   {:else if items.length === 0}

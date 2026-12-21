@@ -468,6 +468,9 @@
 
 <Screen id="groupes" {fil} {etat} actions={acts} droite={pickKnown ? detail : undefined}>
   {@render banners?.()}
+  <!-- The band comes first under the title line, the bar of the view under it (the band stands at the same place on every screen that has one, frame.spec.ts). -->
+  {#if band}<Indicators items={band} testid="summary-band" />{/if}
+  {#if typesBlock?.value}<span class="sr" data-testid="summary-types"><b>{typesBlock.value}</b>{#if typesBlock.detail} · {typesBlock.detail}{/if}</span>{/if}
   <div class="viewbar" data-testid="viewbar">
     <ViewSwitch items={views} valeur={mode} onchange={show} />
     {#if !table && !topology}
@@ -490,8 +493,6 @@
       <Blocks label={t('team.filter')} choices={teamChoices} value={team} onchange={(v) => router.set({ team: v || null, offset: null })} name="org-team" bare />
     </div>
   {/if}
-  {#if band}<Indicators items={band} testid="summary-band" />{/if}
-  {#if typesBlock?.value}<span class="sr" data-testid="summary-types"><b>{typesBlock.value}</b>{#if typesBlock.detail} · {typesBlock.detail}{/if}</span>{/if}
   <section class="panel zone" data-testid="org">
   <ToolsSlot off={time}>
     <div class="filtre" data-testid="filter-line">

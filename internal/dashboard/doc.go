@@ -25,8 +25,9 @@ type Block struct {
 	Select   Selection `json:"selection"`
 	Measure  string    `json:"measure"`
 	Reduce   string    `json:"reduce"`          // each|sum|max
-	Window   string    `json:"window"`          // now|1h|24h|7d|15d
+	Window   string    `json:"window"`          // now|1h|6h|24h|72h|7d|15d
 	Scale    string    `json:"scale,omitempty"` // multiples only: shared (default, empty) or own
+	Usual    bool      `json:"usual,omitempty"` // line only: draws the usual range of the one series (24h or 7d)
 }
 
 // Selection says which objects a block is about.

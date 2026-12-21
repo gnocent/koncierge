@@ -47,6 +47,8 @@
     valeurTestid?: string;
     /** The value is not known (collection absent or failed): the tile shows a dash, quieter, and `bulle` says why (a default reason if none). Never a zero. */
     indisponible?: boolean;
+    /** The value follows a filter or a search of the screen, set under the band: the tile then says « filtered » beside its label (the ordinary tile only). */
+    filtre?: boolean;
     /** The indicator is the one the screen shows below the band (a band that chooses): marked on the tile only; the screens that do not choose leave it out. */
     choisi?: boolean;
   };
@@ -140,6 +142,7 @@
       {#if it.tendance && !off && (!f || f.trend) && !(f && it.pastille)}<span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>{/if}
       {#if off}{it.bulle ?? t('frame.indicator.unavailable')}{:else if it.detail !== undefined}<span use:tip={it.detail}>{it.detail}</span>{:else if rest}<span use:tip={rest}>{rest}</span>{/if}
       {#if it.suite && !off}{@render it.suite()}{/if}
+      {#if it.filtre && !off && !compact}<span class="filtered" data-testid="{it.testid}-filtered">{t('band.filtered')}</span>{/if}
       {#if f && !off && (f.trend && it.pastille || f.exact || f.owner || f.ref)}
         <span class="lines" data-testid="{it.testid}-lines">
           {#if f.trend && it.pastille}<span class="pill {it.pastille.sens}" data-testid="{it.testid}-trend">{it.pastille.texte}</span>{/if}
@@ -210,6 +213,11 @@
     background: color-mix(in srgb, var(--muted) 16%, transparent);
     color: var(--text);
     font-variant-numeric: tabular-nums;
+  }
+  /* The mark of a filtered figure: discreet, in words, no ground. */
+  .filtered {
+    font-size: var(--t1);
+    color: var(--muted);
   }
   .exact,
   .refl {

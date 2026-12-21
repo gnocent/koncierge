@@ -236,3 +236,105 @@ func TestTopIsCheckedAgainstWhatTheClusterHas(t *testing.T) {
 		t.Errorf("a top over no group at all: %d", code)
 	}
 }
+
+// A share stored from 0 to 1 comes out in percent (Scale 100); a rack reads its brokers as they are.
+func TestCurrentValuesScale(t *testing.T) {
+	r, h := newValuesRig(t)
+	var ids []string
+	for _, b := range r.c.coll.Latest().Topology.Brokers {
+		ids = append(ids, strconv.Itoa(int(b.ID)))
+	}
+	m := measureOf(t, "broker_disk_ratio")
+	shown, err := h.currentValues(r.ctx, r.c, m, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Scale = 0
+	raw, err := h.currentValues(r.ctx, r.c, m, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) == 0 {
+		t.Fatal("the simulation has no disk share")
+	}
+	for id, v := range raw {
+		if math.Abs(shown[id]-100*v) > 1e-9 || v > 1 {
+			t.Errorf("broker %s: raw %v, shown %v", id, v, shown[id])
+		}
+	}
+}
+
+// the measures of the agent of a broker are read from the series of the agent, ready to show: a share kept from 0 to 1
+// comes out as a percentage, a duration as it is.
+func TestCurrentValuesBrokerAgentMeasures(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(8)
+	h := &handlers{s: r.server, reg: r.reg}
+	var ids []string
+	for _, b := range r.c.coll.Latest().Topology.Brokers {
+		ids = append(ids, strconv.Itoa(int(b.ID)))
+	}
+	for _, m := range dashboard.Measures {
+		if m.Agent != dashboard.AgentBroker {
+			continue
+		}
+		got, err := h.currentValues(r.ctx, r.c, m, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) == 0 && m.Name != "broker_offline_partitions" {
+			t.Errorf("%s: no value", m.Name)
+		}
+		if m.Scale == 100 {
+			for id, v := range got {
+				if v < 0 || v > 100 {
+					t.Errorf("%s of %s is %v: a percentage is expected", m.Name, id, v)
+				}
+			}
+		}
+	}
+	idle, _ := h.currentValues(r.ctx, r.c, measureOf(t, "broker_request_handler_idle"), []string{"1"})
+	if v := idle["1"]; v < 90 || v > 100 { // the simulation keeps a calm broker at about 98 % idle
+		t.Errorf("handler idle of a calm broker: %v, want about 98", v)
+	}
+	if m := measureOf(t, "broker_process_cpu"); !m.Usual {
+		t.Error("process_cpu draws the usual range")
+	}
+}
+
+// a machine folds its items (the mount points, the disks, the interfaces) of its last reading by the fold of the measure.
+func TestCurrentValuesHostFoldsItsItems(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(8)
+	h := &handlers{s: r.server, reg: r.reg}
+	hosts := []string{"kafka-a", "kafka-b", "no-such-host"}
+
+	fs, err := h.currentValues(r.ctx, r.c, measureOf(t, "host_fs_used_ratio"), hosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the fullest of the mount points: /data/broker-5 of kafka-b at 92 %, "/" at 31 % on kafka-a
+	if math.Abs(fs["kafka-b"]-92) > 0.01 || math.Abs(fs["kafka-a"]-31) > 0.01 {
+		t.Errorf("fullest file system: %v", fs)
+	}
+	if _, ok := fs["no-such-host"]; ok {
+		t.Errorf("a machine with no reading is absent: %v", fs)
+	}
+	sum := measureOf(t, "host_fs_used_ratio")
+	sum.Fold = dashboard.FoldSum
+	total, err := h.currentValues(r.ctx, r.c, sum, hosts[:2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total["kafka-b"] <= fs["kafka-b"]+30 { // the sum of the five mount points is over the fullest one
+		t.Errorf("the sum folds the mount points: %v against %v", total, fs)
+	}
+	cpu, _ := h.currentValues(r.ctx, r.c, measureOf(t, "host_cpu_busy"), hosts[:2])
+	if v := cpu["kafka-a"]; v <= 0 || v > 100 {
+		t.Errorf("cpu in percent: %v", cpu)
+	}
+	net, _ := h.currentValues(r.ctx, r.c, measureOf(t, "host_net_receive_bytes"), hosts[:2])
+	if v := net["kafka-a"]; v < 1000 || v > 1e6 {
+		t.Errorf("network in bytes per second: %v", net)
+	}
+}

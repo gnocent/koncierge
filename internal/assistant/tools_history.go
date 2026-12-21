@@ -440,7 +440,7 @@ func events(x *exec, a args) (any, error) {
 var pinWindows = []struct {
 	ms   int64
 	name string
-}{{3600e3, "1h"}, {24 * 3600e3, "24h"}, {7 * 24 * 3600e3, "7d"}, {15 * 24 * 3600e3, "15d"}}
+}{{3600e3, "1h"}, {6 * 3600e3, "6h"}, {24 * 3600e3, "24h"}, {72 * 3600e3, "72h"}, {7 * 24 * 3600e3, "7d"}, {15 * 24 * 3600e3, "15d"}}
 
 // pinOf is the block of a dashboard that draws a curve of history as it is, or nil: the end of the window is now
 // (toNow), its length is one of the windows of a block within 10 %, the measure is one of the catalogue for that

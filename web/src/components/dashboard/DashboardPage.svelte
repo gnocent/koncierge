@@ -4,9 +4,10 @@
   import { onMount, tick as nextTick, untrack, type Snippet } from 'svelte';
   import Screen from '../frame/Screen.svelte';
   import DashboardBlock from './DashboardBlock.svelte';
+  import BlockEditor from './BlockEditor.svelte';
   import { ApiError, NOTHING_TO_UNDO, dashboardApi, type DashboardView } from '../../lib/api';
   import { canUndo, live, scopeKey, setCannotUndo, wrote } from '../../lib/dashboard.svelte';
-  import { NARROW_PX, countText, isStale, placeStyle, wallCell } from '../../lib/dashboardPage';
+  import { MAX_BLOCKS, NARROW_PX, countText, isStale, placeStyle, wallCell } from '../../lib/dashboardPage';
   import { router } from '../../lib/router.svelte';
   import { t } from '../../lib/i18n';
   import { isRefused, moveTo, resizeTo, same, stepMove, stepResize, type Bounds, type Cell, type Dir } from '../../lib/dashboardGestures';
@@ -185,6 +186,7 @@
   /** The gesture on screen (reactive part): the block, its offset under the pointer, the pointer. Null until the 5 px threshold is passed. */
   let lift = $state.raw<{ id: string; kind: 'move' | 'size'; dx: number; dy: number; x: number; y: number; w: number; h: number; refused: boolean } | null>(null);
   let gridEl = $state<HTMLElement>();
+  let gridW = $state(0);
   /** The pointer gesture in progress (mechanics, not rendered). */
   /** `off`: the pointer's offset in the block at the press (px); `out`: the last layout the rule accepted; `to`: the block's cell in it; `refused`: the pointer is now on a cell the rule refuses; `x`, `y`: the last pointer. */
   type Grab = { kind: 'move' | 'size'; id: string; pid: number; el: HTMLElement; x0: number; y0: number; x: number; y: number; off: { x: number; y: number }; active: boolean; from: Cell; cells: Cell[]; out: Cell[]; to: Cell; refused: boolean };
@@ -354,6 +356,26 @@
     }
   }
 
+  // The sheet « Add a block »: the choices live in the sheet; a refusal of the server is raised toward it, which keeps them.
+  let sheetOpen = $state(false);
+  let addEl = $state<HTMLElement>();
+  const full = $derived((view?.blocks.length ?? 0) >= MAX_BLOCKS);
+  const canAdd = $derived(!narrow && !wallOpen);
+  async function saveBlock(b: Parameters<typeof dashboardApi.dashboardPutBlock>[0]) {
+    await written(await dashboardApi.dashboardPutBlock(b, cluster));
+    await closeSheet();
+  }
+  // The sheet « Edit the block »: the block as it was when the button was pressed; the same sheet, pre-filled.
+  let editBlock = $state.raw<import('../../lib/api').DashboardBlock>();
+  async function closeSheet() {
+    const edited = editBlock;
+    sheetOpen = false;
+    editBlock = undefined;
+    await nextTick();
+    const own = edited ? [...document.querySelectorAll<HTMLElement>('[data-testid="dashboard-edit"]')].find((e) => e.dataset.blockId === edited.id) : undefined;
+    (own ?? addEl)?.focus();
+  }
+
   async function add(b: Parameters<typeof dashboardApi.dashboardPutBlock>[0]) {
     try {
       await written(await dashboardApi.dashboardPutBlock(b, cluster));
@@ -394,6 +416,10 @@
       {#if narrow}
         <span class="muted" data-testid="dashboard-readonly">{t('dashboard.readonly')}</span>
       {:else}
+        {#if canAdd}
+          <button type="button" data-testid="dashboard-add-block" bind:this={addEl} disabled={full} aria-describedby={full ? 'dashboard-add-why' : undefined} onclick={() => (sheetOpen = true)}>{t('dashboard.menu.add')}</button>
+          {#if full}<span class="muted" id="dashboard-add-why" data-testid="dashboard-add-why">{t('dashboard.menu.full', { n: view.blocks.length, max: MAX_BLOCKS })}</span>{/if}
+        {/if}
         <button type="button" data-testid="dashboard-undo" disabled={busy || !canUndo(scopeKey(scope))} onclick={undo}>{t('dashboard.undo')}</button>
         {#if view.blocks.length > 0}<button type="button" data-testid="dashboard-wall" onclick={openWall}>{t('dashboard.wall')}</button>{/if}
       {/if}
@@ -417,7 +443,7 @@
       </div>
     {/if}
     {#if !wallOpen}
-    <div class="dash-wrap">
+    <div class="dash-wrap" bind:clientWidth={gridW}>
     <div class="dash-grid" class:narrow data-testid="dashboard-grid" bind:this={gridEl}>
       {#each view.blocks as block, i (block.id)}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the cell is a keyboard-operable group (arrows, Shift + arrows, Delete); the role is set with it -->
@@ -440,7 +466,7 @@
           }}
           style={narrow ? `--h:${block.h}` : cellStyle(i, block.id)}
         >
-          <DashboardBlock {block} {scope} locked={busy} onwrite={narrow ? undefined : written} />
+          <DashboardBlock {block} {scope} locked={busy} onwrite={narrow ? undefined : written} onedit={narrow || !canAdd || 'inaccessible' in block ? undefined : () => (editBlock = block)} />
           {#if gesturesOn && !('inaccessible' in block)}
             <span
               class="handle"
@@ -466,6 +492,10 @@
 
 {#if lift?.kind === 'size'}
   <span class="size-tip" data-testid="dashboard-size" data-refused={lift.refused ? 'true' : undefined} style="left:{lift.x + 16}px;top:{lift.y + 16}px">{lift.w} × {lift.h}</span>
+{/if}
+
+{#if (sheetOpen || editBlock) && view && canAdd}
+  <BlockEditor {scope} {cluster} {view} block={editBlock} cell={gridW > 0 ? (gridW - 11 * 8) / 12 : undefined} onsave={saveBlock} onclose={closeSheet} />
 {/if}
 
 {#if wallOpen && view}

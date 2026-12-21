@@ -3,7 +3,7 @@
   // flow (FlowChart in two columns). An empty series says so; the cell is a flex column so that the drawing takes its height.
   import type { DashboardBlock, DashboardBlockData, FlowNode } from '../../lib/api';
   import { value as figure } from '../../lib/chart';
-  import { blockChart, chartUnit } from '../../lib/dashboardChart';
+  import { blockChart, chartUnit, VALUE_UNITS } from '../../lib/dashboardChart';
   import { compactNumber, fitRows, heatLabelRem as heatLabelRemOf, heatValueRem, titleNames, trendSense } from '../../lib/dashboardFit';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
   import { locale } from '../../lib/format';
@@ -20,6 +20,9 @@
   import BlockThread from './BlockThread.svelte';
   import BlockEvents from './BlockEvents.svelte';
   import BlockSaturation from './BlockSaturation.svelte';
+  import BlockPartitions from './BlockPartitions.svelte';
+  import BlockMatrix from './BlockMatrix.svelte';
+  import BlockCalendar from './BlockCalendar.svelte';
   import Indicators, { type Indicateur } from '../frame/Indicators.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
@@ -32,7 +35,7 @@
   const flowPrefix = $derived(data.flow ? commonPrefix((data.flow.topics ?? []).filter((n) => n.kind === 'topic').map((n) => n.name), titleOf(block, tr)) : '');
 
   // The words of the lines under a figure: the window of the block (« maintenant »: the trend is over 1 h), the measure said as a unit.
-  const plain = $derived(!['bytes', 'bytes/s', 'seconds', 'percent', 'messages/s'].includes(chartUnit(data.unit)));
+  const plain = $derived(!VALUE_UNITS.includes(chartUnit(data.unit)));
   const win = $derived(tr.t(`dashboard.window.${block.window === 'now' ? '1h' : block.window}`));
   const unitWord = $derived(tr.t(`dashboard.measure.${block.measure}`).replace(/\s*\(.*\)$/, '').toLowerCase());
   // A figure as short as its unit allows: a plain count is compacted, a size, a duration or a percentage is already short.
@@ -74,7 +77,7 @@
   });
   const heat = $derived(block.form === 'heat' ? data.heat : undefined);
   // The forms multiples, treemap, topology, thread, events and saturation say their own empty state.
-  const own = $derived(block.form === 'multiples' || block.form === 'treemap' || block.form === 'topology' || block.form === 'thread' || block.form === 'events' || block.form === 'saturation');
+  const own = $derived(block.form === 'multiples' || block.form === 'treemap' || block.form === 'topology' || block.form === 'thread' || block.form === 'events' || block.form === 'saturation' || block.form === 'partitions' || block.form === 'matrix' || block.form === 'calendar');
   const empty = $derived(
     own
       ? false
@@ -131,6 +134,12 @@
     <BlockEvents {block} {data} />
   {:else if block.form === 'saturation'}
     <BlockSaturation {block} {data} />
+  {:else if block.form === 'partitions'}
+    <BlockPartitions {block} {data} />
+  {:else if block.form === 'matrix'}
+    <BlockMatrix {block} {data} />
+  {:else if block.form === 'calendar'}
+    <BlockCalendar {block} {data} />
   {:else if block.form === 'indicator'}
     <Indicators {items} testid="dashboard-indicators" compact />
   {:else if block.form === 'cluster_state' && data.clusters}

@@ -28,6 +28,8 @@ func registerDashboards(s *api.Server, h *handlers) {
 		s.Handle("POST "+base+"/blocks/{bid}/move", api.Reader, h.dashboardMove)
 		s.Handle("POST "+base+"/blocks/{bid}/resize", api.Reader, h.dashboardResize)
 		s.Handle("POST "+base+"/undo", api.Reader, h.dashboardUndo)
+		s.Handle("GET "+base+"/catalogue", api.Reader, h.dashboardCatalogue)
+		s.Handle("POST "+base+"/draft", api.Reader, h.dashboardDraft)
 	}
 	s.Handle("GET /api/v1/dashboard/scopes", api.Reader, h.dashboardScopes)
 }
@@ -176,17 +178,41 @@ func (h *handlers) countOf(ctx context.Context, b dashboard.Block) (int, bool, e
 // prepareBlock checks the block written, outside the transaction: the catalogue, the resolution and the window of its cluster,
 // and returns it normalised. The other blocks of the document are neither read nor checked again.
 func (h *handlers) prepareBlock(ctx context.Context, scope string, b dashboard.Block) (dashboard.Block, error) {
-	chk := dashboard.Check{Scope: scope, Count: func(b dashboard.Block) (int, bool, error) { return h.countOf(ctx, b) }, MaxWindow: func(cl string) time.Duration {
+	nb, err := h.checkFor(ctx, scope).Block(b, nil)
+	if err != nil {
+		return b, &dashboardRefusal{err}
+	}
+	return nb, nil
+}
+
+// hiddenCluster refuses, on the global dashboard, a block that uses a cluster the caller does not see. It runs before any
+// resolution, so that no name of such a cluster comes out of a message.
+func (h *handlers) hiddenCluster(r *http.Request, scope string, b dashboard.Block) error {
+	for _, cl := range b.Clusters {
+		if scope == "" && !h.visible(r, cl) {
+			return &dashboardRefusal{errors.New("the cluster " + cl + " is not accessible")}
+		}
+	}
+	return nil
+}
+
+// checkFor is the validation of a block of the dashboard of a scope: the resolution of its objects and the retention of its cluster.
+func (h *handlers) checkFor(ctx context.Context, scope string) dashboard.Check {
+	return dashboard.Check{Scope: scope, AgentsOn: func(cl string) (bool, bool) {
+		if c, ok := h.reg.Get(cl); ok {
+			if c.coll == nil { // a cluster that did not start: no agent to ask
+				return false, false
+			}
+			a := c.coll.Agents()
+			return a.BrokersOn, a.HostsOn
+		}
+		return true, true // a cluster that is gone: the visibility says no, not the agent
+	}, Count: func(b dashboard.Block) (int, bool, error) { return h.countOf(ctx, b) }, MaxWindow: func(cl string) time.Duration {
 		if c, ok := h.reg.Get(cl); ok {
 			return c.Cfg.Retention.Aggregates
 		}
 		return 15 * 24 * time.Hour // a cluster that is gone: the visibility says no, not the window
 	}}
-	nb, err := chk.Block(b, nil)
-	if err != nil {
-		return b, &dashboardRefusal{err}
-	}
-	return nb, nil
 }
 
 // settle checks what belongs to the document only: the unicity of the ids, the number of blocks, the cells and the height.
@@ -367,10 +393,8 @@ func (h *handlers) dashboardPut(w http.ResponseWriter, r *http.Request) {
 	}
 	sized := b.W != 0 || b.H != 0
 	h.dashboardEdit(w, r, func(scope string) (editFn, error) {
-		for _, cl := range b.Clusters {
-			if scope == "" && !h.visible(r, cl) {
-				return nil, &dashboardRefusal{errors.New("the cluster " + cl + " is not accessible")}
-			}
+		if err := h.hiddenCluster(r, scope, b); err != nil {
+			return nil, err
 		}
 		nb, err := h.prepareBlock(r.Context(), scope, b)
 		if err != nil {

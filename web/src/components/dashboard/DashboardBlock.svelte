@@ -20,6 +20,7 @@
     data: given,
     onwrite,
     onadd,
+    onedit,
     tick = 0,
   }: {
     block: DashboardBlock | InaccessibleBlock;
@@ -33,6 +34,8 @@
     onwrite?: (view: DashboardView) => void | Promise<void>;
     /** Shows « Ajouter » and calls it. */
     onadd?: () => void;
+    /** Opens the sheet « Edit the block » on this block; its presence shows the button (never on an inaccessible block). */
+    onedit?: () => void;
     /** Counts the refreshes asked from outside (the wall): a change reads the data again, the drawing stays. */
     tick?: number;
   } = $props();
@@ -154,8 +157,15 @@
           <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
             <defs>
               <linearGradient id="{uid}-r" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: color-mix(in srgb, var(--bad) 55%, white)" /><stop offset="1" style="stop-color: var(--bad)" /></linearGradient>
+              <linearGradient id="{uid}-e" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: color-mix(in srgb, var(--accent) 55%, white)" /><stop offset="1" style="stop-color: var(--accent)" /></linearGradient>
+              <linearGradient id="{uid}-n" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: #fde9a8" /><stop offset="1" style="stop-color: #f2b632" /></linearGradient>
             </defs>
           </svg>
+          {#if full && onedit}
+            <button type="button" data-testid="dashboard-edit" data-block-id={block.id} aria-label={t('dashboard.menu.edit')} use:tip={t('dashboard.menu.edit')} disabled={busy || locked} onclick={onedit}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5 3 10 10.5 2.5l2.5 2.5L5.5 12.5Z" fill="url(#{uid}-e)" /><path d="m10.5 2.5 1.2-1.2a1.2 1.2 0 0 1 1.7 0l.8.8a1.2 1.2 0 0 1 0 1.7L13 5Z" fill="url(#{uid}-n)" /><path d="M2.5 13.5 3 10l2.5 2.5Z" fill="#5b4a2a" /></svg>
+            </button>
+          {/if}
           <button type="button" data-testid="dashboard-remove" aria-label={t('dashboard.gesture.remove')} use:tip={t('dashboard.gesture.remove')} disabled={busy || locked} onclick={() => act(() => dashboardApi.dashboardRemoveBlock(block.id, cluster))}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V2.5h4v2" fill="none" stroke="url(#{uid}-r)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M4 5.5 4.8 13.5h6.4L12 5.5Z" fill="url(#{uid}-r)" /></svg>
           </button>

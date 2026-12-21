@@ -68,6 +68,21 @@ test('chartUnit: the units of the server catalogue become those of chart.ts', ()
   assert.equal(chartUnit('messages per second (committed)'), 'messages/s');
   assert.equal(chartUnit('seconds'), 'seconds');
   assert.equal(chartUnit('partitions led'), 'partitions led');
+  assert.equal(chartUnit('percent'), 'percent');
+  assert.equal(chartUnit('percent of the disk'), 'percent');
+  assert.equal(chartUnit('milliseconds'), 'ms');
+  assert.equal(chartUnit('commits per second'), 'rate');
+  assert.equal(chartUnit('requests per second'), 'rate');
+  assert.equal(chartUnit('changes per second'), 'rate');
+  assert.equal(chartUnit('messages'), 'messages');
+  assert.equal(chartUnit('requests queued'), 'requests queued');
+  assert.equal(chartUnit('groups'), 'groups');
+});
+
+test('blockChart passes the band of the usual', () => {
+  const usual = { lo: [1, null], hi: [3, null] };
+  assert.deepEqual(blockChart(data({ usual, objects: [{ name: 'a', points: [{ t: 1, v: 2 }] }] }), TR).usual, usual);
+  assert.equal(blockChart(data({ objects: [] }), TR).usual, undefined);
 });
 
 test('line: the unit is converted and `to` is the instant of the reading', () => {
@@ -91,4 +106,17 @@ test('bars: no share when objects are set aside, for a percentage, a null sum or
   assert.equal(blockChart(data({ form: 'bars', unit: 'percent', objects: objs })).items?.[0].share, undefined);
   assert.equal(blockChart(data({ form: 'bars', objects: [{ name: 'x', value: 0 }, { name: 'y', value: 0 }] })).items?.[0].share, undefined);
   assert.equal(blockChart(data({ form: 'bars', objects: [{ name: 'x', value: 5 }, { name: 'y', value: -1 }] })).items?.[0].share, undefined);
+});
+
+test('usual: the band is carried with its hours in milliseconds; without usual the chart has no band', () => {
+  const objects = [{ name: 'a', points: [{ t: 1, v: 2 }, { t: 2, v: 3 }] }];
+  const plain = blockChart(data({ objects }), TR);
+  assert.equal('band' in plain, false);
+  assert.equal('usual' in plain, false);
+  const usual = { lo: [1, null], hi: [3, null], out: [0, 1] as (-1 | 0 | 1)[], worst: { t: 7200, value: 9, bound: 3 } };
+  const c = blockChart(data({ usual, objects }), TR);
+  assert.deepEqual(c.band, { ...usual, worst: { t: 7_200_000, value: 9, bound: 3 } });
+  const none = blockChart(data({ usual_missing: true, objects }), TR);
+  assert.equal(none.band?.missing, true);
+  assert.equal(none.band?.worst, null);
 });

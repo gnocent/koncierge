@@ -190,6 +190,56 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/catalogue:
+    get:
+      summary: What a block of the dashboard can be made of, for a cluster
+      description: "The objects with their count (and their names when there are at most `limits.selection` of them), the measures (object, unit, family, series or not, `agent` (`broker` or `host`, empty when none is needed), `available` (the agent is configured), `usual` (the measure admits the option `usual` of a line)), the forms (sizes, bounds of objects, sum, the objects and the windows under which they can be admitted), the windows with the longest one the retention of the cluster admits (`max_window`), the reductions, the selections and the limits. Read from the last snapshot and the configuration, never from the cluster."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: The catalogue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardCatalogue"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/clusters/{id}/dashboard/draft:
+    post:
+      summary: Check a block being composed, without saving it
+      description: "Takes the block of a PUT (its `id` is optional: without it the block is a new one, with the id of a block of the board it replaces it) and writes nothing. Does what the PUT would do (visibility of the cluster first, then the checks, then the insertion or the replacement on the current board) and answers the verdict of every form for these choices, the number of objects the selection finds, the block as it would be (title and size by default), the cells of the board as it would be, the blocks it shortens, and the data of the preview when its form is admitted. A refusal of the block is a 200 with `error`, not a 400; a cluster the caller does not see is a 404, a `col` or `row` outside the grid is a 400, and a platform access is a 403 as on the PUT."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardBlock"
+      responses:
+        "200":
+          description: What the PUT would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/dashboard:
     get:
       summary: The dashboard of the caller, global
@@ -372,6 +422,54 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/dashboard/catalogue:
+    get:
+      summary: What a block of the dashboard can be made of, for a cluster
+      description: "The objects with their count (and their names when there are at most `limits.selection` of them), the measures (object, unit, family, series or not, `agent` (`broker` or `host`, empty when none is needed), `available` (the agent is configured), `usual` (the measure admits the option `usual` of a line)), the forms (sizes, bounds of objects, sum, the objects and the windows under which they can be admitted), the windows with the longest one the retention of the cluster admits (`max_window`), the reductions, the selections and the limits. Read from the last snapshot and the configuration, never from the cluster."
+      tags: [clusters]
+      security:
+        - session: []
+      parameters:
+        - {name: cluster, in: query, required: true, description: "The cluster the catalogue is about (the caller must see it).", schema: {type: string}}
+      responses:
+        "200":
+          description: The catalogue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardCatalogue"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/dashboard/draft:
+    post:
+      summary: Check a block being composed, without saving it
+      description: "Takes the block of a PUT (its `id` is optional: without it the block is a new one, with the id of a block of the board it replaces it) and writes nothing. Does what the PUT would do (visibility of the cluster first, then the checks, then the insertion or the replacement on the current board) and answers the verdict of every form for these choices, the number of objects the selection finds, the block as it would be (title and size by default), the cells of the board as it would be, the blocks it shortens, and the data of the preview when its form is admitted. A refusal of the block is a 200 with `error`, not a 400; a cluster the caller does not see is a 404, a `col` or `row` outside the grid is a 400, and a platform access is a 403 as on the PUT."
+      tags: [clusters]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardBlock"
+      responses:
+        "200":
+          description: What the PUT would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/dashboard/scopes:
     get:
       summary: The scopes where the caller has a dashboard
@@ -399,7 +497,7 @@ components:
       required: [form, clusters, object, selection, measure, reduce, window]
       properties:
         id: {type: string, description: Must be the one of the path when given.}
-        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state, multiples, treemap, topology, thread, events, saturation]}
+        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state, multiples, treemap, topology, thread, events, saturation, partitions, matrix, calendar]}
         title: {type: string, maxLength: 60}
         w: {type: integer}
         h: {type: integer}
@@ -419,7 +517,8 @@ components:
             of: {type: object}
         measure: {type: string}
         reduce: {type: string, enum: [each, sum, max]}
-        window: {type: string, enum: [now, 1h, 24h, 7d, 15d]}
+        window: {type: string, enum: [now, 1h, 6h, 24h, 72h, 7d, 15d]}
+        usual: {type: boolean, description: "Form line only: draws the usual range (the band of the same hour over the 7 days before) behind the curve of the one series; over 24h or 7d, for a measure marked `usual` in the catalogue, without the reductions sum and max (else a 400)."}
         scale: {type: string, enum: [shared, own], description: "Form multiples only: one scale for every curve (shared, the default) or one per curve (own)."}
     DashboardBlockData:
       type: object
@@ -555,6 +654,81 @@ components:
                     description: "One cell per column (hours of them), each the mean of the points of its column; null without point."
                     items: {type: number, nullable: true}
                   gone: {type: boolean, description: The object has left the topology.}
+        usual:
+          type: object
+          description: "Form line with `usual` only: the usual range, aligned on the points of the one series. `null` for an hour without a band."
+          required: [lo, hi, out]
+          properties:
+            lo: {type: array, items: {type: number, nullable: true}}
+            hi: {type: array, items: {type: number, nullable: true}}
+            out: {type: array, items: {type: integer, enum: [-1, 0, 1]}, description: "-1 under the band, 0 inside, 1 above it (a tolerance of 3 % of the bound), computed by the server."}
+            worst:
+              type: object
+              nullable: true
+              description: The point farthest from the band; absent when none is out.
+              properties:
+                t: {type: integer, format: int64, description: Unix seconds.}
+                value: {type: number}
+                bound: {type: number}
+        usual_missing: {type: boolean, description: "Form line with `usual`: no hour has a band yet, or the block does not read exactly one series."}
+        partitions:
+          type: object
+          description: "Form partitions only: one bar per partition of the topic."
+          required: [parts, mean]
+          properties:
+            parts:
+              type: array
+              items:
+                type: object
+                required: [id, bytes, under]
+                properties:
+                  id: {type: integer, description: The partition (or the first of the packet when `packed`).}
+                  bytes: {type: integer, format: int64}
+                  under: {type: boolean, description: A replica is out of the ISR.}
+            mean: {type: number}
+            packed: {type: integer, description: "The number of partitions in a packet, beyond 200 partitions; absent otherwise."}
+            last: {type: integer, description: "The identifier of the last partition of the topic (the last packet may be shorter); absent when it is 0."}
+        matrix:
+          type: object
+          description: "Form matrix only: the groups against the topics they read."
+          required: [groups, topics, pairs, more_groups, more_topics]
+          properties:
+            groups:
+              type: array
+              items:
+                type: object
+                required: [name, state]
+                properties:
+                  name: {type: string}
+                  state: {type: string}
+            topics: {type: array, items: {type: string}}
+            pairs:
+              type: array
+              description: "`g` and `t` are indexes in `groups` and `topics`; `lag` is 0 for a pair read without delay."
+              items:
+                type: object
+                required: [g, t, lag, lost]
+                properties:
+                  g: {type: integer}
+                  t: {type: integer}
+                  lag: {type: integer, format: int64}
+                  lost: {type: boolean}
+            more_groups: {type: integer}
+            more_topics: {type: integer}
+        calendar:
+          type: object
+          description: "Form calendar only: one row per day, 24 cells in the local time of the server."
+          required: [from, days, hours, unit]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds, the start of the first day.}
+            days: {type: array, items: {type: string}, description: The local dates, the last one being today.}
+            hours:
+              type: array
+              description: "One row of 24 cells per day; `null` for a cell without measure (the row of today stops at the current hour)."
+              items:
+                type: array
+                items: {type: number, nullable: true}
+            unit: {type: string}
         clusters:
           type: array
           description: "Form cluster_state only: one line per cluster of the block, in its order."
@@ -587,6 +761,104 @@ components:
             parts: {type: object, additionalProperties: {type: number}}
             state: {type: string}
             at: {type: integer, format: int64}
+    DashboardCatalogue:
+      type: object
+      required: [objects, measures, forms, windows, max_window, reduces, selections, limits]
+      properties:
+        objects:
+          type: array
+          items:
+            type: object
+            required: [name, count]
+            properties:
+              name: {type: string}
+              count: {type: integer}
+              names: {type: array, items: {type: string}, description: "Present when the object counts at most `limits.selection` names."}
+        measures:
+          type: array
+          items:
+            type: object
+            required: [name, object, unit, family, series, agent, available, usual]
+            properties:
+              name: {type: string}
+              object: {type: string}
+              unit: {type: string}
+              family: {type: string}
+              series: {type: boolean, description: The measure keeps a curve.}
+              agent: {type: string, enum: ["", broker, host], description: "The agent the measure needs, empty for none."}
+              available: {type: boolean, description: "The agent is configured on this cluster (always true without agent)."}
+              usual: {type: boolean, description: The measure admits the option `usual` of a line.}
+        forms:
+          type: array
+          items:
+            type: object
+            required: [name, min, default, max, min_objects, max_objects, sum, objects, windows]
+            properties:
+              name: {type: string}
+              min: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
+              default: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
+              max: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
+              min_objects: {type: integer}
+              max_objects: {type: integer}
+              sum: {type: boolean, description: The form can draw a selection folded by sum or max.}
+              objects: {type: array, items: {type: string}, description: The objects under which the form can be admitted.}
+              windows: {type: array, items: {type: string}, description: The windows under which the form can be admitted.}
+        windows: {type: array, items: {type: string}}
+        max_window: {type: string, description: The longest window the retention of the cluster covers.}
+        reduces: {type: array, items: {type: string}}
+        selections: {type: array, items: {type: string}}
+        limits:
+          type: object
+          required: [blocks, rows, selection]
+          properties:
+            blocks: {type: integer}
+            rows: {type: integer}
+            selection: {type: integer, description: The names a `names` selection takes at most.}
+    DashboardVerdict:
+      type: object
+      description: Whether a form can draw the block being composed, under which reductions, and why not.
+      required: [form, ok, reduces, code]
+      properties:
+        form: {type: string}
+        ok: {type: boolean, description: At least one reduction admits the form.}
+        reduces: {type: array, items: {type: string, enum: [each, sum, max]}, description: The reductions that admit the form.}
+        code: {type: string, enum: ["", object, measure, window, objects, selection, reduce, retention, agent, other], description: "The code of the refusal under the reduction of the block; empty when it admits the form."}
+        min: {type: integer, description: "Code `objects`: the fewest objects."}
+        max: {type: integer, description: "Code `objects`: the most objects."}
+        n: {type: integer, description: "Code `objects`: the number of objects chosen."}
+        bare: {type: boolean, description: "The form is admitted only without a measure: the block is kept with none."}
+    DashboardDraft:
+      type: object
+      required: [verdicts, count]
+      properties:
+        verdicts: {type: array, items: {$ref: "#/components/schemas/DashboardVerdict"}}
+        count: {type: integer, description: The number of objects the selection finds, whatever the form (told even when the block is refused).}
+        refuse:
+          type: string
+          enum: [blocks, rows]
+          description: "The place cannot be made: too many blocks, or the board would be too tall. `cells` and `shortened` are then absent."
+        block: {allOf: [{$ref: "#/components/schemas/DashboardBlock"}], description: "The block as the PUT would keep it (title and size by default, cell). Absent when the form is refused."}
+        cells:
+          type: array
+          description: The cells of the board as it would be.
+          items:
+            type: object
+            required: [id, col, row, w, h]
+            properties:
+              id: {type: string}
+              col: {type: integer}
+              row: {type: integer}
+              w: {type: integer}
+              h: {type: integer}
+        shortened: {type: array, items: {type: string}, description: The ids of the blocks made shorter to make the place.}
+        data: {allOf: [{$ref: "#/components/schemas/DashboardBlockData"}], description: The data of the preview, when the form is admitted.}
+        error:
+          type: object
+          description: "The refusal of the block for its own form: the text of the server and its code."
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
     DashboardView:
       type: object
       required: [version, blocks, layout, rows, forms]

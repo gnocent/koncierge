@@ -865,7 +865,9 @@ func TestPinOf(t *testing.T) {
 	}{
 		{"24h lag", "group_lag", "g", 24 * h, false, false, "24h"},
 		{"1h within 10 %", "topic_size", "t", h + h/20, false, false, "1h"},
-		{"default 6h", "group_lag", "g", 6 * h, false, false, ""},
+		// Adapted in 0.56 (windows 6h and 72h asked at the human pass): the default 6h of a curve now pins as is.
+		{"default 6h", "group_lag", "g", 6 * h, false, false, "6h"},
+		{"72h", "topic_rate", "t", 72 * h, false, false, "72h"},
 		{"to given", "group_lag", "g", 24 * h, true, false, ""},
 		{"group_topic_lag", "group_topic_lag", "g", 24 * h, false, false, ""},
 		{"group_read with a topic", "group_read", "g", 24 * h, false, true, ""},

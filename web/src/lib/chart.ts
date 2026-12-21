@@ -52,6 +52,28 @@ export interface ChartSeries {
   points?: ChartPoint[];
 }
 
+/** The usual range behind a curve (dashboard option `usual`): aligned on the points of the first series. */
+export interface ChartBand {
+  lo: (number | null)[];
+  hi: (number | null)[];
+  out: (-1 | 0 | 1)[];
+  /** The hour furthest from the band: `t` in epoch milliseconds; null when none. */
+  worst: { t: number; value: number; bound: number } | null;
+  /** No hour has a band yet: nothing is drawn, the legend says so. */
+  missing?: boolean;
+}
+
+/** The usual range behind a curve (dashboard option `usual`): aligned on the points of the first series. */
+export interface ChartBand {
+  lo: (number | null)[];
+  hi: (number | null)[];
+  out: (-1 | 0 | 1)[];
+  /** The hour furthest from the band: `t` in epoch milliseconds; null when none. */
+  worst: { t: number; value: number; bound: number } | null;
+  /** No hour has a band yet: nothing is drawn, the legend says so. */
+  missing?: boolean;
+}
+
 /** A chart of an answer: a curve (line), a compared curve (line with series) or a ranking in horizontal bars. */
 export interface Chart {
   id: string;
@@ -75,6 +97,8 @@ export interface Chart {
   /** Two to four series of one unit on one axis: a compared curve; `points` is then empty. */
   series?: ChartSeries[];
   items?: ChartItem[];
+  /** The usual range drawn behind the first series (a dashboard block with the option `usual`). */
+  band?: ChartBand;
   /** The objects of the ranking when it keeps only the first ones. */
   total?: number;
   /** A flow: how many topics are outside the bands. */
@@ -99,6 +123,10 @@ export function value(v: number, unit: string): string {
       return `${fixed(v, 1)} %`;
     case 'messages/s':
       return rate(v);
+    case 'ms':
+      return `${num(Math.round(v))} ms`;
+    case 'rate':
+      return `${fixed(v, 1)}/s`;
     default:
       return num(Math.round(v));
   }
@@ -115,6 +143,10 @@ export function short(v: number, unit: string): string {
       return duration(v * 1000);
     case 'percent':
       return `${fixed(v, 0)} %`;
+    case 'ms':
+      return `${num(Math.round(v))} ms`;
+    case 'rate':
+      return `${fixed(v, 1)}/s`;
     default:
       return rate(v);
   }

@@ -54,11 +54,13 @@
   ]);
 </script>
 
+{#if view === 'gaps'}
+  <Indicators items={indicators} testid="broker-settings-band" />
+{/if}
 <div class="bar" data-testid="broker-settings-bar">
   <ViewSwitch items={views} valeur={view} onchange={(v) => router.set({ view: v === 'all' ? 'all' : null })} />
 </div>
 {#if view === 'gaps'}
-  <Indicators items={indicators} testid="broker-settings-band" />
   <PeerGaps {answer} {id} failed={poll.status === 'failed' ? poll.message : ''} />
 {:else}
   <section class="panel zone config" aria-label={t('broker.config')}>

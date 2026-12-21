@@ -377,14 +377,16 @@
     const self = flowAt({ family, topic, group, group_family: groupFamily });
     const topicsList = keep(`${base}/org`, { tab: 'topics' });
     // Silent collection: the live rates are not known (the ribbons keep the last reading, the tiles do not pass it off as the present).
+    // A search or the filter « in trouble » changes the figures (the flow is asked with them): every tile says « filtered » while one is on.
+    const filtre = q || trouble ? { filtre: true } : {};
     const off = mute ? { indisponible: true, bulle: t('flow.band.muteWhy') } : {};
     return [
-      { id: 'producers', valeur: `${f.producers.approx ? '≥ ' : ''}${f.producers.n}`, libelle: t('flow.band.producers'), href: self, testid: 'flow-band-producers' },
-      { id: 'topics', valeur: String(f.topics.total), libelle: f.topics.unread ? t('flow.band.topicsUnread', { n: f.topics.unread }) : t('flow.band.topics'), href: f.topics.unread ? keep(`${base}/org`, { tab: 'topics', readers: 'none' }) : topicsList, testid: 'flow-band-topics' },
-      { id: 'groups', valeur: String(f.groups.total), libelle: f.groups.toTreat ? t('flow.band.groupsToTreat', { n: f.groups.toTreat }) : t('flow.band.groups'), niveau: f.groups.toTreat ? 'bad' : undefined, href: keep(`${base}/org`, { tab: 'groups', sort: 'lag', dir: 'desc' }), testid: 'flow-band-groups' },
-      { id: 'produced', valeur: rateWords(f.produced.rate), libelle: t('flow.band.produced'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'produced' }), testid: 'flow-band-produced', ...off },
-      { id: 'read', valeur: rateWords(f.read.rate), libelle: t('flow.band.read'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'read' }), testid: 'flow-band-read', ...off },
-      { id: 'replication', valeur: rateWords(f.replication.rate), libelle: t('flow.band.replication'), href: self, testid: 'flow-band-replication', ...off },
+      { id: 'producers', valeur: `${f.producers.approx ? '≥ ' : ''}${f.producers.n}`, libelle: t('flow.band.producers'), href: self, testid: 'flow-band-producers', ...filtre },
+      { id: 'topics', valeur: String(f.topics.total), libelle: f.topics.unread ? t('flow.band.topicsUnread', { n: f.topics.unread }) : t('flow.band.topics'), href: f.topics.unread ? keep(`${base}/org`, { tab: 'topics', readers: 'none' }) : topicsList, testid: 'flow-band-topics', ...filtre },
+      { id: 'groups', valeur: String(f.groups.total), libelle: f.groups.toTreat ? t('flow.band.groupsToTreat', { n: f.groups.toTreat }) : t('flow.band.groups'), niveau: f.groups.toTreat ? 'bad' : undefined, href: keep(`${base}/org`, { tab: 'groups', sort: 'lag', dir: 'desc' }), testid: 'flow-band-groups', ...filtre },
+      { id: 'produced', valeur: rateWords(f.produced.rate), libelle: t('flow.band.produced'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'produced' }), testid: 'flow-band-produced', ...filtre, ...off },
+      { id: 'read', valeur: rateWords(f.read.rate), libelle: t('flow.band.read'), href: keep(`${base}/org`, { tab: 'topics', as: 'time', by: 'read' }), testid: 'flow-band-read', ...filtre, ...off },
+      { id: 'replication', valeur: rateWords(f.replication.rate), libelle: t('flow.band.replication'), href: self, testid: 'flow-band-replication', ...filtre, ...off },
     ];
   });
   // The testids of the two views are written here for the guard of the identifiers: flow-as-flow, flow-as-table.
@@ -456,6 +458,15 @@
 <Screen id={screenId} {fil} {etat} aide={t('flow.help')} titre={zoomed ? zoomTitle : undefined} actions={flow ? bar : undefined} droite={chosen ? nodePanel : undefined}>
 {@render banners?.()}
 
+<!-- The band comes first under the title line, the bar of the view under it (the band stands at the same place on every screen that has one, frame.spec.ts). -->
+{#if band}
+  <Indicators items={band} testid="flow-band" />
+  <p class="line" data-testid="flow-line">
+    <span class="muted count" data-testid="flow-summary">{summary}</span>
+    <span class="muted count" data-testid="flow-rate-window" title={windowHelp(over)}>{t('flow.rateWindow', { window: windowWords(over) })}</span>
+  </p>
+{/if}
+
 <div class="viewbar" data-testid="viewbar">
   <ViewSwitch items={asItems} valeur={table ? 'table' : 'flow'} onchange={(v) => router.set({ as: v === 'table' ? 'table' : null })} />
   {#if !zoomed}
@@ -477,15 +488,6 @@
     data-testid="flow-search"
   />
 </div>
-
-<!-- The band comes under the bar of the view, which stands at the same place on every screen (frame.spec.ts). -->
-{#if band}
-  <Indicators items={band} testid="flow-band" />
-  <p class="line" data-testid="flow-line">
-    <span class="muted count" data-testid="flow-summary">{summary}</span>
-    <span class="muted count" data-testid="flow-rate-window" title={windowHelp(over)}>{t('flow.rateWindow', { window: windowWords(over) })}</span>
-  </p>
-{/if}
 
 <div class="show" data-testid="flow-show">
   <FilterLine groupes={filterGroups} actifs={activeFilters} onchange={filterChange} testids={filterTestids} />

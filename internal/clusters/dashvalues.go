@@ -9,6 +9,7 @@ import (
 
 	"koncierge/internal/collector"
 	"koncierge/internal/dashboard"
+	"koncierge/internal/diag"
 	"koncierge/internal/series"
 )
 
@@ -18,7 +19,20 @@ const speedWindow = 300
 // currentValues is the present value of each object for a measure, read from the collection only: the last value of a
 // gauge, the speed over the last 5 min of a counter (in the unit of /curve), the sum over the topics a group reads for a
 // measure kept per group|topic, the sum over its brokers for a rack. An object with no value is not in the map.
+// The values come ready to show: m.Scale, when set, is applied once, on the way out (a rack reads its brokers raw).
 func (h *handlers) currentValues(ctx context.Context, c *Cluster, m dashboard.Measure, names []string) (map[string]float64, error) {
+	out, err := h.rawValues(ctx, c, m, names)
+	if err != nil || m.Scale == 0 || m.Scale == 1 {
+		return out, err
+	}
+	for k, v := range out {
+		out[k] = v * m.Scale
+	}
+	return out, nil
+}
+
+// rawValues is currentValues before the scale of the measure.
+func (h *handlers) rawValues(ctx context.Context, c *Cluster, m dashboard.Measure, names []string) (map[string]float64, error) {
 	if c == nil || c.coll == nil {
 		return map[string]float64{}, nil
 	}
@@ -27,6 +41,12 @@ func (h *handlers) currentValues(ctx context.Context, c *Cluster, m dashboard.Me
 		return h.rackValues(ctx, c, m, names)
 	case m.SumPairs:
 		return h.pairValues(ctx, c, m, names)
+	case m.SumReaders:
+		return h.readerValues(ctx, c, m, names)
+	case m.Name == topicReaders:
+		return h.readerCounts(ctx, c, names)
+	case m.Object == dashboard.ObjHost:
+		return h.hostValues(ctx, c, m, names)
 	case m.Kind == "":
 		return map[string]float64{}, nil
 	}
@@ -48,6 +68,20 @@ func (h *handlers) currentValues(ctx context.Context, c *Cluster, m dashboard.Me
 		}
 	}
 	return out, nil
+}
+
+// grouped says that the value of an object of the measure is made of several keys of the collection (the brokers of a
+// rack, the pairs of a group, the items of a machine): its series is their reduction, see objectReduce.
+func grouped(m dashboard.Measure) bool {
+	return m.OfBroker != "" || m.SumPairs || m.SumReaders || m.Object == dashboard.ObjHost
+}
+
+// objectReduce is how the keys of one object fold into its value: the sum, or the fold of a machine when it has one.
+func objectReduce(m dashboard.Measure) string {
+	if m.Fold != "" {
+		return m.Fold
+	}
+	return "sum"
 }
 
 // latestOf is the current value of each key of the series of a measure.
@@ -161,6 +195,133 @@ func (h *handlers) pairValues(ctx context.Context, c *Cluster, m dashboard.Measu
 	return out, nil
 }
 
+// topicReaders is the measure that counts the groups that read a topic, from the diagnosis, at the present only.
+const topicReaders = "topic_readers"
+
+// readerPairs are the group|topic pairs that the commits name for each of the topics, in the order of the groups.
+func readerPairs(c *Cluster, topics []string) map[string][]string {
+	out := map[string][]string{}
+	snap := c.coll.Latest()
+	if snap.Offsets == nil {
+		return out
+	}
+	groups := make([]string, 0, len(snap.Offsets.Commits))
+	for g := range snap.Offsets.Commits {
+		groups = append(groups, g)
+	}
+	sort.Strings(groups)
+	for _, t := range topics {
+		for _, g := range groups {
+			if _, ok := snap.Offsets.Commits[g][t]; ok {
+				out[t] = append(out[t], g+"|"+t)
+			}
+		}
+	}
+	return out
+}
+
+// readerValues sums, for each topic, the measure over the pairs group|topic of the groups that read it.
+func (h *handlers) readerValues(ctx context.Context, c *Cluster, m dashboard.Measure, topics []string) (map[string]float64, error) {
+	pairs := readerPairs(c, topics)
+	var keys []string
+	owner := map[string]string{}
+	for t, ks := range pairs {
+		for _, k := range ks {
+			keys = append(keys, k)
+			owner[k] = t
+		}
+	}
+	byKey, err := h.latestOf(ctx, c, m, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for k, v := range byKey {
+		out[owner[k]] += v
+	}
+	return out, nil
+}
+
+// readerCounts is the number of groups that read each topic, as the diagnosis counts them; a topic the collection does
+// not know is absent.
+func (h *handlers) readerCounts(ctx context.Context, c *Cluster, topics []string) (map[string]float64, error) {
+	out := map[string]float64{}
+	snap := c.coll.Latest()
+	if snap.Topology == nil {
+		return out, nil
+	}
+	in, err := c.input(ctx, &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap})
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for _, t := range snap.Topology.TopicNames() {
+		known[t] = true
+	}
+	for _, t := range topics {
+		if known[t] {
+			out[t] = float64(len(diag.TopicReaders(in, t)))
+		}
+	}
+	return out, nil
+}
+
+// hostItemKeys are the keys of the series of a metric of each of the machines: one per item (mount point, disk,
+// interface) of its last reading, in the order of the items. A machine with no reading has none.
+func hostItemKeys(c *Cluster, metric string, hosts []string) map[string][]string {
+	want := map[string]bool{}
+	for _, n := range hosts {
+		want[n] = true
+	}
+	out := map[string][]string{}
+	for _, ha := range c.coll.Agents().Hosts {
+		if !want[ha.Name] {
+			continue
+		}
+		var items []string
+		for k := range ha.Values {
+			if string(k.Metric) == metric {
+				items = append(items, k.Item)
+			}
+		}
+		sort.Strings(items)
+		for _, it := range items {
+			out[ha.Name] = append(out[ha.Name], ha.Name+"|"+metric+"|"+it)
+		}
+	}
+	return out
+}
+
+// hostValues folds, for each machine, the present value of its items (m.Fold: the sum or the maximum).
+func (h *handlers) hostValues(ctx context.Context, c *Cluster, m dashboard.Measure, hosts []string) (map[string]float64, error) {
+	keysOf := hostItemKeys(c, m.Suffix, hosts)
+	var keys []string
+	owner := map[string]string{}
+	for n, ks := range keysOf {
+		for _, k := range ks {
+			keys = append(keys, k)
+			owner[k] = n
+		}
+	}
+	byKey, err := h.latestOf(ctx, c, m, keys)
+	if err != nil {
+		return nil, err
+	}
+	reduce := objectReduce(m)
+	out := map[string]float64{}
+	for _, k := range keys { // in the order of the items, so that the fold does not depend on the map
+		if v, ok := byKey[k]; ok {
+			cur, seen := out[owner[k]]
+			var p *float64
+			if seen {
+				p = &cur
+			}
+			out[owner[k]] = foldOf(reduce, p, v)
+		}
+	}
+	return out, nil
+}
+
 // rackMembers are the ids of the brokers of each of the racks (a rack that does not exist is not in the map).
 func rackMembers(c *Cluster, racks []string) map[string][]string {
 	snap := c.coll.Latest()
@@ -185,18 +346,36 @@ func rackMembers(c *Cluster, racks []string) map[string][]string {
 	return members
 }
 
-// rackValues sums, for each rack, the measure of its brokers.
+// clusterMembers are the ids of all the brokers of the topology, for each of the names of a cluster.
+func clusterMembers(c *Cluster, names []string) map[string][]string {
+	members := map[string][]string{}
+	snap := c.coll.Latest()
+	if snap.Topology == nil {
+		return members
+	}
+	for _, n := range names {
+		for _, b := range snap.Topology.Brokers {
+			members[n] = append(members[n], strconv.Itoa(int(b.ID)))
+		}
+	}
+	return members
+}
+
+// rackValues sums, for each rack or cluster, the measure of its brokers.
 func (h *handlers) rackValues(ctx context.Context, c *Cluster, m dashboard.Measure, racks []string) (map[string]float64, error) {
 	bm, ok := dashboard.MeasureByName(m.OfBroker)
 	if !ok {
 		return nil, fmt.Errorf("measure %s: unknown broker measure %s", m.Name, m.OfBroker)
 	}
 	members := rackMembers(c, racks)
+	if m.Object == dashboard.ObjCluster {
+		members = clusterMembers(c, racks)
+	}
 	var ids []string
 	for _, bs := range members {
 		ids = append(ids, bs...)
 	}
-	vals, err := h.currentValues(ctx, c, bm, ids)
+	vals, err := h.rawValues(ctx, c, bm, ids)
 	if err != nil {
 		return nil, err
 	}

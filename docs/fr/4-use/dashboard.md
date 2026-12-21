@@ -27,25 +27,28 @@ Un cluster sans tableau affiche « Rien d'enregistré » et trois blocs proposé
 
 ## Épingler
 
-- Sous la courbe d'une mesure dans le temps que montre l'assistant (pas une comparaison ni un classement), le bouton « Épingler » la copie dans votre tableau. Il n'apparaît que si la courbe se traduit telle quelle : une fenêtre de 1 h, 24 h, 7 j ou 15 j jusqu'à maintenant.
+- Sous la courbe d'une mesure dans le temps que montre l'assistant (pas une comparaison ni un classement), le bouton « Épingler » la copie dans votre tableau. Il n'apparaît que si la courbe se traduit telle quelle : une fenêtre de 1 h, 6 h, 24 h, 72 h, 7 j ou 15 j jusqu'à maintenant.
 - Sur un consumer group, les tuiles « Charge » et « Retard » ont une punaise, au survol, qui fait la même chose ; elle n'apparaît qu'en direct, pas quand vous regardez une date passée.
 
 Une bulle dit où le bloc est allé (« Épinglé à ton tableau de kafka-prod ») et mène au tableau par « Voir ».
 
 ## Les gestes
 
-À partir de 900 px de large, le tableau se compose à la main. Glissez un bloc pour le déplacer : un cadre en tirets montre où il tombera, les voisins s'écartent, et le tableau reste tassé vers le haut, sans chevauchement. La poignée du coin en bas à droite le retaille case par case, entre les bornes de sa forme ; une bulle donne la taille. Au clavier, sur un bloc sélectionné : les flèches le déplacent, Maj + flèches le retaillent, Suppr le retire. Au survol, il reste le bouton Retirer. La flèche ↗ à côté du titre ouvre l'écran de l'objet qu'il montre. Le bouton Annuler défait le dernier changement ; une réponse de l'assistant qui a posé plusieurs blocs s'annule d'un seul coup. Un geste qui ferait dépasser 16 rangées est refusé, et la page le dit. La composition se fait à la souris ou au clavier ; au doigt, le tableau se lit.
+À partir de 900 px de large, le tableau se compose à la main. Glissez un bloc pour le déplacer : un cadre en tirets montre où il tombera, les voisins s'écartent, et le tableau reste tassé vers le haut, sans chevauchement. La poignée du coin en bas à droite le retaille case par case, entre les bornes de sa forme ; une bulle donne la taille. Au clavier, sur un bloc sélectionné : les flèches le déplacent, Maj + flèches le retaillent, Suppr le retire. Au survol, il reste le bouton Retirer. La flèche ↗ à côté du titre ouvre l'écran de l'objet qu'il montre. Le bouton Annuler défait le dernier changement ; une réponse de l'assistant qui a posé plusieurs blocs s'annule d'un seul coup. Un geste qui ferait dépasser 16 rangées est refusé, et la page le dit. La composition se fait à la souris ou au clavier ; au doigt, le tableau se lit. Sous 900 px, le tableau se lit sans se composer : une colonne, de haut en bas.
 
-Sous 900 px, le tableau se lit sans se composer : une colonne, de haut en bas.
+## Ajouter ou modifier un bloc depuis la page
+
+- **La feuille** : le bouton « + Ajouter un bloc » de la barre ouvre une feuille par-dessus la page, à partir de 900 px de large (la vue mur n'en a pas). Ses questions viennent dans cet ordre, chacune par un bloc à bascule : quoi observer (cluster, brokers, racks, machines, topics ou groupes ; dans le tableau global, une première question demande quel cluster), lesquels (tous, les premiers selon une mesure, par nom ou par préfixe, une ligne disant combien d'objets cela trouve), quelle mesure, sur quelle durée (seules les durées que la rétention du cluster permet) et sous quelle forme. Toutes les formes sont montrées ; celle qui ne convient pas aux choix faits est grisée avec sa raison (« topics seulement », « 10 objets au plus »). À droite, un aperçu dessine le bloc à sa vraie taille d'après la collecte ; − et + règlent la taille dans les bornes de la forme ; une petite carte du tableau et une ligne « Place » disent où le bloc tombe, et quels blocs perdent une ligne si c'est serré. « Ajouter au tableau » l'enregistre (« Annuler » le défait), et le bouton est grisé, avec la raison, quand le tableau compte ses 12 blocs. Un refus du serveur est expliqué et vos choix sont gardés. Le bouton en forme de crayon d'un bloc ouvre la même feuille remplie de ses choix : « Enregistrer » remplace le bloc sous le même identifiant, en gardant sa place et sa taille quand la nouvelle forme les admet (sinon la taille est ramenée dans les bornes, et la ligne « Place » le dit).
+- **Les mesures**, rangées par famille dans la feuille : retard, lecture, débit et taille (groupes, topics) ; trafic, disque et réplicas, état (brokers, racks, cluster) ; requêtes, processus, santé de la réplication (brokers) et système, disque, réseau (machines), qui viennent d'un agent (JMX ou Prometheus). La machine est un objet comme les autres : l'indicateur, la courbe, les barres, la carte de chaleur, les mini-courbes et la saturation la dessinent ; ses disques et ses interfaces se replient en une valeur (somme pour les octets lus, écrits, reçus et émis ; le plus plein ou le plus chargé pour le système de fichiers et le temps disque). Les mesures d'un agent portent un carré orange ; sur un cluster sans cet agent elles sont masquées et une ligne le dit (« 3 mesures d'agent masquées : aucun agent JMX ou Prometheus n'est branché sur kafka-prod »), et poser un tel bloc par l'API ou par MCP est refusé ; un agent branché mais muet donne « pas de mesure », comme toute série vide.
 
 ## La vue mur
 
 Le bouton Vue mur montre tout le tableau dans l'écran, sans défilement ni geste, et relit ses blocs chaque minute ; Quitter ou Échap en sort. Elle sert sur un écran d'équipe.
 
-## Les douze formes
+## Les quinze formes
 
 - **Indicateur** : un chiffre, avec sa petite courbe.
-- **Courbe** : une mesure d'un ou plusieurs objets dans le temps (1 h à 15 j).
+- **Courbe** : une mesure d'un ou plusieurs objets dans le temps (1 h à 15 j). Avec l'option « Plage habituelle », la bande des valeurs habituelles à cette heure se dessine derrière la courbe : une seule série, 24 h ou 7 j, seulement pour les mesures marquées « habituel » (messages par seconde d'un topic, retard d'un groupe, processeur d'un broker), jamais avec une somme ou un maximum. La bande d'une heure va de la deuxième plus basse à la deuxième plus haute des valeurs vues à cette heure pendant les sept jours précédents, et manque en dessous de cinq valeurs. Un point qui sort de la bande de plus de 3 % est signalé et le pire écart est chiffré ; sans bande, le bloc dit « pas encore d'habitude ».
 - **Barres** : un classement d'objets selon une mesure.
 - **Carte de chaleur** : beaucoup d'objets contre le temps, en un coup d'œil.
 - **Flux** : une répartition entre topics et consumer groups, le retard en couleur.
@@ -54,8 +57,11 @@ Le bouton Vue mur montre tout le tableau dans l'écran, sans défilement ni gest
 - **Treemap** : les topics en tuiles. La surface est la mesure (taille, messages ou octets par seconde), la couleur est la croissance de la taille sur la fenêtre du bloc. Les topics d'une même famille (le préfixe avant le premier point) sont dans un même cadre ; un petit bloc ne montre que les familles.
 - **Topologie** : les racks en cadres et les brokers en tuiles remplies à leur mesure (disque, leaders, trafic, partitions hors ISR), un broker arrêté hachuré. Elle montre toujours tous les brokers du cluster. Dans une grande tuile, la courbe part de zéro : le disque se lit de 0 à 100 % de la capacité du broker, les autres mesures sur une échelle commune à tout le bloc. Au survol, toute courbe du tableau dit la valeur et l'heure du point sous le pointeur.
 - **Fil** : la production et la lecture d'un topic, ou d'un consumer group, sur une même ligne de temps. La production est au-dessus de l'axe, la lecture en dessous, et le retard se dessine sur l'axe : on voit quand un lecteur décroche et quand il rattrape. Un topic montre chacun de ses lecteurs ; un groupe montre l'ensemble des topics qu'il lit. Fenêtre de 1 h, 24 h ou 7 j.
-- **Frise d'événements** : ce qui s'est passé sur le cluster, en cinq couloirs : alertes, brokers, topics, opérations, notes. Un épisode qui dure est un trait, un événement ponctuel une pastille, un épisode encore ouvert va jusqu'au bord droit. Un clic sur une marque ouvre le journal des événements à cet instant. Fenêtre de 24 h, 7 j ou 15 j ; au-delà de 200 entrées la frise garde les plus récentes et le dit.
+- **Frise d'événements** : ce qui s'est passé sur le cluster, en cinq couloirs : alertes, brokers, topics, opérations, notes. Un épisode qui dure est un trait, un événement ponctuel une pastille, un épisode encore ouvert va jusqu'au bord droit. Un clic sur une marque ouvre le journal des événements à cet instant. Fenêtre de 6 h, 24 h, 72 h, 7 j ou 15 j ; au-delà de 200 entrées la frise garde les plus récentes et le dit.
 - **Saturation** : le temps qu'il reste avant qu'un disque soit plein, d'après la tendance mesurée : la part occupée, « plein dans N jours » et la date. Par broker, par rack (le disque le plus proche du plein parmi les siens) ou par machine (ses systèmes de fichiers, quand plusieurs brokers en partagent un). Les disques stables ou en baisse sont comptés, pas dessinés. Le bloc dit quand la projection est coupée dans les réglages du cluster, et quand les mesures sont trop jeunes pour projeter.
+- **Partitions** : un topic, une barre par partition, haute comme sa taille, hachurée quand un réplica est hors de l'ISR, la moyenne en pointillé ; au-delà de 200 partitions, les barres sont regroupées en paquets de taille égale. L'instant présent seulement ; de 4×2 à 12×4 cases, 6×3 par défaut.
+- **Matrice** : les groupes contre les topics qu'ils lisent, une bulle par couple : la surface est le retard en messages, un anneau signifie lu sans retard. Jusqu'à 12 groupes sur 12 topics, le bloc comptant le reste ; groupes choisis par classement, nom ou préfixe. L'instant présent seulement ; de 4×3 à 12×4 cases, 6×3 par défaut.
+- **Calendrier** : une mesure d'un seul objet, qui garde un historique, une ligne par jour et 24 cases par ligne en heure locale du serveur, la couleur donnant la valeur de l'heure. Une case sans mesure est hachurée, l'heure sautée d'un changement d'heure aussi. Fenêtre de 7 j ou 15 j ; de 4×2 à 12×4 cases, 6×3 par défaut.
 
 Limites : 12 blocs et 16 lignes (environ deux écrans) par tableau, et un seul cluster par bloc, sauf l'état des clusters. Quand les 16 lignes sont pleines, un bloc ajouté par l'assistant fait de la place : il raccourcit les autres, jamais sous le minimum de leur forme, et prend une taille plus petite s'il le faut. Au-delà de 12 blocs, ou quand cela ne suffit pas, l'assistant dit de remplacer, retirer ou réduire un bloc.
 
@@ -67,10 +73,6 @@ Limites : 12 blocs et 16 lignes (environ deux écrans) par tableau, et un seul c
 
 ## Côté MCP
 
-Les mêmes gestes existent en MCP : les outils `dashboard_*` lisent et composent le tableau (voir les [outils MCP](../reference/mcp-tools.md)).
+Les mêmes gestes existent en MCP : les outils `dashboard_*` lisent et composent le tableau (voir les [outils MCP](../reference/mcp-tools.md)). `dashboard_set_block` prend aussi `dry_run` : il vérifie le bloc comme le fait la feuille et répond, pour chaque forme, si elle convient et où le bloc tomberait, sans rien enregistrer.
 
-## Voir aussi
-
-- [L'assistant](assistant.md)
-- [Outils MCP](../reference/mcp-tools.md)
-- [Voyager dans le temps](time-travel.md)
+Voir aussi : [l'assistant](assistant.md), [outils MCP](../reference/mcp-tools.md), [voyager dans le temps](time-travel.md).

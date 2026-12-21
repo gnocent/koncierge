@@ -26,9 +26,9 @@ export async function expectSummaryBand(page: Page) {
     els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => ({ id: e.getAttribute('data-testid'), tip: e.getAttribute('aria-description') ?? '', text: e.textContent ?? '' })),
   );
   for (const c of cut) expect(c.tip, `the cut detail ${c.id}`).toBe(c.text);
-  // Under the bar of the view, not above it.
+  // Above the bar of the view, not under it: since 0.56 the band comes first under the title line (screen landmarks, adapted to the change).
   const bar = await page.getByTestId('viewbar').first().boundingBox();
   const top = await band.boundingBox();
   if (!bar || !top) throw new Error('the bar of the view or the band is not drawn');
-  expect(top.y, 'the band under the bar of the view').toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  expect(bar.y, 'the bar of the view under the band').toBeGreaterThanOrEqual(top.y + top.height - 1);
 }

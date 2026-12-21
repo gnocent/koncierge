@@ -426,6 +426,8 @@
 
 <Screen id="topics" {fil} {etat} actions={acts}>
   {@render banners?.()}
+  <!-- The band comes first under the title line, the bar of the view under it (the band stands at the same place on every screen that has one, frame.spec.ts). -->
+  {#if band}<Indicators items={band} testid="summary-band" />{/if}
   <div class="viewbar" data-testid="viewbar">
     <ViewSwitch items={views} valeur={mode} onchange={show} />
     {#if !table && !split}
@@ -449,7 +451,6 @@
       <Blocks label={t('team.filter')} choices={teamChoices} value={team} onchange={(v) => router.set({ team: v || null, offset: null })} name="org-team" bare />
     </div>
   {/if}
-  {#if band}<Indicators items={band} testid="summary-band" />{/if}
   {#if creating}
     <TopicCreate {cluster} onclose={() => (creating = false)} />
   {/if}

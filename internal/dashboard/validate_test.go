@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,34 @@ func TestClusterStateAcceptsSeveralClusters(t *testing.T) {
 	b := Block{ID: "s", Form: "cluster_state", Clusters: []string{"a", "b"}, Object: ObjCluster, Window: "now"}
 	if _, err := okCheck().Block(b, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The menu keeps a measure and a window for the other forms: on cluster_state they are dropped, not refused, and every
+// form is judged on the same block (Verdicts).
+func TestClusterStateDropsMeasureAndWindow(t *testing.T) {
+	b := Block{ID: "s", Form: "cluster_state", Clusters: []string{"a"}, Object: ObjCluster, Measure: "cluster_issues", Window: "24h"}
+	nb, err := okCheck().Block(b, nil)
+	if err != nil || nb.Measure != "" || nb.Window != "now" {
+		t.Fatalf("got %q %q %v", nb.Measure, nb.Window, err)
+	}
+	for _, v := range Verdicts(okCheck(), b) {
+		if v.Form == "cluster_state" && !v.OK {
+			t.Errorf("cluster_state refused: %+v", v)
+		}
+	}
+}
+
+// A block on a cluster out of the scope of the board is refused for the scope, before the agents of that cluster are told.
+func TestAgentAfterScope(t *testing.T) {
+	b := Block{ID: "h", Form: "line", Clusters: []string{"other"}, Object: ObjBroker, Select: Selection{Mode: "all"},
+		Measure: "broker_process_cpu", Reduce: "each", Window: "24h"}
+	c := okCheck()
+	c.Scope = "prod"
+	c.AgentsOn = func(string) (bool, bool) { return false, false }
+	_, err := c.Block(b, nil)
+	if err == nil || CodeOf(err).Code == CodeAgent {
+		t.Fatalf("want the scope refusal, got %v", err)
 	}
 }
 
@@ -296,5 +325,91 @@ func TestAllSelectionAndNewForms(t *testing.T) {
 		if _, err := okCheck().Block(b, nil); err != nil {
 			t.Errorf("scale %q: %v", s, err)
 		}
+	}
+}
+
+func TestUsualAndNewFormSelections(t *testing.T) {
+	line := func() Block {
+		return Block{ID: "l", Form: "line", Clusters: []string{"prod"}, Object: ObjGroup, Select: names("g"),
+			Measure: "group_lag", Reduce: "each", Window: "24h", Usual: true}
+	}
+	one := func(c *Check) { c.Count = func(Block) (int, bool, error) { return 1, true, nil } }
+	n := func(k int) func(c *Check) {
+		return func(c *Check) { c.Count = func(Block) (int, bool, error) { return k, true, nil } }
+	}
+	cases := []struct {
+		name string
+		mod  func(b *Block)
+		c    func(c *Check)
+		code string // "" : accepted
+	}{
+		{"usual on one series", nil, one, ""},
+		{"usual over 7d", func(b *Block) { b.Window = "7d" }, one, ""},
+		{"usual on a sum", func(b *Block) {
+			b.Select, b.Reduce = Selection{Mode: "pattern", Pattern: "g*"}, "sum"
+		}, n(5), CodeReduce},
+		{"usual on a maximum of one", func(b *Block) { b.Reduce = "max" }, one, CodeReduce},
+		{"usual outside line", func(b *Block) { b.Form, b.Window = "indicator", "now" }, one, CodeOther},
+		{"usual over 1h", func(b *Block) { b.Window = "1h" }, one, CodeWindow},
+		{"usual over 15d", func(b *Block) { b.Window = "15d" }, one, CodeWindow},
+		{"usual on a measure without", func(b *Block) { b.Measure = "group_delay" }, one, CodeMeasure},
+		{"usual on two objects", func(b *Block) { b.Select = names("a", "b") }, n(2), CodeObjects},
+		{"usual on a pattern of several", func(b *Block) { b.Select = Selection{Mode: "pattern", Pattern: "g*"} }, n(3), CodeObjects},
+		{"partitions with one name", func(b *Block) {
+			b.Form, b.Object, b.Measure, b.Window, b.Usual = "partitions", ObjTopic, "", "now", false
+		}, one, ""},
+		{"partitions with two names", func(b *Block) {
+			b.Form, b.Object, b.Measure, b.Window, b.Usual, b.Select = "partitions", ObjTopic, "", "now", false, names("a", "b")
+		}, n(2), CodeSelection},
+		{"partitions with a pattern", func(b *Block) {
+			b.Form, b.Object, b.Measure, b.Window, b.Usual = "partitions", ObjTopic, "", "now", false
+			b.Select = Selection{Mode: "pattern", Pattern: "t*"}
+		}, one, CodeSelection},
+		{"matrix on a top", func(b *Block) {
+			b.Form, b.Measure, b.Window, b.Usual = "matrix", "", "now", false
+			b.Select = Selection{Mode: "top", N: 5, By: "group_lag"}
+		}, n(5), ""},
+		{"matrix on names", func(b *Block) { b.Form, b.Measure, b.Window, b.Usual = "matrix", "", "now", false }, one, ""},
+		{"matrix on all", func(b *Block) {
+			b.Form, b.Measure, b.Window, b.Usual = "matrix", "", "now", false
+			b.Select = Selection{Mode: "all"}
+		}, one, CodeSelection},
+		{"calendar on one name", func(b *Block) { b.Window, b.Usual = "7d", false }, one, ""},
+		{"calendar on two names", func(b *Block) { b.Window, b.Usual, b.Select = "7d", false, names("a", "b") }, n(2), CodeSelection},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, c := line(), okCheck()
+			if tc.mod != nil {
+				tc.mod(&b)
+			}
+			if tc.name[:8] == "calendar" {
+				b.Form = "calendar"
+			}
+			if tc.c != nil {
+				tc.c(&c)
+			}
+			_, err := c.Block(b, nil)
+			if tc.code == "" {
+				if err != nil {
+					t.Errorf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil || CodeOf(err).Code != tc.code {
+				t.Errorf("got %v, want the code %s", err, tc.code)
+			}
+		})
+	}
+}
+
+func TestUsualRoundTrip(t *testing.T) {
+	in, _ := json.Marshal(Block{ID: "a", Usual: true})
+	var out Block
+	if err := json.Unmarshal(in, &out); err != nil || !out.Usual {
+		t.Errorf("%s: %+v %v", in, out, err)
+	}
+	if off, _ := json.Marshal(Block{ID: "a"}); strings.Contains(string(off), "usual") {
+		t.Errorf("usual written when false: %s", off)
 	}
 }

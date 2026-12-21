@@ -3,10 +3,15 @@ package clusters
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
+	"koncierge/internal/api"
 	"koncierge/internal/auth"
+	"koncierge/internal/dashboard"
 	"koncierge/internal/sim"
 	"koncierge/internal/source"
 )
@@ -51,6 +56,16 @@ func (r *rig) readData(u auth.User, base, id string) (int, dataAnswer, string) {
 		}
 	}
 	return code, a, string(raw)
+}
+
+// readDataRaw is the body of the data of a recorded block.
+func (r *rig) readDataRaw(u auth.User, base, id string) (int, string) {
+	r.t.Helper()
+	code, raw, err := r.server.Call(context.Background(), u, "GET", base+"/blocks/"+id+"/data", nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return code, string(raw)
 }
 
 func dataBlock(form, measure, reduce, window string, names ...string) map[string]any {
@@ -497,5 +512,121 @@ func TestThinPointsKeepsTheLastAndAtMost24(t *testing.T) {
 	}
 	if len(thinPoints(false, p)) != 100 || len(thinPoints(true, p[:10])) != 10 {
 		t.Errorf("a curve that is short or not thinned must stay whole")
+	}
+}
+
+// probeDataOf serves dataOf on a test route: the block is the body, nothing is recorded.
+var probed sync.Map // the servers that have the probe route
+
+func (r *rig) probeDataOf(u auth.User, scope string, b map[string]any) (int, string) {
+	r.t.Helper()
+	h := &handlers{s: r.server, reg: r.reg}
+	if _, done := probed.LoadOrStore(r.server, true); !done {
+		r.t.Cleanup(func() { probed.Delete(r.server) })
+		r.server.Handle("POST /test/dataof/{scope}", api.Reader, func(w http.ResponseWriter, req *http.Request) {
+			var blk dashboard.Block
+			if err := json.NewDecoder(req.Body).Decode(&blk); err != nil {
+				h.s.Fail(w, req, api.BadRequest(err.Error()))
+				return
+			}
+			sc := req.PathValue("scope")
+			if sc == "global" {
+				sc = ""
+			}
+			out, err := h.dataOf(req, sc, blk)
+			if err != nil {
+				h.s.Fail(w, req, err)
+				return
+			}
+			api.WriteJSON(w, http.StatusOK, out)
+		})
+	}
+	if scope == "" {
+		scope = "global"
+	}
+	code, raw, err := r.server.Call(context.Background(), u, "POST", "/test/dataof/"+scope, b)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return code, string(raw)
+}
+
+func TestDataOfAnUnrecordedBlockIsTheDataOfTheRecordedOne(t *testing.T) {
+	r := newRig(t)
+	r.run(6)
+	b := dataBlock("bars", "topic_size", "each", "now", "orders", "payments")
+	if code, _, raw := r.data(dashAlice, "b1", b); code != 200 {
+		t.Fatalf("data: %d %s", code, raw)
+	}
+	_, recorded, _ := r.readData(dashAlice, dashPath, "b1")
+	code, raw := r.readDataRaw(dashAlice, dashPath, "b1")
+	if code != 200 || len(recorded.Objects) != 2 {
+		t.Fatalf("recorded: %d %s", code, raw)
+	}
+	pcode, praw := r.probeDataOf(dashAlice, "demo", b)
+	if pcode != 200 || strings.TrimSpace(praw) != strings.TrimSpace(raw) {
+		t.Errorf("dataOf: %d\n%s\nwant\n%s", pcode, praw, raw)
+	}
+}
+
+func TestDataOfClusterState(t *testing.T) {
+	r := rigWith(t, "clusters:\n  - id: demo\n    name: Demo\n    sim: small\n  - id: secret\n    name: Hidden Name\n    sim: small\n")
+	b := map[string]any{"form": "cluster_state", "clusters": []string{"demo", "secret"}, "object": "cluster",
+		"selection": map[string]any{"mode": "names", "names": []string{}}, "reduce": "each", "window": "now"}
+	alice := auth.User{Name: "alice", Role: auth.RoleReader, Clusters: map[string]auth.Role{"secret": auth.RoleNone}}
+	code, raw := r.probeDataOf(alice, "", b)
+	var d struct {
+		Clusters []json.RawMessage `json:"clusters"`
+	}
+	if err := json.Unmarshal([]byte(raw), &d); err != nil || code != 200 || len(d.Clusters) != 2 || string(d.Clusters[1]) != `{"inaccessible":true}` {
+		t.Fatalf("cluster_state: %d %s", code, raw)
+	}
+	blind := auth.User{Name: "alice", Role: auth.RoleReader, Clusters: map[string]auth.Role{"demo": auth.RoleNone, "secret": auth.RoleNone}}
+	if code, _ := r.probeDataOf(blind, "", b); code != 404 {
+		t.Errorf("all hidden: %d", code)
+	}
+}
+
+func hostBlock(form, measure, reduce, window string, sel map[string]any) map[string]any {
+	return map[string]any{"form": form, "clusters": []string{"demo"}, "object": "host", "selection": sel, "measure": measure,
+		"reduce": reduce, "window": window}
+}
+
+// the machines are drawn by the forms with a measure: all of them, the top, the maximum and the sum of the selection; the
+// curve of a machine is the fold of its mount points slice by slice.
+func TestDashboardDataMachines(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(8)
+	names2 := map[string]any{"mode": "names", "names": []string{"kafka-a", "kafka-b"}}
+
+	code, a, body := r.data(dashAlice, "all", hostBlock("multiples", "host_fs_used_ratio", "each", "1h", map[string]any{"mode": "all"}))
+	if code != 200 || len(a.Objects) != 3 || a.Objects[1].Name != "kafka-b" || len(*a.Objects[1].Points) == 0 || len(*a.Objects[2].Points) != 0 { // kafka-c never answered
+		t.Fatalf("all: %d %s", code, body)
+	}
+	code, a, body = r.data(dashAlice, "top", hostBlock("bars", "host_fs_used_ratio", "each", "now", map[string]any{"mode": "top", "by": "host_fs_used_ratio", "n": 2}))
+	if code != 200 || len(a.Objects) != 2 || a.Objects[0].Name != "kafka-b" {
+		t.Fatalf("top: %d %s", code, body)
+	}
+	code, a, body = r.data(dashAlice, "max", hostBlock("indicator", "host_fs_used_ratio", "max", "1h", names2))
+	if code != 200 || len(a.Objects) != 1 || a.Objects[0].Of != "kafka-b" || a.Objects[0].Value == nil || math.Abs(*a.Objects[0].Value-92) > 0.01 {
+		t.Fatalf("max: %d %s", code, body)
+	}
+	code, a, body = r.data(dashAlice, "sum", hostBlock("indicator", "host_net_receive_bytes", "sum", "1h", names2))
+	if code != 200 || len(a.Objects) != 1 || a.Objects[0].Value == nil {
+		t.Fatalf("sum: %d %s", code, body)
+	}
+	_, each, _ := r.data(dashAlice, "each", hostBlock("bars", "host_net_receive_bytes", "each", "now", names2))
+	if len(each.Objects) != 2 || *a.Objects[0].Value < *each.Objects[0].Value+*each.Objects[1].Value-1 ||
+		*a.Objects[0].Value > *each.Objects[0].Value+*each.Objects[1].Value+1 {
+		t.Errorf("the sum of the machines is the sum of each: %v against %+v", *a.Objects[0].Value, each.Objects)
+	}
+	// two mount points on a machine: the curve is their maximum, not the first one met
+	code, a, body = r.data(dashAlice, "line", hostBlock("line", "host_fs_used_ratio", "each", "1h", map[string]any{"mode": "names", "names": []string{"kafka-b"}}))
+	if code != 200 || len(a.Objects) != 1 || a.Objects[0].Points == nil || len(*a.Objects[0].Points) == 0 {
+		t.Fatalf("line: %d %s", code, body)
+	}
+	pts := *a.Objects[0].Points
+	if v := pts[len(pts)-1].V; math.Abs(v-92) > 0.01 {
+		t.Errorf("curve of the fullest mount point: last %v", v)
 	}
 }

@@ -657,7 +657,7 @@ test.describe('the findings of the review', () => {
 });
 
 test.describe('step 8a: the band of the groups', () => {
-  test('six blocks under the bar of the view, at 1280 px', async ({ page }) => {
+  test('six blocks above the bar of the view, at 1280 px', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/c/banc/org?tab=groups');
     await expect(page.getByTestId('summary-groups')).toBeVisible({ timeout: 30_000 });

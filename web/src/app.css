@@ -614,8 +614,8 @@ table.data th.num {
 }
 
 /* The bar under the tabs of a cluster: how the screen below is shown on the
-   left, its actions on the right. Every screen has it, at the same height,
-   even empty, so that nothing moves from one tab to the other. */
+   left, its actions on the right. It stands under the band on the screens that
+   have one, under the title line on the others. */
 .viewbar {
   display: flex;
   align-items: center;

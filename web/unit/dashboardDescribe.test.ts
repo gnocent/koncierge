@@ -101,3 +101,17 @@ test('thread, events and saturation: default title and line, fr and en, without 
   assert.equal(describe(ev, TEN), 'The alerts, brokers, topics, operations and notes of the cluster · 7 d');
   assert.equal(describe(sa, TR), 'Dans combien de temps chaque disque est plein · machines · maintenant');
 });
+
+test('partitions, matrix, calendar and usual: title and line', () => {
+  const sel = { mode: 'names', names: ['orders'] } as const;
+  const p = block({ form: 'partitions', object: 'topic', measure: 'topic_size', selection: sel, window: 'now' });
+  assert.equal(titleOf(p, TR), 'Partitions de orders');
+  assert.equal(describe(p, TR), 'Une barre par partition, haute comme sa taille sur disque · orders · maintenant');
+  const m = block({ form: 'matrix', selection: { mode: 'all' } });
+  assert.equal(titleOf(m, TR), 'Qui lit quoi, et avec quel retard');
+  assert.equal(describe(m, TR), 'Une ligne par groupe, une colonne par topic, une bulle par couple · 24 h');
+  const c = block({ form: 'calendar', object: 'topic', measure: 'topic_rate', selection: sel, window: '7d' });
+  assert.match(titleOf(c, TR), /^.+ de orders, 7 j$/);
+  assert.match(describe(c, TR), /Une ligne par jour, une colonne par heure, pour un seul objet · orders · 7 j$/);
+  assert.match(describe(block({ usual: true }), TR), / · plage habituelle$/);
+});

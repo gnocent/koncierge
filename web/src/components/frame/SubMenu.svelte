@@ -187,12 +187,19 @@
     background: var(--row-hover);
     text-decoration: none;
   }
+  /* The chosen screen is underlined as well as tinted: the tint alone is faint.
+     The count is an inline block, so the line does not run under it. */
   a.active {
     color: var(--accent);
     background: var(--accent-soft);
     font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
   }
   .nb {
+    display: inline-block;
     margin-left: var(--s1);
     color: var(--muted);
     font-size: var(--t1);

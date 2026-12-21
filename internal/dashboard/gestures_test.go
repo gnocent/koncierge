@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/gestes.json")
+var update = flag.Bool("update", false, "rewrite testdata/gestes.json and testdata/measures.json")
 
 func cell(id, form string, w, h, col, row int) Block {
 	return Block{ID: id, Form: form, W: w, H: h, Col: col, Row: row}
@@ -657,18 +657,21 @@ func TestInsertMakesRoom(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the twelve forms of the catalogue, without a size, one after another", func(t *testing.T) {
-		var l []Block
-		for i, f := range Forms {
-			var err error
-			l, err = Insert(l, Block{ID: fmt.Sprintf("f%d", i), Form: f.Name}, nil)
-			if err != nil {
-				t.Fatalf("%s: %v", f.Name, err)
+	t.Run("the forms of the catalogue, without a size, one after another, twelve at most on a fresh dashboard", func(t *testing.T) {
+		for start := 0; start < len(Forms); start += MaxBlocks {
+			var l []Block
+			end := min(start+MaxBlocks, len(Forms))
+			for i, f := range Forms[start:end] {
+				var err error
+				l, err = Insert(l, Block{ID: fmt.Sprintf("f%d", i), Form: f.Name}, nil)
+				if err != nil {
+					t.Fatalf("%s: %v", f.Name, err)
+				}
+				invariants(t, l)
 			}
-			invariants(t, l)
-		}
-		if len(l) != 12 || Rows(l) > MaxRows {
-			t.Errorf("%d blocks, %d rows", len(l), Rows(l))
+			if len(l) != end-start || Rows(l) > MaxRows {
+				t.Errorf("%d blocks, %d rows", len(l), Rows(l))
+			}
 		}
 	})
 	t.Run("no room even at the minimum height", func(t *testing.T) {

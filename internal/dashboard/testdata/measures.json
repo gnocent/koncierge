@@ -1,0 +1,426 @@
+[
+ {
+  "name": "group_lag",
+  "object": "group",
+  "unit": "messages",
+  "series": true,
+  "family": "lag",
+  "agent": ""
+ },
+ {
+  "name": "group_delay",
+  "object": "group",
+  "unit": "seconds",
+  "series": true,
+  "family": "lag",
+  "agent": ""
+ },
+ {
+  "name": "group_read",
+  "object": "group",
+  "unit": "messages per second (committed)",
+  "series": true,
+  "family": "reading",
+  "agent": ""
+ },
+ {
+  "name": "topic_size",
+  "object": "topic",
+  "unit": "bytes (all replicas)",
+  "series": true,
+  "family": "size",
+  "agent": ""
+ },
+ {
+  "name": "topic_rate",
+  "object": "topic",
+  "unit": "messages per second",
+  "series": true,
+  "family": "rate",
+  "agent": ""
+ },
+ {
+  "name": "topic_bytes_in",
+  "object": "topic",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "rate",
+  "agent": ""
+ },
+ {
+  "name": "topic_growth",
+  "object": "topic",
+  "unit": "bytes (growth over the window)",
+  "series": false,
+  "family": "size",
+  "agent": ""
+ },
+ {
+  "name": "broker_disk",
+  "object": "broker",
+  "unit": "bytes",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "broker_leaders",
+  "object": "broker",
+  "unit": "partitions led",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "broker_out_of_isr",
+  "object": "broker",
+  "unit": "replicas out of the ISR",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "broker_in",
+  "object": "broker",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "broker_out",
+  "object": "broker",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "broker_replicated",
+  "object": "broker",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "rack_disk",
+  "object": "rack",
+  "unit": "bytes",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "rack_in",
+  "object": "rack",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "rack_out",
+  "object": "rack",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "group_commits",
+  "object": "group",
+  "unit": "commits per second",
+  "series": true,
+  "family": "reading",
+  "agent": ""
+ },
+ {
+  "name": "topic_readers_lag",
+  "object": "topic",
+  "unit": "messages",
+  "series": true,
+  "family": "reading",
+  "agent": ""
+ },
+ {
+  "name": "topic_readers",
+  "object": "topic",
+  "unit": "groups",
+  "series": false,
+  "family": "reading",
+  "agent": ""
+ },
+ {
+  "name": "group_parts",
+  "object": "group",
+  "unit": "partitions",
+  "series": true,
+  "family": "reading",
+  "agent": ""
+ },
+ {
+  "name": "broker_messages_in",
+  "object": "broker",
+  "unit": "messages per second",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "broker_disk_ratio",
+  "object": "broker",
+  "unit": "percent of the fullest log dir",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "broker_replicas",
+  "object": "broker",
+  "unit": "replicas",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "rack_leaders",
+  "object": "rack",
+  "unit": "partitions led",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "rack_out_of_isr",
+  "object": "rack",
+  "unit": "replicas out of the ISR",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "cluster_issues",
+  "object": "cluster",
+  "unit": "problems",
+  "series": false,
+  "family": "state",
+  "agent": ""
+ },
+ {
+  "name": "cluster_partitions",
+  "object": "cluster",
+  "unit": "partitions",
+  "series": false,
+  "family": "state",
+  "agent": ""
+ },
+ {
+  "name": "cluster_alerts",
+  "object": "cluster",
+  "unit": "open alerts",
+  "series": false,
+  "family": "state",
+  "agent": ""
+ },
+ {
+  "name": "cluster_rate",
+  "object": "cluster",
+  "unit": "bytes per second (estimated)",
+  "series": true,
+  "family": "traffic",
+  "agent": ""
+ },
+ {
+  "name": "cluster_size",
+  "object": "cluster",
+  "unit": "bytes",
+  "series": true,
+  "family": "storage",
+  "agent": ""
+ },
+ {
+  "name": "cluster_lag",
+  "object": "cluster",
+  "unit": "messages",
+  "series": false,
+  "family": "lag",
+  "agent": ""
+ },
+ {
+  "name": "broker_produce_p99_ms",
+  "object": "broker",
+  "unit": "milliseconds (99th percentile)",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_fetch_consumer_p99_ms",
+  "object": "broker",
+  "unit": "milliseconds (99th percentile)",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_request_handler_idle",
+  "object": "broker",
+  "unit": "percent idle",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_network_idle",
+  "object": "broker",
+  "unit": "percent idle",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_request_queue_size",
+  "object": "broker",
+  "unit": "requests queued",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_produce_failed",
+  "object": "broker",
+  "unit": "requests per second",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_fetch_failed",
+  "object": "broker",
+  "unit": "requests per second",
+  "series": true,
+  "family": "requests",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_process_cpu",
+  "object": "broker",
+  "unit": "percent of the CPU of the machine",
+  "series": true,
+  "family": "process",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_heap_used_bytes",
+  "object": "broker",
+  "unit": "bytes",
+  "series": true,
+  "family": "process",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_fd_used_ratio",
+  "object": "broker",
+  "unit": "percent of the file descriptors",
+  "series": true,
+  "family": "process",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_under_replicated_partitions",
+  "object": "broker",
+  "unit": "partitions",
+  "series": true,
+  "family": "replication",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_offline_partitions",
+  "object": "broker",
+  "unit": "partitions",
+  "series": true,
+  "family": "replication",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_isr_shrinks",
+  "object": "broker",
+  "unit": "changes per second",
+  "series": true,
+  "family": "replication",
+  "agent": "broker"
+ },
+ {
+  "name": "broker_isr_expands",
+  "object": "broker",
+  "unit": "changes per second",
+  "series": true,
+  "family": "replication",
+  "agent": "broker"
+ },
+ {
+  "name": "host_cpu_busy",
+  "object": "host",
+  "unit": "percent busy",
+  "series": true,
+  "family": "system",
+  "agent": "host"
+ },
+ {
+  "name": "host_memory_used_ratio",
+  "object": "host",
+  "unit": "percent used",
+  "series": true,
+  "family": "system",
+  "agent": "host"
+ },
+ {
+  "name": "host_fs_used_ratio",
+  "object": "host",
+  "unit": "percent of the fullest file system",
+  "series": true,
+  "family": "disk",
+  "agent": "host"
+ },
+ {
+  "name": "host_disk_read_bytes",
+  "object": "host",
+  "unit": "bytes per second",
+  "series": true,
+  "family": "disk",
+  "agent": "host"
+ },
+ {
+  "name": "host_disk_written_bytes",
+  "object": "host",
+  "unit": "bytes per second",
+  "series": true,
+  "family": "disk",
+  "agent": "host"
+ },
+ {
+  "name": "host_disk_io_seconds",
+  "object": "host",
+  "unit": "percent of the time busy (busiest disk)",
+  "series": true,
+  "family": "disk",
+  "agent": "host"
+ },
+ {
+  "name": "host_net_receive_bytes",
+  "object": "host",
+  "unit": "bytes per second",
+  "series": true,
+  "family": "network",
+  "agent": "host"
+ },
+ {
+  "name": "host_net_transmit_bytes",
+  "object": "host",
+  "unit": "bytes per second",
+  "series": true,
+  "family": "network",
+  "agent": "host"
+ }
+]
