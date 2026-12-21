@@ -84,6 +84,17 @@ func TestStateRowHealthy(t *testing.T) {
 	}
 }
 
+func TestStateRowCarriesDiskTarget(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	r.c.fleet.Store(&fleetMemo{At: 10, State: StateOK, LastContact: 10})
+	r.c.diskTarget.Store(70)
+	row := stateRow(r.ctx, r.c, auth.RoleReader)
+	if row.DiskTarget != 70 || string(rowJSON(t, row)["disk_target"]) != "70" {
+		t.Errorf("%d %s", row.DiskTarget, rowJSON(t, row)["disk_target"])
+	}
+}
+
 func TestStateRowWithProblems(t *testing.T) {
 	r := newRig(t)
 	r.run(2)

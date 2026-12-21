@@ -69,8 +69,9 @@ a rack and a machine.
 
 <p align="center"><img src="docs/assets/assistant.gif" width="360" alt="The assistant answers a question with the cluster's figures and a chart"></p>
 
-**A dashboard of your own.** Say what you want to watch, by keyboard or by voice: the assistant composes the page from the same
-drawings, block by block, and each of its writes can be undone. [My dashboard](docs/en/4-use/dashboard.md) says how.
+**A dashboard of your own.** Say what you want to watch, by keyboard or by voice, then move and resize the blocks by hand. Twelve
+drawings, among them the topics as a treemap, the racks and their brokers, the thread of a topic and the days left before a disk is full;
+each change can be undone. [My dashboard](docs/en/4-use/dashboard.md) says how.
 
 **What no longer serves, what has drifted.** [Cleanup](docs/en/4-use/operations/cleanup.md) lists the topics and consumer groups with no sign
 of life and files their deletion for approval; [Checks](docs/en/4-use/operations/config-checks.md) shows the settings that differ from the rest of the cluster.
@@ -123,7 +124,7 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.54, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
+Version 0.55, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
 bench of 12 brokers dates from version 0.34, the last run of the whole interface suite from version 0.54. It has not run on a production cluster yet:
 [limits](docs/en/1-understand/limits.md) says what remains to be seen, and the [releases](https://github.com/gnocent/koncierge/releases)
 say what each version brought.
@@ -131,7 +132,7 @@ say what each version brought.
 ## What's next
 
 - One short video per use case, shot on the lab.
-- A richer dashboard of your own: more kinds of drawings, and blocks that fit together better.
+- Blocks added and changed from a menu, without the assistant, on more of the measures already collected, and four more kinds of drawings.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
 questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.

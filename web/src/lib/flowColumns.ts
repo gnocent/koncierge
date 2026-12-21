@@ -54,6 +54,8 @@ export interface ColumnRibbon extends ColumnLink {
   width: number;
   y1: number;
   y2: number;
+  /** The path of the light ridge: the upper edge of the ribbon. */
+  crest: string;
 }
 export interface ColumnPlace {
   nodes: ColumnNode[];
@@ -62,32 +64,42 @@ export interface ColumnPlace {
 
 const GAP = 8;
 const MIN_H = 6;
+/** The least thickness (px) of a ribbon. */
+export const MIN_RIBBON = 4;
 
 /** Places the nodes of each column over `height` px (rate-proportional bars) and draws each ribbon between the bars, from x1 to x2. */
 export function placeColumns(c: FlowColumns, height: number, x1: number, x2: number): ColumnPlace {
-  const floor = Math.max(1e-9, c.links.reduce((s, l) => s + l.rate, 0) * 0.01);
-  const val = (l: ColumnLink) => Math.max(l.rate, floor);
-  const sums = (ids: FlowNode[], end: 'source' | 'target') =>
-    ids.map((n) => c.links.filter((l) => l[end] === n.id).reduce((s, l) => s + val(l), 0));
-  const tSum = sums(c.topics, 'source');
-  const gSum = sums(c.groups, 'target');
   // The gap and the minimum bar shrink when the column is full, so that the nodes never go past `height`.
   const fit = (n: number) => {
     const gap = n > 1 ? Math.min(GAP, (height * 0.3) / (n - 1)) : 0;
     return { gap, min: n ? Math.max(1, Math.min(MIN_H, (height - (n - 1) * gap) / n)) : MIN_H };
   };
   const room = (n: number) => Math.max(0, height - (n - 1) * fit(n).gap - n * fit(n).min);
-  // One scale for both sides, so that a ribbon has the same thickness at both ends.
-  const k = Math.min(
-    ...[tSum, gSum].map((s) => (s.length && s.reduce((a, b) => a + b, 0) > 0 ? room(s.length) / s.reduce((a, b) => a + b, 0) : Infinity)),
-    Infinity,
-  );
-  const scale = Number.isFinite(k) ? k : 0;
+  // One scale for both sides, so that a ribbon has the same thickness at both ends. Every ribbon keeps MIN_RIBBON px at least, less when
+  // the room divided by the number of ribbons says so; the floor is part of the value of the ribbon, so the scale is the greatest one for
+  // which the ribbons still fit the room of the most crowded column: a node is its bar plus its ribbons, and nothing goes past `height`.
+  const links = c.links.length;
+  const roomMax = links ? Math.min(room(c.topics.length), room(c.groups.length)) : 0;
+  const floor = links ? Math.min(MIN_RIBBON, roomMax / links) : 0;
+  const total = c.links.reduce((s, l) => s + l.rate, 0);
+  const used = (k: number) => c.links.reduce((s, l) => s + Math.max(l.rate * k, floor), 0);
+  let lo = 0;
+  let hi = total > 0 ? roomMax / total : 0;
+  for (let i = 0; i < 50 && hi > 0; i++) {
+    const m = (lo + hi) / 2;
+    if (used(m) <= roomMax) lo = m;
+    else hi = m;
+  }
+  const width = (l: ColumnLink) => Math.max(l.rate * lo, floor);
+  const sums = (ids: FlowNode[], end: 'source' | 'target') =>
+    ids.map((n) => c.links.filter((l) => l[end] === n.id).reduce((s, l) => s + width(l), 0));
+  const tSum = sums(c.topics, 'source');
+  const gSum = sums(c.groups, 'target');
   const stack = (list: FlowNode[], sum: number[], side: ColumnNode['side']): ColumnNode[] => {
     let y = 0;
     const { gap, min } = fit(list.length);
     return list.map((node, i) => {
-      const h = min + sum[i] * scale;
+      const h = min + sum[i];
       const out = { node, side, y, h };
       y += h + gap;
       return out;
@@ -95,19 +107,19 @@ export function placeColumns(c: FlowColumns, height: number, x1: number, x2: num
   };
   const nodes = [...stack(c.topics, tSum, 'topic'), ...stack(c.groups, gSum, 'group')];
   const at = new Map(nodes.map((n) => [n.node.id, n]));
-  const used = new Map<string, number>();
+  const taken = new Map<string, number>();
   const take = (id: string, w: number) => {
     const n = at.get(id) as ColumnNode;
-    const y = n.y + (used.get(id) ?? 0) + w / 2;
-    used.set(id, (used.get(id) ?? 0) + w);
+    const y = n.y + (taken.get(id) ?? 0) + w / 2;
+    taken.set(id, (taken.get(id) ?? 0) + w);
     return y;
   };
   const mid = (x1 + x2) / 2;
   const ribbons = c.links.map((l): ColumnRibbon => {
-    const width = val(l) * scale;
-    const y1 = take(l.source, width);
-    const y2 = take(l.target, width);
-    return { ...l, width, y1, y2, d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}` };
+    const w = width(l);
+    const y1 = take(l.source, w);
+    const y2 = take(l.target, w);
+    return { ...l, width: w, y1, y2, d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`, crest: `M${x1},${y1 - w / 2} C${mid},${y1 - w / 2} ${mid},${y2 - w / 2} ${x2},${y2 - w / 2}` };
   });
   return { nodes, ribbons };
 }
@@ -130,7 +142,17 @@ export function fitFigure(full: string, short: string, room: number): string {
   return cut(short, Math.max(4, Math.floor(room / (FONT * 0.58))));
 }
 
-/** How much of the legend fits `avail` px: 0 whole, 1 the three chips with their words (explanation in the bubble), 2 the chips alone. */
+/** A group at a stop: no member, or Kafka says it is empty or dead. A node that tells no state of Kafka (a family of groups) is not said to be stopped. */
+export function groupStopped(n: Pick<FlowNode, 'kind' | 'group_state' | 'members'>): boolean {
+  return n.kind === 'group' && !!n.group_state && (!n.members || /^(empty|dead)$/i.test(n.group_state));
+}
+
+/** The pastilles of the legend: the three states, and « à l'arrêt » one more when at least one group of the flow is stopped. */
+export function legendChips(words: string[], stopped: string, groups: Pick<FlowNode, 'kind' | 'group_state' | 'members'>[]): string[] {
+  return groups.some(groupStopped) ? [...words, stopped] : words;
+}
+
+/** How much of the legend fits `avail` px: 0 whole, 1 the chips (three, four with « à l'arrêt») with their words (explanation in the bubble), 2 the chips alone. */
 export function legendLevel(avail: number, explanation: string, words: string[]): 0 | 1 | 2 {
   const chips = words.length * (22 + 8 + 6);
   const w = words.reduce((s, x) => s + labelWidth(x.length, FONT) + 6, 0);

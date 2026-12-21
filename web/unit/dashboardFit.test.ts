@@ -1,7 +1,7 @@
 // Unit tests of the fit of an indicator to its cell: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compactNumber, fitClusterRow, fitHead, fitIndicator, fitMiniature, fitRows, gridColumns, minMiniWidth } from '../src/lib/dashboardFit.ts';
+import { compactNumber, fitClusterRow, fitHead, fitIndicator, fitMiniature, fitRows, gridColumns, heatLabelRem, heatValueRem, minMiniWidth, titleNames, trendSense } from '../src/lib/dashboardFit.ts';
 import { layoutMiniature } from '../src/lib/fleetMiniature.ts';
 
 const big = '1 845 744';
@@ -21,13 +21,75 @@ test('3x1: wide cell, curve on the right and bigger figure', () => {
   assert.ok(b.curveW > a.curveW);
 });
 
-test('4x2: a figure of 70 to 80 px, the curve fills the underside, trend shown', () => {
+test('4x2: two rows, the curve takes the right column over the whole body, trend shown', () => {
+  // Was: the curve under the figure, 430 wide. The validated sketch puts it on the right, at least 40 % of the width.
   const f = fitIndicator(430, 180, big, { series: true, label: false });
-  assert.equal(f.curve, 'below');
-  assert.ok(f.font >= 70 && f.font <= 82, String(f.font));
+  assert.equal(f.curve, 'right');
+  assert.ok(f.curveW >= 430 * 0.4, String(f.curveW));
+  assert.equal(f.curveH, 180);
+  assert.ok(f.font >= 40, String(f.font));
+  assert.ok(f.font * 0.6 * big.length + 8 + f.curveW <= 430);
   assert.equal(f.trend, true);
-  assert.equal(f.curveW, 430);
-  assert.ok(f.curveH >= 50);
+});
+
+const rich = { short: '35,4 M', series: true, label: false, lines: { trend: 12, exact: 28, owner: 24, ref: 20 } };
+
+test('2x1 lines: the figure and, if it fits, the pill; nothing else', () => {
+  const f = fitIndicator(200, 62, '35 393 343', rich);
+  assert.equal(f.trend, true);
+  assert.deepEqual([f.exact, f.owner, f.ref], [false, false, false]);
+  assert.equal(f.curve, 'right');
+});
+
+test('3x1 lines: the cell is wider, not higher: still the figure and the pill', () => {
+  const f = fitIndicator(315, 62, '35 393 343', rich);
+  assert.equal(f.trend, true);
+  assert.deepEqual([f.exact, f.owner, f.ref], [false, false, false]);
+});
+
+test('4x2 lines: the owner and the reference fit on the left, the curve keeps its column', () => {
+  const f = fitIndicator(430, 180, big, { ...rich, short: undefined });
+  assert.equal(f.curve, 'right');
+  assert.equal(f.abbreviated, false);
+  assert.equal(f.trend, true);
+  assert.deepEqual([f.exact, f.owner, f.ref], [false, true, true]);
+  assert.ok(f.curveW >= 430 * 0.4 && f.curveH >= 90);
+});
+
+test('two rows give lines up reference first, then the exact value, the owner last', () => {
+  const at = (h: number) => fitIndicator(240, h, '1 845 744 123', { short: '1,8 Md', series: true, label: false, lines: { trend: 12, exact: 12, owner: 10, ref: 12 } });
+  const tall = at(200);
+  assert.deepEqual([tall.exact, tall.owner, tall.ref], [true, true, true]);
+  const seen = [200, 130, 110, 100, 92].map((h) => at(h));
+  for (const f of seen) {
+    assert.equal(f.curve, 'right');
+    if (f.ref) assert.ok(f.exact && f.owner, 'ref kept without the others');
+    if (f.exact) assert.ok(f.owner, 'exact kept without owner');
+  }
+  assert.ok(seen.some((f) => f.owner && !f.exact && !f.ref), 'the owner stays alone at some height');
+});
+
+test('one row: the owner goes before the reference when one line fits', () => {
+  const f = fitIndicator(315, 90 - 1, '35 393 343', { ...rich, lines: { trend: 12, owner: 24, ref: 20 } });
+  assert.ok(!f.ref || f.owner);
+});
+
+test('lines are given up in order: reference, owner, exact value; the exact value only under an abbreviated figure', () => {
+  // A narrow cell forces the short figure; the room then lets one, two, three lines in, in the reverse order of the give-up.
+  const at = (h: number) => fitIndicator(120, h, '1 845 744 123', { short: '1,8 Md', series: true, label: false, lines: { trend: 12, exact: 12, owner: 10, ref: 12 } });
+  const order = [160, 120, 100].map((h) => at(h));
+  for (const f of order) assert.equal(f.abbreviated, true);
+  for (const f of order) {
+    if (f.ref) assert.ok(f.owner, 'ref kept without owner');
+    if (f.owner) assert.ok(f.exact, 'owner kept without exact value');
+  }
+  assert.ok(order[0].exact && order[0].owner && order[0].ref, 'all three at the tallest');
+  assert.ok(order.some((f) => f.exact && !f.owner), 'only the exact value at some height');
+});
+
+test('a line wider than the cell is left out, never cut', () => {
+  const f = fitIndicator(100, 180, '35 393 343', { short: '35,4 M', series: true, label: false, lines: { trend: 12, exact: 40, owner: 40, ref: 40 } });
+  assert.deepEqual([f.exact, f.owner, f.ref], [false, false, false]);
 });
 
 test('a figure too long for the smallest font is shortened, never cut', () => {
@@ -159,4 +221,33 @@ test('miniature: every rack name stands whole before its dot, however small the 
     for (const r of layoutMiniature(topology, box.width).racks) assert.ok(8 + r.name.length * 7.2 + 14 <= r.w + 1e-9, `${aw}x${ah}: ${r.name} in ${r.w}`);
     assert.ok(box.w <= aw && box.h <= ah, `${aw}x${ah}: box ${box.w}x${box.h}`);
   }
+});
+
+test('heat: the names column is computed on the 14 px root, 40 % of the block at most', () => {
+  assert.equal(heatLabelRem(1000, 10), (10 * 5.4 + 8) / 14);
+  assert.equal(heatLabelRem(100, 40), 40 / 14);
+  assert.equal(heatLabelRem(0, 40), 9);
+  assert.equal(heatLabelRem(1000, 0), 2.6);
+});
+
+test('heat: the values column grows to the longest value, never under 5.6 rem', () => {
+  assert.equal(heatValueRem(4), 5.6);
+  assert.ok(heatValueRem(16) * 14 >= 16 * 6 + 7);
+});
+
+test('a title names an object as a whole word', () => {
+  assert.equal(titleNames('Broker 10 disk', '1'), false);
+  assert.equal(titleNames('Broker 10 disk', '10'), true);
+  assert.equal(titleNames('Broker 1, 10', '1'), true);
+  assert.equal(titleNames('Disk (a.b)', 'a.b'), true);
+  assert.equal(titleNames('Disk', ''), false);
+});
+
+test('a gap that rounds to zero is steady, not « +0 »', () => {
+  const brief = (v: number) => String(Math.round(v));
+  assert.equal(trendSense(0.2, brief), 'flat');
+  assert.equal(trendSense(-0.4, brief), 'flat');
+  assert.equal(trendSense(3, brief), 'up');
+  assert.equal(trendSense(-3, brief), 'down');
+  assert.equal(trendSense(undefined, brief), undefined);
 });

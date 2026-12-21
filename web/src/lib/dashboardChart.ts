@@ -30,7 +30,15 @@ export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): B
   const base = { id: 'block', measure: '', cluster: '', unit: chartUnit(data.unit), at: data.at, moreText };
   if (bars) {
     // A gone object has no value: it is not a bar.
-    const items: ChartItem[] = data.objects.filter((o) => !o.gone && o.value !== undefined).map((o) => ({ ...short(o.name), value: o.value as number }));
+    const items: ChartItem[] = data.objects.filter((o) => !o.gone && o.value !== undefined).map((o) => {
+      const item: ChartItem = { ...short(o.name), value: o.value as number };
+      // Seconds on the wire, milliseconds in a Chart (as for the curves below).
+      if (o.points && o.points.length > 0) item.points = o.points.map((p) => ({ t: p.t * 1000, v: p.v }));
+      return item;
+    });
+    // A part of the total only when every bar is there, the sum is positive, no value is negative and the unit is not a percentage.
+    const sum = items.reduce((a, i) => a + i.value, 0);
+    if (data.more === 0 && sum > 0 && base.unit !== 'percent' && items.every((i) => i.value >= 0)) for (const i of items) i.share = i.value / sum;
     return { ...base, type: 'bars', items, total: items.length + data.more };
   }
   const series: ChartSeries[] = data.objects.map((o) => {

@@ -1,11 +1,12 @@
 // Types and calls of the domain "dashboard" (the custom board of the person signed in) of the koncierge REST API (see web/src/lib/api.ts, the façade).
 import { enc, get, post, put, send } from './http';
-import type { CurvePoint, Flow } from './flow';
+import type { ChronicleItem } from './chronicle';
+import type { CurvePoint, Flow, FlowCurve } from './flow';
 import type { FleetItem, FleetLine, FleetTopology } from './home';
 
 /** Which objects a block is about; `of` (readers only) names the topics whose readers are wanted. */
 export interface DashboardSelection {
-  mode: 'names' | 'pattern' | 'top' | 'readers';
+  mode: 'names' | 'pattern' | 'top' | 'readers' | 'all';
   /** 12 at most. */
   names?: string[];
   /** A prefix and a trailing `*` only. */
@@ -27,11 +28,13 @@ export interface DashboardBlock {
   h: number;
   /** One cluster, except for the cluster_state form. */
   clusters: string[];
-  object: 'cluster' | 'broker' | 'rack' | 'topic' | 'group';
+  object: 'cluster' | 'broker' | 'rack' | 'host' | 'topic' | 'group';
   selection: DashboardSelection;
   measure: string;
   reduce: 'each' | 'sum' | 'max';
   window: 'now' | '1h' | '24h' | '7d' | '15d';
+  /** The forms of small multiples: one scale for every tile, or one for each. */
+  scale?: 'shared' | 'own';
 }
 
 /** A block of the global dashboard that uses a cluster the caller no longer sees: its place, nothing of what it showed. */
@@ -71,6 +74,63 @@ export interface DashboardObject {
   /** The object has left the topology: no value, `last_at` is the date of its last point. */
   gone?: boolean;
   last_at?: number;
+  /** For an indicator folded on the maximum of several objects: the name of the one that holds it. */
+  of?: string;
+  /** The rack of a broker (empty: no rack). */
+  group?: string;
+  /** Growth over the window (absent: unknown, e.g. a topic younger than the window). */
+  growth?: number | null;
+  /** 0 to 1: the share of the disk, or of the most loaded object. */
+  share?: number;
+  level?: 'ok' | 'warn' | 'bad' | 'mute';
+  /** The broker is stopped. */
+  lost?: boolean;
+  /** Saturation: the mount point of a machine's disk. */
+  item?: string;
+  /** Saturation: days before the disk is full on the trend, and when (unix ms). */
+  days_left?: number;
+  full_at?: number;
+  status?: 'full_in' | 'insufficient_history';
+}
+
+/** The fil of a topic or a group: production, lecture and lag curves (FlowCurve: `null` = no measure) from `from` (unix s) by `step` s, and its first readers. */
+export interface DashboardThread {
+  from: number;
+  step: number;
+  produced: FlowCurve;
+  readers: { name: string; state: string; read: FlowCurve; lag: FlowCurve; lag_now: number; /** The lag could not be read: `lag_now` is then 0. */ lag_unknown?: boolean }[];
+  /** The readers beyond those listed. */
+  more: number;
+  /** The topic or the group is no longer known. */
+  lost: boolean;
+  /** For a group: the number of topics it reads. */
+  topics: number;
+}
+
+/** The frise of the events of the cluster: five lanes (alerts, brokers, topics, operations, notes), always the five, whose items are those of the chronicle as they are (times in unix ms; the length of a stop is `details.down_ms` of a `broker_restarted`). */
+export interface DashboardEvents {
+  from: number;
+  to: number;
+  lanes: { key: 'alerts' | 'brokers' | 'topics' | 'operations' | 'notes'; items: ChronicleItem[] }[];
+  /** The most recent only (see chronicle.Build). */
+  partial: boolean;
+}
+
+/** The saturation of the disks: `followed` disks have a measure, `calm` of them are not listed (stable or falling). */
+export interface DashboardSaturation {
+  state: 'on' | 'off';
+  /** `alerts.saturation_days`: the tone of a disk is `fillTone(days_left, days)`. */
+  days: number;
+  followed: number;
+  calm: number;
+}
+
+/** A rack of the form topology: its machines and brokers, in the order of the drawing; `value` is its mean (absent: no measure). */
+export interface DashboardRack {
+  name: string;
+  machines: string[];
+  brokers: number;
+  value?: number | null;
 }
 
 /** The value of a cluster measure (cluster_issues, cluster_partitions, cluster_alerts). */
@@ -93,7 +153,7 @@ export interface DashboardHeat {
 }
 
 /** One cluster of a block of the form cluster_state: what the fleet shows of it, or the place of a cluster the caller no longer sees. */
-export type DashboardClusterRow = { item: FleetItem; lines: FleetLine[]; topology?: FleetTopology } | { inaccessible: true };
+export type DashboardClusterRow = { item: FleetItem; lines: FleetLine[]; topology?: FleetTopology; disk_target?: number } | { inaccessible: true };
 
 /** GET …/dashboard/blocks/{id}/data. */
 export interface DashboardBlockData {
@@ -105,6 +165,10 @@ export interface DashboardBlockData {
   /** The objects set aside beyond what the form draws. */
   more: number;
   objects: DashboardObject[];
+  /** The racks of a block of the form topology, in the order of the drawing. */
+  racks?: DashboardRack[];
+  /** The objects folded in « others » (treemap). */
+  others?: { count: number; value: number };
   cluster?: DashboardClusterValue;
   /** The flow of the topics of a block of the form flow (the objects stay empty); absent when the block names no topic. */
   flow?: Flow;
@@ -112,6 +176,12 @@ export interface DashboardBlockData {
   heat?: DashboardHeat;
   /** The clusters of a block of the form cluster_state. */
   clusters?: DashboardClusterRow[];
+  /** The form thread. */
+  thread?: DashboardThread;
+  /** The form events. */
+  events?: DashboardEvents;
+  /** The form saturation. */
+  saturation?: DashboardSaturation;
 }
 
 /** A block ready to add on the empty board of a cluster, with its data. */
@@ -143,8 +213,8 @@ export const dashboardApi = {
   /** Adds the block or replaces the one with this id. */
   dashboardPutBlock: (b: DashboardBlock, cluster?: string) => put<DashboardView>(`${base(cluster)}/blocks/${enc(b.id)}`, b),
   dashboardRemoveBlock: (id: string, cluster?: string) => send<DashboardView>('DELETE', `${base(cluster)}/blocks/${enc(id)}`),
-  /** Moves the block to the index `to` of the list. */
-  dashboardMoveBlock: (id: string, to: number, cluster?: string) => post<DashboardView>(`${base(cluster)}/blocks/${enc(id)}/move`, { to }),
+  /** Puts the block at the cell (col, row); the blocks it covers are pushed down. */
+  dashboardMoveBlockTo: (id: string, col: number, row: number, cluster?: string) => post<DashboardView>(`${base(cluster)}/blocks/${enc(id)}/move`, { col, row }),
   dashboardResizeBlock: (id: string, w: number, h: number, cluster?: string) => post<DashboardView>(`${base(cluster)}/blocks/${enc(id)}/resize`, { w, h }),
   /** Undoes the last batch; a 409 with the code NOTHING_TO_UNDO when none is left. */
   dashboardUndo: (cluster?: string) => post<DashboardView>(`${base(cluster)}/undo`),

@@ -50,6 +50,17 @@ function show(node: Element, text: string) {
   b.style.top = `${top}px`;
 }
 
+/** Shows `text` in the bubble for `node` at once: a reading that follows the pointer. An empty text hides the bubble of `node`. */
+export function showTip(node: Element, text: string) {
+  if (text) show(node, text);
+  else hideTip(node);
+}
+
+/** Hides the bubble when `node` holds it. */
+export function hideTip(node: Element) {
+  if (owner === node) hide();
+}
+
 /** Svelte action: shows text in the tooltip bubble on hover and focus. */
 export function tip(node: Element, text: string | undefined | null) {
   let current = text ?? '';

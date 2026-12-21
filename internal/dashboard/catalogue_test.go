@@ -1,10 +1,21 @@
 package dashboard
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // expected restates the rules from the properties of the catalogue, not from a table of cases.
 func expected(f Form, m Measure, window string) bool {
 	switch {
+	case f.Name == "thread" || f.Name == "events" || f.Name == "saturation":
+		return false // no measure
+	case f.Name == "topology":
+		return m.Object == ObjBroker && m.Series
+	case f.Name == "treemap":
+		return window != "now" && (m.Name == "topic_size" || m.Name == "topic_rate" || m.Name == "topic_bytes_in")
+	case f.Name == "multiples":
+		return window != "now" && m.Series && m.Name != TopicGrowth && m.Object != ObjCluster
 	case m.Name == TopicGrowth:
 		return f.Name == "bars" && window != "now"
 	case m.Object == ObjCluster:
@@ -21,12 +32,19 @@ func TestAllowedEnumerated(t *testing.T) {
 	for _, f := range Forms {
 		for _, w := range Windows {
 			switch f.Name {
-			case "flow", "cluster_state":
-				obj := ObjCluster
-				if f.Name == "flow" {
+			case "flow", "cluster_state", "thread", "events", "saturation":
+				obj, ok := ObjCluster, func(w string) bool { return w == "now" }
+				switch f.Name {
+				case "flow":
 					obj = ObjTopic
+				case "thread":
+					obj, ok = ObjTopic, func(w string) bool { return w == "1h" || w == "24h" || w == "7d" }
+				case "events":
+					ok = func(w string) bool { return w == "24h" || w == "7d" || w == "15d" }
+				case "saturation":
+					obj = ObjBroker
 				}
-				if got := Allowed(f.Name, obj, "", w) == nil; got != (w == "now") {
+				if got := Allowed(f.Name, obj, "", w) == nil; got != ok(w) {
 					t.Errorf("%s window %s: allowed=%v", f.Name, w, got)
 				}
 				if Allowed(f.Name, obj, "topic_size", w) == nil {
@@ -45,7 +63,7 @@ func TestAllowedEnumerated(t *testing.T) {
 }
 
 func TestCatalogueShape(t *testing.T) {
-	if len(Forms) != 6 {
+	if len(Forms) != 12 {
 		t.Fatalf("forms: %d", len(Forms))
 	}
 	for _, f := range Forms {
@@ -79,6 +97,32 @@ func TestRefusals(t *testing.T) {
 		{"bars", ObjTopic, "group_lag", "24h"},
 		{"flow", ObjTopic, "", "24h"},
 		{"bars", ObjTopic, "topic_size", "yesterday"},
+		{"multiples", ObjTopic, "topic_size", "now"},
+		{"multiples", ObjTopic, TopicGrowth, "24h"},
+		{"multiples", ObjCluster, "cluster_issues", "24h"},
+		{"treemap", ObjTopic, "topic_size", "now"},
+		{"treemap", ObjGroup, "group_lag", "24h"},
+		{"treemap", ObjBroker, "broker_disk", "24h"},
+		{"topology", ObjRack, "rack_disk", "24h"},
+		{"topology", ObjTopic, "topic_size", "24h"},
+		{"thread", ObjTopic, "", "now"},
+		{"thread", ObjTopic, "", "15d"},
+		{"thread", ObjTopic, "topic_size", "24h"},
+		{"thread", ObjBroker, "", "24h"},
+		{"events", ObjCluster, "", "now"},
+		{"events", ObjCluster, "", "1h"},
+		{"events", ObjCluster, "cluster_alerts", "24h"},
+		{"events", ObjTopic, "", "24h"},
+		{"saturation", ObjBroker, "", "24h"},
+		{"saturation", ObjBroker, "broker_disk", "now"},
+		{"saturation", ObjTopic, "", "now"},
+		{"saturation", ObjCluster, "", "now"},
+		{"saturation", ObjHost, "", "24h"},
+		{"saturation", ObjHost, "broker_disk", "now"},
+		{"bars", ObjHost, "broker_disk", "now"},
+		{"line", ObjHost, "", "24h"},
+		{"thread", ObjHost, "", "24h"},
+		{"topology", ObjHost, "", "now"},
 	}
 	for _, c := range cases {
 		if err := Allowed(c.form, c.obj, c.measure, c.window); err == nil {
@@ -108,6 +152,15 @@ func TestCheckObjects(t *testing.T) {
 	}
 	if err := CheckObjects("bars", 11); err == nil || err.Error() != "bars takes 2 to 10 objects" {
 		t.Errorf("message: %v", err)
+	}
+	if err := Allowed("saturation", ObjHost, "", "now"); err != nil {
+		t.Errorf("saturation of hosts: %v", err)
+	}
+	if err := Allowed("bars", ObjHost, "topic_size", "now"); err == nil || !strings.Contains(err.Error(), "only for saturation") {
+		t.Errorf("host message: %v", err)
+	}
+	if err := CheckObjects("thread", 2); err == nil || err.Error() != "thread draws one topic or one group: name exactly one" {
+		t.Errorf("thread message: %v", err)
 	}
 	if CheckObjects("cluster_state", 3) != nil || CheckObjects("cluster_state", 0) == nil {
 		t.Error("cluster_state takes one or more clusters")

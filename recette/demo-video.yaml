@@ -53,3 +53,10 @@ clusters:
     hosts: {sim: true}
     schema_registry: {sim: true}
     connect: [{name: main, sim: true}]
+# Trois règles d'alerte sur des cas du scénario de kafka-prod-par1, pour que la frise d'événements du tableau ait des épisodes :
+# le retard du scoring de fraude (depuis J-3), celui de l'archivage d'audit (depuis J-6) et un système de fichiers qui se remplit.
+alerts:
+  rules:
+    - {name: retard-scoring-fraude, metric: group.lag_seconds, op: ">", value: 120, for: 5m, severity: warn, match: '^fraud-scoring-consumer$', clusters: [kafka-prod-par1]}
+    - {name: retard-archivage-audit, metric: group.lag_seconds, op: ">", value: 3600, for: 15m, severity: severe, match: '^audit-archiver-consumer$', clusters: [kafka-prod-par1]}
+    - {name: disque-au-dela-de-80-pour-cent, metric: host.fs_used_ratio, op: ">", value: 0.8, for: 15m, severity: warn, clusters: [kafka-prod-par1]}

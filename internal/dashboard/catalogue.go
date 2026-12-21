@@ -12,13 +12,14 @@ const (
 	ObjRack    = "rack"
 	ObjTopic   = "topic"
 	ObjGroup   = "group"
+	ObjHost    = "host"
 )
 
 var (
-	Objects    = []string{ObjCluster, ObjBroker, ObjRack, ObjTopic, ObjGroup}
+	Objects    = []string{ObjCluster, ObjBroker, ObjRack, ObjTopic, ObjGroup, ObjHost}
 	Reduces    = []string{"each", "sum", "max"}
 	Windows    = []string{"now", "1h", "24h", "7d", "15d"}
-	Selections = []string{"names", "pattern", "top", "readers"}
+	Selections = []string{"names", "pattern", "top", "readers", "all"}
 )
 
 // MaxSelection is the most objects a sum or a maximum folds.
@@ -44,6 +45,12 @@ var Forms = []Form{
 	{Name: "heat", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30},
 	{Name: "flow", Min: Size{6, 3}, Default: Size{8, 4}, Max: Size{12, 5}, MinObjects: 1, MaxObjects: 10},
 	{Name: "cluster_state", Min: Size{3, 2}, Default: Size{4, 3}, Max: Size{6, 3}, MinObjects: 1, MaxObjects: 1 << 10},
+	{Name: "multiples", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 2, MaxObjects: 30},
+	{Name: "treemap", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30},
+	{Name: "topology", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
+	{Name: "thread", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
+	{Name: "events", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
+	{Name: "saturation", Min: Size{3, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
 }
 
 // Measure is something the collection already provides about an object.
@@ -147,6 +154,9 @@ func CheckObjects(form string, n int) error {
 		return nil
 	}
 	if n < f.MinObjects || n > f.MaxObjects {
+		if f.Name == "thread" {
+			return fmt.Errorf("thread draws one topic or one group: name exactly one")
+		}
 		if f.MinObjects == f.MaxObjects {
 			return fmt.Errorf("%s takes %d object; use sum or max to fold a selection", f.Name, f.MinObjects)
 		}
@@ -166,7 +176,10 @@ func Allowed(form, object, measure, window string) error {
 		return fmt.Errorf("unknown window %q: use one of now, 1h, 24h, 7d, 15d", window)
 	}
 	if !has(Objects, object) {
-		return fmt.Errorf("unknown object %q: use one of cluster, broker, rack, topic, group", object)
+		return fmt.Errorf("unknown object %q: use one of %s", object, strings.Join(Objects, ", "))
+	}
+	if object == ObjHost && f.Name != "saturation" {
+		return fmt.Errorf("the object host (a machine) is only for saturation, not %s", f.Name)
 	}
 	switch f.Name {
 	case "flow":
@@ -189,6 +202,39 @@ func Allowed(form, object, measure, window string) error {
 		}
 		if window != "now" {
 			return fmt.Errorf("cluster_state only shows the present: use window now")
+		}
+		return nil
+	case "thread":
+		if object != ObjTopic && object != ObjGroup {
+			return fmt.Errorf("thread takes one topic or one group, not %s", object)
+		}
+		if measure != "" {
+			return fmt.Errorf("thread has no measure: it follows the production and the consumption of the topic or the group")
+		}
+		if window != "1h" && window != "24h" && window != "7d" {
+			return fmt.Errorf("thread shows 1h, 24h or 7d: use one of them, not %s", window)
+		}
+		return nil
+	case "events":
+		if object != ObjCluster {
+			return fmt.Errorf("events takes the cluster, not %s", object)
+		}
+		if measure != "" {
+			return fmt.Errorf("events has no measure: it shows the events of the cluster over the window")
+		}
+		if window != "24h" && window != "7d" && window != "15d" {
+			return fmt.Errorf("events shows 24h, 7d or 15d: use one of them, not %s", window)
+		}
+		return nil
+	case "saturation":
+		if object != ObjBroker && object != ObjRack && object != ObjHost {
+			return fmt.Errorf("saturation takes brokers, racks or hosts, not %s", object)
+		}
+		if measure != "" {
+			return fmt.Errorf("saturation has no measure: it projects the time left before each object is full")
+		}
+		if window != "now" {
+			return fmt.Errorf("saturation only shows the present: use window now")
 		}
 		return nil
 	}
@@ -217,7 +263,21 @@ func Allowed(form, object, measure, window string) error {
 		}
 		return nil
 	}
-	if (f.Name == "line" || f.Name == "heat") && window == "now" {
+	switch f.Name {
+	case "multiples":
+		if !m.Series {
+			return fmt.Errorf("multiples draws a series per object: the measure %s has none", m.Name)
+		}
+	case "treemap":
+		if object != ObjTopic || (m.Name != "topic_size" && m.Name != "topic_rate" && m.Name != "topic_bytes_in") {
+			return fmt.Errorf("treemap takes topics with topic_size, topic_rate or topic_bytes_in, not %s %s", object, m.Name)
+		}
+	case "topology":
+		if object != ObjBroker {
+			return fmt.Errorf("topology takes brokers, not %s", object)
+		}
+	}
+	if (f.Name == "line" || f.Name == "heat" || f.Name == "multiples" || f.Name == "treemap") && window == "now" {
 		return fmt.Errorf("%s draws a series over time: use a window other than now", f.Name)
 	}
 	return nil

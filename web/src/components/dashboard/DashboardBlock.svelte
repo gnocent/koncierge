@@ -3,9 +3,9 @@
   // and the states (dated, cluster unreachable, object gone, not accessible, read error). Its data is read from the server here, no cache.
   // Two entries: the board (`onwrite` given: gestures, data read) and the proposals of the empty board (`data` and `onadd` given: no gesture, "Add").
   import { untrack } from 'svelte';
-  import { dashboardApi, type DashboardBlock, type DashboardBlockData, type DashboardForm, type DashboardView, type InaccessibleBlock } from '../../lib/api';
+  import { dashboardApi, type DashboardBlock, type DashboardBlockData, type DashboardView, type InaccessibleBlock } from '../../lib/api';
   import { describe, titleOf } from '../../lib/dashboardDescribe';
-  import { STALE_MS, objectHref, stepSize } from '../../lib/dashboardPage';
+  import { STALE_MS, objectHref } from '../../lib/dashboardPage';
   import { dateTime, timeOfDay } from '../../lib/format';
     import { t, tn } from '../../lib/i18n';
   import { fitMiddle } from '../../lib/fitText';
@@ -16,25 +16,25 @@
   let {
     block,
     scope,
-    index = 0,
-    count = 1,
-    forms = [],
+    locked = false,
     data: given,
     onwrite,
     onadd,
+    tick = 0,
   }: {
     block: DashboardBlock | InaccessibleBlock;
     /** "global" or a cluster id. */
     scope: string;
-    index?: number;
-    count?: number;
-    forms?: DashboardForm[];
+    /** The page is writing a gesture: « Remove » waits. */
+    locked?: boolean;
     /** Data already in hand (the proposals): nothing is read. */
     data?: DashboardBlockData;
     /** Called with the document a gesture returned; its presence turns the gestures on. */
     onwrite?: (view: DashboardView) => void | Promise<void>;
     /** Shows « Ajouter » and calls it. */
     onadd?: () => void;
+    /** Counts the refreshes asked from outside (the wall): a change reads the data again, the drawing stays. */
+    tick?: number;
   } = $props();
 
   const uid = $props.id();
@@ -43,9 +43,10 @@
   const full = $derived('inaccessible' in block ? undefined : block);
   const title = $derived(full ? titleOf(full, tr) : '');
   const desc = $derived(full ? describe(full, tr) : '');
-  const form = $derived(forms.find((f) => f.name === block.form));
   // What the data depends on: when it changes the block is read again.
-  const key = $derived(full ? JSON.stringify([full.id, full.object, full.selection, full.measure, full.reduce, full.window, full.clusters]) : '');
+  const content = $derived(full ? JSON.stringify([full.id, full.object, full.selection, full.measure, full.reduce, full.window, full.clusters]) : '');
+  const key = $derived(full ? JSON.stringify([content, tick]) : '');
+  let lastContent: string | undefined;
 
   let read = $state.raw<DashboardBlockData | undefined>(undefined);
   let failure = $state('');
@@ -58,12 +59,21 @@
     const f = untrack(() => full);
     if (untrack(() => given) || !f) return;
     const ac = new AbortController();
-    read = undefined;
-    failure = '';
+    // Same content, only `tick` moved: the data in hand stays on screen until the new ones arrive (a failed refresh keeps them).
+    const c = untrack(() => content);
+    const refresh = c === lastContent;
+    lastContent = c;
+    if (!refresh) {
+      read = undefined;
+      failure = '';
+    }
     dashboardApi.dashboardBlockData(f.id, untrack(() => cluster), ac.signal).then(
-      (d) => (read = d),
+      (d) => {
+        read = d;
+        failure = '';
+      },
       (e) => {
-        if (!ac.signal.aborted) failure = e instanceof Error ? e.message : String(e);
+        if (!ac.signal.aborted && !refresh) failure = e instanceof Error ? e.message : String(e);
       },
     );
     return () => ac.abort();
@@ -81,11 +91,6 @@
       busy = false;
     }
   }
-  const move = (to: number) => act(() => dashboardApi.dashboardMoveBlock(block.id, to, cluster));
-  const resize = (dir: -1 | 1) => {
-    const s = stepSize(form, block.w, block.h, dir);
-    if (s) void act(() => dashboardApi.dashboardResizeBlock(block.id, s.w, s.h, cluster));
-  };
 
   // `reading`: the first reading of the cluster is under way, not a failure.
   const reading = $derived(data?.state === 'reading');
@@ -148,25 +153,10 @@
 <div class="tb" role="toolbar" aria-label={title || undefined} bind:this={tbEl}>
           <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
             <defs>
-              <linearGradient id="{uid}-b" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: color-mix(in srgb, var(--accent) 55%, white)" /><stop offset="1" style="stop-color: var(--accent)" /></linearGradient>
-              <linearGradient id="{uid}-o" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: color-mix(in srgb, var(--warn) 55%, white)" /><stop offset="1" style="stop-color: var(--warn)" /></linearGradient>
-              <linearGradient id="{uid}-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: color-mix(in srgb, var(--ok) 55%, white)" /><stop offset="1" style="stop-color: var(--ok)" /></linearGradient>
               <linearGradient id="{uid}-r" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="16" y2="16"><stop offset="0" style="stop-color: color-mix(in srgb, var(--bad) 55%, white)" /><stop offset="1" style="stop-color: var(--bad)" /></linearGradient>
             </defs>
           </svg>
-          <button type="button" data-testid="dashboard-up" aria-label={t('dashboard.gesture.up')} use:tip={t('dashboard.gesture.up')} disabled={busy || index === 0} onclick={() => move(index - 1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13.5 9H10v4.5H6V9H2.5Z" fill="url(#{uid}-b)" stroke="url(#{uid}-b)" stroke-width="1" stroke-linejoin="round" /></svg>
-          </button>
-          <button type="button" data-testid="dashboard-down" aria-label={t('dashboard.gesture.down')} use:tip={t('dashboard.gesture.down')} disabled={busy || index >= count - 1} onclick={() => move(index + 1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5 13.5 7H10V2.5H6V7H2.5Z" fill="url(#{uid}-b)" stroke="url(#{uid}-b)" stroke-width="1" stroke-linejoin="round" /></svg>
-          </button>
-          <button type="button" data-testid="dashboard-smaller" aria-label={t('dashboard.gesture.smallerTip')} use:tip={t('dashboard.gesture.smallerTip')} disabled={busy || !stepSize(form, block.w, block.h, -1)} onclick={() => resize(-1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2 6.5 6.5M6.5 3.5v3h-3M14 14 9.5 9.5M9.5 12.5v-3h3" fill="none" stroke="url(#{uid}-o)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          </button>
-          <button type="button" data-testid="dashboard-bigger" aria-label={t('dashboard.gesture.biggerTip')} use:tip={t('dashboard.gesture.biggerTip')} disabled={busy || !stepSize(form, block.w, block.h, 1)} onclick={() => resize(1)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 6.5 2 2M2 5V2h3M9.5 9.5 14 14M14 11v3h-3" fill="none" stroke="url(#{uid}-g)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          </button>
-          <button type="button" data-testid="dashboard-remove" aria-label={t('dashboard.gesture.remove')} use:tip={t('dashboard.gesture.remove')} disabled={busy} onclick={() => act(() => dashboardApi.dashboardRemoveBlock(block.id, cluster))}>
+          <button type="button" data-testid="dashboard-remove" aria-label={t('dashboard.gesture.remove')} use:tip={t('dashboard.gesture.remove')} disabled={busy || locked} onclick={() => act(() => dashboardApi.dashboardRemoveBlock(block.id, cluster))}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V2.5h4v2" fill="none" stroke="url(#{uid}-r)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M4 5.5 4.8 13.5h6.4L12 5.5Z" fill="url(#{uid}-r)" /></svg>
           </button>
         </div>

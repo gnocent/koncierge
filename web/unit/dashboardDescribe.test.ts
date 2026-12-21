@@ -86,3 +86,18 @@ test('a cluster state block is titled and described as in the mockup, fr and en'
   assert.equal(describe({ ...b, clusters: ['prod-paris'] }, TR), '1 cluster · problèmes par niveau · fraîcheur de la collecte');
   assert.equal(titleOf(b, TEN), 'Cluster state');
 });
+
+test('thread, events and saturation: default title and line, fr and en, without a measure', () => {
+  const th = block({ form: 'thread', object: 'topic', measure: '', selection: { mode: 'names', names: ['orders.paid'] }, window: '24h' });
+  const ev = block({ form: 'events', object: 'cluster', measure: '', selection: { mode: 'all' }, window: '7d' });
+  const sa = block({ form: 'saturation', object: 'host', measure: '', selection: { mode: 'all' }, window: 'now' });
+  assert.equal(titleOf(th, TR), 'Le fil de orders.paid');
+  assert.equal(titleOf(th, TEN), 'The thread of orders.paid');
+  assert.equal(titleOf(ev, TR), "Ce qui s'est passé sur prod-paris");
+  assert.equal(titleOf(sa, TR), 'Machines de prod-paris : plein quand ?');
+  assert.equal(titleOf({ ...sa, object: 'rack' }, TR), 'Racks de prod-paris : plein quand ?');
+  assert.equal(titleOf({ ...sa, object: 'broker' }, TEN), 'Disks of prod-paris: full when?');
+  assert.equal(describe(th, TR), "Production, lecture et retard d'un topic ou d'un groupe · orders.paid · 24 h");
+  assert.equal(describe(ev, TEN), 'The alerts, brokers, topics, operations and notes of the cluster · 7 d');
+  assert.equal(describe(sa, TR), 'Dans combien de temps chaque disque est plein · machines · maintenant');
+});

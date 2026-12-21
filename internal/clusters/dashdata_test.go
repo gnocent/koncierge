@@ -23,6 +23,7 @@ type dataAnswer struct {
 		Trend  *float64      `json:"trend"`
 		Points *[]CurvePoint `json:"points"`
 		Gone   bool          `json:"gone"`
+		Of     string        `json:"of"`
 		LastAt int64         `json:"last_at"`
 	} `json:"objects"`
 	Cluster *ClusterValue `json:"cluster"`
@@ -79,8 +80,13 @@ func TestDashboardDataIndicatorLineBars(t *testing.T) {
 	}
 
 	code, a, body = r.data(dashAlice, "b", dataBlock("bars", "topic_rate", "each", "now", "orders", "payments", "clickstream"))
-	if code != 200 || len(a.Objects) != 3 || a.Objects[0].Name != "clickstream" || a.Objects[0].Points != nil {
+	if code != 200 || len(a.Objects) != 3 || a.Objects[0].Name != "clickstream" {
 		t.Fatalf("bars: %d %s", code, body)
+	}
+	for _, o := range a.Objects { // the bars carry the points of their small curve, 24 at most
+		if o.Points == nil || len(*o.Points) == 0 || len(*o.Points) > 24 {
+			t.Errorf("bars without a curve of 1 to 24 points: %s", body)
+		}
 	}
 	for i := 1; i < 3; i++ {
 		if a.Objects[i].Value == nil || a.Objects[i-1].Value == nil {
@@ -112,8 +118,11 @@ func TestDashboardDataMaxOfASelection(t *testing.T) {
 	if *a.Objects[0].Value != best {
 		t.Errorf("max %v, want %v", *a.Objects[0].Value, best)
 	}
+	if of := a.Objects[0].Of; of == "" || vals[of] != best {
+		t.Errorf("of %q does not hold the maximum %v: %v", of, best, vals)
+	}
 	_, a, body = r.data(dashAlice, "s", dataBlock("indicator", "topic_size", "sum", "1h", "orders", "payments"))
-	if len(a.Objects) != 1 || a.Objects[0].Name != "sum" || *a.Objects[0].Value != vals["orders"]+vals["payments"] || a.Objects[0].Points == nil {
+	if len(a.Objects) != 1 || a.Objects[0].Name != "sum" || *a.Objects[0].Value != vals["orders"]+vals["payments"] || a.Objects[0].Points == nil || a.Objects[0].Of != "" {
 		t.Errorf("sum: %s", body)
 	}
 }
@@ -474,5 +483,19 @@ func TestDashboardDataHeatFollowsSeriesStep(t *testing.T) {
 	}
 	if cols, step, _ := read("topic_bytes_in", "7d"); cols != 24 || step != 25200 {
 		t.Errorf("7 d: %d columns of %d s", cols, step)
+	}
+}
+
+func TestThinPointsKeepsTheLastAndAtMost24(t *testing.T) {
+	p := make([]CurvePoint, 100)
+	for i := range p {
+		p[i] = CurvePoint{int64(i), float64(i)}
+	}
+	got := thinPoints(true, p)
+	if len(got) > 24 || got[len(got)-1].T != 99 {
+		t.Errorf("thinned to %d points, last %v", len(got), got[len(got)-1])
+	}
+	if len(thinPoints(false, p)) != 100 || len(thinPoints(true, p[:10])) != 10 {
+		t.Errorf("a curve that is short or not thinned must stay whole")
 	}
 }

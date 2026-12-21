@@ -95,6 +95,18 @@ func resolveSelection(ctx context.Context, c *Cluster, snap collector.Snapshot, 
 			}
 		}
 		sort.Strings(out)
+	case "all":
+		// every broker (by id) or every rack (by name) of the topology, the same source as rackMembers
+		out = append(out, existing...)
+		if object == dashboard.ObjBroker {
+			sort.Slice(out, func(i, j int) bool {
+				a, _ := strconv.Atoi(out[i])
+				b, _ := strconv.Atoi(out[j])
+				return a < b
+			})
+		} else {
+			sort.Strings(out)
+		}
 	default:
 		return nil, nil, nil
 	}
@@ -148,6 +160,15 @@ func existingNames(c *Cluster, snap collector.Snapshot, object string) []string 
 			out[i] = strconv.Itoa(int(b.ID))
 		}
 		return out
+	case dashboard.ObjHost:
+		// the machines that the agents give, by name
+		hosts := c.coll.Agents().Hosts
+		out := make([]string, len(hosts))
+		for i, h := range hosts {
+			out[i] = h.Name
+		}
+		sort.Strings(out)
+		return out
 	case dashboard.ObjRack:
 		racks := layoutWith(topo, c.Cfg.Hosts, snap.Stale).Racks
 		out := make([]string, len(racks))
@@ -169,8 +190,11 @@ func inNames(list []string, s string) bool {
 }
 
 func describe(sel dashboard.Selection) string {
-	if sel.Mode == "pattern" {
+	switch sel.Mode {
+	case "pattern":
 		return sel.Pattern
+	case "all":
+		return "all"
 	}
 	return strings.Join(sel.Names, ", ")
 }

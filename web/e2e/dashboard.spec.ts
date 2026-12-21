@@ -1,29 +1,15 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { act, login } from './helpers';
 import { llmPort } from './ports';
+import { base, put, empty, cells, fits, drawing, rect, inside, sweep } from './dashboard-fit';
 
 // The personal dashboard (lot 3): the empty board and its proposals, the gestures and the undo, the global board, the forms not yet drawn,
 // an object that left the collection and a cluster that cannot be reached. Everything runs on the simulated clusters of the e2e server;
 // the blocks are written by the real routes of the dashboard. Each test empties the boards it uses before and after itself.
 const shots = '../captures/dashboard-lot3'; // the repository's captures/, not versioned
-const headers = async (page: Page) => {
-  const { csrf } = await (await page.request.get('/api/v1/session')).json();
-  return { 'X-Requested-With': 'koncierge', 'X-CSRF-Token': csrf ?? '' };
-};
-const base = (cluster?: string) => (cluster ? `/api/v1/clusters/${cluster}/dashboard` : '/api/v1/dashboard');
-
-/** A block of the dashboard of a cluster (`global` for the global one), by the real route. */
-async function put(page: Page, cluster: string | undefined, id: string, block: Record<string, unknown>) {
-  return page.request.put(`${base(cluster)}/blocks/${id}`, { data: { clusters: [cluster ?? 'demo'], reduce: 'each', window: 'now', ...block }, headers: await headers(page) });
-}
 const partitions = (cluster: string) => ({ form: 'indicator', object: 'cluster', selection: { mode: 'names', names: [cluster] }, measure: 'cluster_partitions', clusters: [cluster] });
 const issues = (cluster: string) => ({ ...partitions(cluster), measure: 'cluster_issues' });
 
-/** Takes every block off a board. */
-async function empty(page: Page, cluster?: string) {
-  const view = await (await page.request.get(base(cluster))).json();
-  for (const b of view.blocks ?? []) await page.request.delete(`${base(cluster)}/blocks/${b.id}`, { headers: await headers(page) });
-}
 const boards: (string | undefined)[] = ['demo', 'atelier', 'perdu', 'banc', 'wide', undefined];
 const emptyAll = async (page: Page) => {
   for (const c of boards) await empty(page, c);
@@ -37,7 +23,6 @@ test.afterEach(async ({ page }) => {
   await emptyAll(page);
 });
 
-const cells = (page: Page) => page.getByTestId('dashboard-cell');
 const order = async (page: Page) => cells(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-block')));
 const gesture = async (cell: Locator, name: string) => {
   await cell.hover();
@@ -49,7 +34,9 @@ test('an empty board of a cluster proposes three blocks and says what to ask; ad
   await expect(page.getByTestId('dashboard-title')).toContainText('Mon tableau · demo');
   await expect(page.getByTestId('dashboard-proposal')).toHaveCount(3);
   await expect(page.getByTestId('dashboard-hint')).toContainText('Dis à l’assistant');
-  await expect(page.getByTestId('dashboard-star')).toHaveCount(0);
+  // The star is there as soon as the person has had a board, emptied or not: none on a new server, one when another spec wrote one before.
+  const had = ((await (await page.request.get('/api/v1/dashboard/scopes')).json()).scopes ?? []).length > 0;
+  await expect(page.getByTestId('dashboard-star')).toHaveCount(had ? 1 : 0);
   await expect(page.getByTestId('dashboard-count')).toHaveCount(0); // an empty board says no count
   await page.screenshot({ path: `${shots}/1-vide.png`, fullPage: true });
 
@@ -69,11 +56,14 @@ test('the gestures move, resize and remove a block, and the undo goes back until
   await expect(cells(page)).toHaveCount(2);
   expect(await order(page)).toEqual(['a1', 'a2']);
 
-  await gesture(cells(page).nth(1), 'up');
+  // a1 and a2 sit side by side on the first row: one cell to the left, a2 covers a1, which goes below it.
+  await cells(page).nth(1).focus();
+  await page.keyboard.press('ArrowLeft');
   await expect.poll(() => order(page)).toEqual(['a2', 'a1']);
 
   const before = (await (await page.request.get(base('banc'))).json()).blocks.find((b: { id: string }) => b.id === 'a2');
-  await gesture(cells(page).first(), 'bigger');
+  await cells(page).first().focus();
+  await page.keyboard.press('Shift+ArrowRight');
   await expect
     .poll(async () => (await (await page.request.get(base('banc'))).json()).blocks.find((b: { id: string }) => b.id === 'a2').w)
     .toBeGreaterThan(before.w);
@@ -83,7 +73,8 @@ test('the gestures move, resize and remove a block, and the undo goes back until
   await page.screenshot({ path: `${shots}/2-gestes.png`, fullPage: true });
 
   // A board emptied by a gesture offers its three proposals again.
-  await gesture(cells(page).first(), 'remove');
+  await cells(page).first().focus();
+  await page.keyboard.press('Delete');
   await expect(cells(page)).toHaveCount(0);
   await expect(page.getByTestId('dashboard-proposal')).toHaveCount(3);
 
@@ -281,237 +272,7 @@ test('the pin of the Lag tile of a group puts its indicator on the board of its 
 });
 
 // Lot 4e: every block is readable and does not overflow at each of its three sizes, in the narrowest grid (the column of the assistant
-// open). The sets are fixed by the API; the checks bear on rectangles only, with no clock, no threshold in ms and no order.
-const fits = '../captures/dashboard-lot4e'; // the repository's captures/, not versioned
-type Size = { w: number; h: number };
-/** The three sizes of a form (smallest, default, biggest), read from the catalogue the API serves with the board. */
-async function sizesOf(page: Page, form: string): Promise<Size[]> {
-  const view = await (await page.request.get(base('demo'))).json();
-  const f = (view.forms ?? []).find((x: { name: string }) => x.name === form);
-  expect(f, `the catalogue of the API lists the form ${form}`).toBeTruthy();
-  return [f.min, f.default, f.max] as Size[];
-}
-// The drawing of each form, inside the cell.
-const drawing = (cell: Locator, form: string) =>
-  ({
-    indicator: cell.getByTestId('dashboard-indicators'),
-    line: cell.getByTestId('answer-chart-bare'),
-    bars: cell.getByTestId('answer-chart-bare'),
-    heat: cell.getByTestId('dashboard-heat'),
-    flow: cell.getByTestId('flow-chart-two'),
-    cluster_state: cell.getByTestId('dashboard-clusters'),
-  })[form]!;
-type Box = { x: number; y: number; width: number; height: number };
-const rect = async (l: Locator): Promise<Box> => {
-  const b = await l.boundingBox();
-  expect(b, 'the element has a rectangle').not.toBeNull();
-  return b as Box;
-};
-const apart = (a: Box, b: Box) => a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
-const inside = (a: Box, b: Box) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1;
-
-/** The page with the column of the assistant open: the narrowest grid. */
-async function openNarrow(page: Page, path: string) {
-  await page.goto(path);
-  const toggle = page.getByTestId('assistant-toggle');
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
-  await expect(page.getByTestId('assistant-panel')).toBeVisible();
-}
-
-/** No text cut: every visible text of the block lies inside the cell and inside each ancestor that clips (overflow, enclosing svg), to 1 px.
- * A text shortened on purpose by an ellipsis is allowed when it carries its whole version in a tip; a figure never is. */
-async function noTextCut(cell: Locator, form: string, size: string) {
-  const cut = await cell.evaluate((root) => {
-    type R = { l: number; t: number; r: number; b: number };
-    const box = (b: DOMRect): R => ({ l: b.left, t: b.top, r: b.right, b: b.bottom });
-    const within = (a: R, c: R) => a.l >= c.l - 1 && a.t >= c.t - 1 && a.r <= c.r + 1 && a.b <= c.b + 1;
-    const fmt = (b: R) => `[${Math.round(b.l)},${Math.round(b.t)} ${Math.round(b.r - b.l)}x${Math.round(b.b - b.t)}]`;
-    const cellBox = box(root.getBoundingClientRect());
-    const figure = /^[\d\s.,:%+−–-]+(\s?[A-Za-zµ]{1,4}(\/[a-z]+)?)?$/;
-    const hasTip = (e: Element | null) => {
-      for (let n: Element | null = e; n; n = n.parentElement) {
-        if (n.getAttribute('title') || n.getAttribute('aria-label') || n.getAttribute('aria-description')) return true;
-        if (n.querySelector(':scope > title')) return true;
-        if (n === root) break;
-      }
-      return false;
-    };
-    // Visible to the eye: displayed, not transparent, not a hidden-for-sighted text, not inside the gestures bar or a bubble.
-    const visible = (e: Element, r: DOMRect) => {
-      if (r.width < 1 || r.height < 1) return false;
-      for (let n: Element | null = e; n; n = n.parentElement) {
-        const cs = getComputedStyle(n);
-        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
-        if (cs.clipPath !== 'none') return false; // text kept for screen readers only (.sr: 1 px box, clip-path)
-        const nb = n.getBoundingClientRect();
-        if (n !== root && nb.width <= 2 && nb.height <= 2 && !(n instanceof SVGElement)) return false;
-        const role = n.getAttribute('role');
-        if (role === 'toolbar' || role === 'tooltip') return false;
-        if (n === root) break;
-      }
-      return true;
-    };
-    const out: string[] = [];
-    const check = (el: Element, text: string, r: DOMRect) => {
-      if (!visible(el, r)) return;
-      const t = box(r);
-      const shape = el.closest('svg') ? 'svg' : 'html';
-      let bad = '';
-      if (!within(t, cellBox)) bad = `outside the cell ${fmt(cellBox)}`;
-      let ellipsis = false;
-      for (let n: Element | null = el; n && !bad; n = n.parentElement) {
-        const cs = getComputedStyle(n);
-        const clips = n instanceof SVGSVGElement || cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
-        if (clips && n !== root.parentElement) {
-          const c = box(n.getBoundingClientRect());
-          if (!within(t, c)) {
-            bad = `outside the clipping <${n.tagName.toLowerCase()}> ${fmt(c)}`;
-            ellipsis = cs.textOverflow === 'ellipsis' || text.includes('…');
-          }
-        }
-        if (n === root) break;
-      }
-      if (!bad) return;
-      if (ellipsis && hasTip(el) && !figure.test(text.trim())) return; // shortened on purpose, whole version in a tip
-      out.push(`${shape} ${fmt(t)} "${text.trim()}" ${bad}`);
-    };
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
-      const el = n.parentElement;
-      const text = n.textContent ?? '';
-      if (!el || !text.trim() || el.closest('svg') || el.closest('script,style')) continue;
-      const range = document.createRange();
-      range.selectNodeContents(n);
-      check(el, text, range.getBoundingClientRect());
-    }
-    root.querySelectorAll('svg text').forEach((t) => {
-      const text = t.textContent ?? '';
-      if (text.trim()) check(t, text, t.getBoundingClientRect());
-    });
-    return out;
-  });
-  expect(cut, `${form} ${size}: no text cut (shape, rectangle [x,y w x h], text, then the rectangle that cuts it)`).toEqual([]);
-}
-
-/** The share of the body's height reached by what the form really draws (shapes of the svg, bars, rows, ribbons and nodes, figure and curve),
- * from its first top to its last bottom: the container is always full, only the drawing says whether the room is used. */
-async function filling(cell: Locator, form: string, body: Box): Promise<number> {
-  const shapes = ':is(path,polyline,polygon,rect,circle)';
-  const sel: Record<string, string> = {
-    indicator: `[data-testid=dashboard-indicators] .fig, [data-testid=dashboard-indicators] svg ${shapes}`,
-    // A curve's drawing is the whole plot area: axes and grid count with the strokes.
-    line: `[data-testid=chart-plot] ${shapes}, [data-testid=chart-plot] line.grid, [data-testid=chart-plot] text.ax, line.grid, text.ax`,
-    bars: '.track, [data-testid=dashboard-more]',
-    heat: '[data-testid=heat-row], [data-testid=dashboard-more]',
-    flow: '[data-testid=flow-chart-two] svg :is(rect,path)', // the nodes (rect) and the ribbons (path), not the labels
-    cluster_state: '[data-testid=dashboard-cluster-row], [data-testid=dashboard-cluster-row] *, [data-testid=dashboard-more]',
-  };
-  const span = await cell.evaluate(
-    (root, q) => {
-      let top = Infinity;
-      let bottom = -Infinity;
-      root.querySelectorAll(q).forEach((e) => {
-        if (e.closest('defs,clipPath,mask,linearGradient')) return;
-        const r = e.getBoundingClientRect();
-        if (r.width <= 0 && r.height <= 0) return;
-        const svg = e instanceof SVGElement && e.tagName.toLowerCase() === 'rect' ? e.ownerSVGElement : null;
-        if (svg) {
-          const s = svg.getBoundingClientRect();
-          if (r.width >= s.width - 1 && r.height >= s.height - 1) return; // a background, not a drawing
-        }
-        top = Math.min(top, r.top);
-        bottom = Math.max(bottom, r.bottom);
-      });
-      return { top, bottom };
-    },
-    sel[form],
-  );
-  if (span.bottom < span.top) return 0;
-  return (Math.min(span.bottom, body.y + body.height) - Math.max(span.top, body.y)) / body.height;
-}
-
-/** The checks of one block at one size; `drawn` is false for a cluster that cannot be reached (nothing to draw). Returns the measure of the filling. */
-async function checkFits(cell: Locator, form: string, drawn = true, size = '') {
-  const body = cell.getByTestId('dashboard-body');
-  const bodyBox = await rect(body);
-  const over = await body.evaluate((e) => ({ h: e.scrollHeight - e.clientHeight, w: e.scrollWidth - e.clientWidth }));
-  expect(over.h, 'the body does not overflow in height').toBeLessThanOrEqual(1);
-  expect(over.w, 'the body does not overflow in width').toBeLessThanOrEqual(1);
-  let fill = -1;
-  if (drawn) {
-    const draw = drawing(cell, form);
-    await expect(draw).toBeVisible();
-    const d = await rect(draw);
-    expect(inside(d, await rect(cell)), 'the drawing stays in the cell').toBe(true);
-    fill = await filling(cell, form, bodyBox);
-    if (form === 'flow') {
-      await expect(cell.getByTestId('flow-node').first()).toBeVisible();
-      expect(apart(await rect(cell.getByTestId('flow-two-legend')), await rect(draw.locator('.plot'))), 'the legend does not cover the drawing').toBe(true);
-    }
-    if (form === 'indicator') {
-      const v = cell.getByTestId('dashboard-indicators').locator('.fig').first();
-      await expect(v).toBeVisible();
-      const o = await v.evaluate((e) => e.scrollWidth - e.clientWidth);
-      expect(o, 'the figure is not clipped').toBeLessThanOrEqual(1);
-      expect(await v.innerText(), 'the figure has no ellipsis').not.toContain('…');
-      // The curve beside the figure takes the room the figure leaves: figure + curve fill at least 80 % of the body width.
-      const tile = cell.getByTestId('dashboard-indicators').locator('.tile[data-fit="right"]').first();
-      if (await tile.count()) {
-        const fw = (await rect(v)).width;
-        const cw = (await rect(tile.locator('.draw svg').first())).width;
-        expect(fw + cw, `${size}: the figure (${Math.round(fw)}) and the curve (${Math.round(cw)}) fill the body (${Math.round(bodyBox.width)})`).toBeGreaterThanOrEqual(0.8 * bodyBox.width);
-      }
-    }
-  }
-  await noTextCut(cell, form, size);
-  // At the hover, the gestures bar, each of its buttons and the ↗ stay in the cell; the title is hidden or readable and apart from the bar.
-  await cell.hover();
-  const bar = cell.getByRole('toolbar');
-  await expect(bar).toBeVisible();
-  const cellBox = await rect(cell);
-  expect(inside(await rect(bar), cellBox), `${form} ${size}: the gestures bar stays in the cell`).toBe(true);
-  const buttons = bar.getByRole('button');
-  for (let i = 0; i < (await buttons.count()); i++) expect(inside(await rect(buttons.nth(i)), cellBox), `${form} ${size}: button ${i} of the gestures stays in the cell`).toBe(true);
-  const open = cell.getByTestId('dashboard-open');
-  if (await open.count()) expect.soft(inside(await rect(open), cellBox), `${form} ${size}: the ↗ stays in the cell`).toBe(true);
-  const title = cell.getByTestId('dashboard-block-title');
-  const hidden = await title.evaluate((e) => {
-    const cs = getComputedStyle(e);
-    return cs.display === 'none' || cs.visibility === 'hidden';
-  });
-  if (!hidden) {
-    const tb = await rect(title);
-    expect.soft(tb.width, `${form} ${size}: a title kept at the hover is at least 24 px wide`).toBeGreaterThanOrEqual(24);
-    expect.soft(apart(await rect(bar), tb), `${form} ${size}: the gestures do not cover the title`).toBe(true);
-  }
-  return fill;
-}
-
-/** Every size of a form on one block: the block is written, the page opened with the assistant, the checks and the capture made.
- * `only`: the smallest size alone; `each` adds checks of a test to every size (its index in the form's three sizes). */
-async function sweep(page: Page, form: string, cluster: string | undefined, id: string, block: Record<string, unknown>, path: string, opts: { drawn?: boolean; only?: boolean; ready?: () => Promise<void>; each?: (cell: Locator, i: number, size: string) => Promise<void> } = {}) {
-  const fills: string[] = [];
-  const all = await sizesOf(page, form);
-  for (const [i, s] of all.entries()) {
-    if (opts.only && i > 0) break;
-    expect((await put(page, cluster, id, { ...block, ...s })).ok()).toBe(true);
-    await opts.ready?.();
-    await openNarrow(page, path);
-    const cell = cells(page).first();
-    await expect(cell).toHaveCount(1);
-    await expect(page.getByTestId('dashboard-block').first()).not.toHaveAttribute('data-state', 'error');
-    if (opts.drawn !== false) await expect(drawing(cell, form)).toBeVisible();
-    if (!cluster && form !== 'cluster_state') await expect(cell.getByTestId('dashboard-pastille')).toBeVisible();
-    const size = `${s.w}x${s.h}`;
-    const fill = await checkFits(cell, form, opts.drawn !== false, size);
-    await opts.each?.(cell, i, size);
-    await cell.screenshot({ path: `${fits}/${form}-${id}${opts.drawn === false ? '-perdu' : ''}-${size}.png` });
-    fills.push(`${size}:${fill.toFixed(2)}`);
-    // Nothing is left empty at the biggest size: what is drawn takes at least 70 % of the height of the body.
-    if (i === 2 && opts.drawn !== false) expect.soft(fill, `${form} fill at ${size} (all sizes ${fills.join(' ')})`).toBeGreaterThanOrEqual(0.7);
-  }
-  await empty(page, cluster);
-}
+// open). The sets are fixed by the API; the checks bear on rectangles only, with no clock, no threshold in ms and no order. The helpers (`sweep`, `checkFits`…) are in dashboard-fit.ts.
 const longTitle = 'Un titre très long, coupé au milieu sans toucher les gestes'; // 60 characters at most
 // A series has to have drawn a point before a line or a heat map has something to show.
 const points = (cluster: string, id: string, heat: boolean) => async () => {
@@ -529,6 +290,33 @@ const points = (cluster: string, id: string, heat: boolean) => async () => {
 let fetch0: (u: string) => Promise<{ json: () => Promise<any> }>;
 test.beforeEach(({ page }) => {
   fetch0 = (u) => page.request.get(u);
+});
+
+test('the curve of an indicator and the line of a block say the value and the time under the pointer in the bubble', async ({ page }) => {
+  test.setTimeout(240_000);
+  const ind = { form: 'indicator', object: 'broker', selection: { mode: 'top', n: 1, by: 'broker_disk' }, measure: 'broker_disk', window: '1h' };
+  const line = { form: 'line', object: 'broker', selection: { mode: 'top', n: 2, by: 'broker_disk' }, measure: 'broker_disk', window: '1h' };
+  expect((await put(page, 'demo', 'r1', ind)).ok()).toBe(true);
+  expect((await put(page, 'demo', 'r2', line)).ok()).toBe(true);
+  await points('demo', 'r1', false)();
+  await points('demo', 'r2', false)();
+  await page.goto('/c/demo/dashboard');
+  const bubble = page.locator('#tip-bubble');
+  const spark = page.locator('[data-block=r1] [data-testid$=-serie]').first();
+  await spark.scrollIntoViewIfNeeded();
+  const sb = (await spark.boundingBox())!;
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.mouse.move(sb.x + sb.width / 2 + 1, sb.y + sb.height / 2);
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toContainText(/\d/);
+  const plot = page.locator('[data-block=r2]').getByTestId('chart-plot');
+  await plot.scrollIntoViewIfNeeded();
+  const pb = (await plot.boundingBox())!;
+  await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
+  await page.mouse.move(pb.x + pb.width / 2 + 1, pb.y + pb.height / 2);
+  await expect(bubble).toBeVisible();
+  await expect(bubble).not.toHaveText('');
+  await expect(plot.locator(':scope > title')).toHaveCount(0);
 });
 
 test('fits: an indicator is not clipped at its three sizes, global board with pastille and long title, then an unreachable cluster', async ({ page }) => {

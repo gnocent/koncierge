@@ -52,3 +52,25 @@ export function fitLines(text: string, avail: number, font: string, lines: numbe
   while (last.length > 1 && wide(`${last}…`) > room) last = last.slice(0, -1).trimEnd();
   return [...done, `${last}…`].join(' ');
 }
+
+/** A name cut at its start to the width it really has (measured with its own font), the end kept readable; whole when it fits. */
+export function fitEnd(text: string, avail: number, font: string): string {
+  if (!text || avail <= 0) return text;
+  ctx ??= typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
+  if (!ctx) return text;
+  ctx.font = font;
+  const wide = (s: string) => ctx!.measureText(s).width;
+  if (wide(text) <= avail) return text;
+  let lo = 1;
+  let hi = text.length - 1;
+  let best = `…${text.slice(-1)}`;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const cut = `…${text.slice(-mid)}`;
+    if (wide(cut) <= avail) {
+      best = cut;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return best;
+}

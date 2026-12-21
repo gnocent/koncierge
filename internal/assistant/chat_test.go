@@ -511,7 +511,7 @@ func TestChatDashboardChangeWithoutACall(t *testing.T) {
 func TestChatStreamDashboard(t *testing.T) {
 	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
 	b.collect(4)
-	block := `{"cluster":"demo","block":{"form":"indicator","clusters":["demo"],"object":"cluster","selection":{"mode":"names","names":["demo"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`
+	block := `{"board":"demo","block":{"form":"indicator","clusters":["demo"],"object":"cluster","selection":{"mode":"names","names":["demo"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`
 	fake := &fakeLLM{}
 	var tool, args string
 	fake.script = func(msgs []map[string]any) (int, string) {
@@ -527,8 +527,8 @@ func TestChatStreamDashboard(t *testing.T) {
 	}{
 		{"dashboard_set_block", block, "set", "demo"},
 		{"dashboard_set_block", `{"block":` + block[strings.Index(block, `"block":`)+len(`"block":`):], "set", ""}, // no cluster: the global board
-		{"dashboard_undo", `{"cluster":"demo"}`, "undo", "demo"},
-		{"dashboard_set_block", `{"cluster":"demo","block":{"form":"nope"}}`, "", ""},
+		{"dashboard_undo", `{"board":"demo"}`, "undo", "demo"},
+		{"dashboard_set_block", `{"board":"demo","block":{"form":"nope"}}`, "", ""},
 		{"list_topics", `{"limit":1}`, "", ""},
 	} {
 		tool, args = c.tool, c.args

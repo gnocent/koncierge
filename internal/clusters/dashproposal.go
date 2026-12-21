@@ -35,7 +35,7 @@ func (h *handlers) proposalFor(ctx context.Context, cluster string) []dashPropos
 		if err != nil {
 			continue
 		}
-		d, err := h.blockData(ctx, nb)
+		d, err := h.blockData(ctx, nb, false)
 		if err != nil || dashboard.CheckObjects(nb.Form, len(d.Objects)) != nil {
 			continue
 		}

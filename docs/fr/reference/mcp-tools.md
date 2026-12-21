@@ -41,9 +41,9 @@ Ils lisent ou écrivent le tableau personnel de la personne du jeton, jamais un 
 | Outil | Ce qu'il fait |
 |---|---|
 | `dashboard_read` | Lit les blocs du tableau (ce que chacun montre, sous quelle forme), leur disposition, et les formes avec leurs tailles. |
-| `dashboard_set_block` | Ajoute ou modifie un bloc. |
-| `dashboard_move` | Déplace un bloc à une autre place dans l'ordre. |
-| `dashboard_resize` | Redimensionne un bloc, dans les bornes de sa forme. |
+| `dashboard_set_block` | Ajoute ou modifie un bloc ; une case (`col`, `row`) facultative, sinon la première place libre ; un bloc modifié garde sa case. Douze formes, dont `multiples` (avec `scale` : `shared` ou `own`), `treemap`, `topology`, `thread` (un topic ou un groupe, un seul nom), `events` (objet `cluster`, sans sélection) et `saturation` (objet `broker`, `rack` ou `host`, fenêtre `now`) ; la sélection `all` prend tous les brokers, tous les racks ou toutes les machines du cluster (et seulement pour `multiples`, `topology` et `saturation`). Tous les outils `dashboard_*` prennent `board` : `global` ou l'id d'un cluster pour le tableau de la page de ce cluster ; absent, c'est le tableau global (dans le panneau de l'assistant : le tableau que la personne regarde) ; le cluster dont parle un bloc va dans `block.clusters`. Sans case, un bloc neuf qui ne tient pas fait de la place : les autres sont raccourcis, jamais sous le minimum de leur forme, et le bloc prend une taille plus petite de sa propre forme s'il le faut. La réponse donne `placed` (`col`, `row`, `w`, `h`) et, quand le bloc neuf en a raccourci d'autres, `shortened`. |
+| `dashboard_move` | Déplace un bloc vers une case (`col`, `row`) ; les blocs recouverts s'écartent, le tableau reste tassé vers le haut. |
+| `dashboard_resize` | Redimensionne un bloc ; une taille hors des bornes de sa forme y est ramenée. |
 | `dashboard_remove` | Retire un bloc. |
 | `dashboard_undo` | Annule le dernier lot de changements : tous ceux d'un message à l'assistant, d'une requête MCP, ou un geste fait dans la page. Un accès plateforme n'a que `dashboard_read`. |
 

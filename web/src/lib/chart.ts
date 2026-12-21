@@ -24,6 +24,10 @@ export interface ChartItem {
   unnamed?: boolean;
   /** The whole name when `label` is shortened (a dashboard block drops the prefix its title carries): kept for the tip. */
   full?: string;
+  /** The short series of the object (a bar of a dashboard block), epoch milliseconds: the card draws it under the bar. */
+  points?: ChartPoint[];
+  /** Its part of the sum of the bars, 0 to 1; present only when every bar is shown and the sum means something. */
+  share?: number;
 }
 
 /** One curve of a compared curve (see Chart.series). */

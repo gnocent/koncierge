@@ -4,6 +4,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 
 	"koncierge/internal/dashboard"
@@ -13,13 +16,15 @@ import (
 func dashboardTools() []*Tool {
 	return []*Tool{
 		{
-			Name: "dashboard_read",
-			Description: "The dashboard of the person: its blocks (what each shows and under which form), their layout and the forms with their sizes. " +
-				"Without cluster, the global dashboard; with a cluster, the dashboard of that cluster.",
-			Params: object(nil, map[string]any{"cluster": prop("string", "Id of the cluster; the global dashboard when left out.")}),
+			Name:        "dashboard_read",
+			Description: "The dashboard of the person: its blocks (what each shows and under which form), their layout and the forms with their sizes. " + boardHelp,
+			Params:      object(nil, map[string]any{"board": boardProp}),
 			run: func(x *exec, a args) (any, error) {
+				if err := refuseCluster(a); err != nil {
+					return nil, err
+				}
 				var out map[string]any
-				return out, x.call("GET", dashboardPath(a, ""), nil, nil, &out)
+				return out, x.call("GET", dashboardPath(x, a, ""), nil, nil, &out)
 			},
 		},
 		{
@@ -28,6 +33,9 @@ func dashboardTools() []*Tool {
 			Params:      dashboardSetParams(),
 			writes:      true,
 			run: func(x *exec, a args) (any, error) {
+				if err := refuseCluster(a); err != nil {
+					return nil, err
+				}
 				b, _ := a["block"].(map[string]any)
 				if b == nil {
 					return nil, fmt.Errorf("block is required: an object describing the block")
@@ -36,6 +44,9 @@ func dashboardTools() []*Tool {
 				for k, v := range b {
 					body[k] = v
 				}
+				if (body["col"] == nil) != (body["row"] == nil) {
+					return nil, fmt.Errorf("col and row go together: give both (the cell of the top left corner) or neither")
+				}
 				id, _ := body["id"].(string)
 				if id == "" {
 					raw := make([]byte, 6)
@@ -43,69 +54,107 @@ func dashboardTools() []*Tool {
 					id = hex.EncodeToString(raw)
 				}
 				delete(body, "id")
-				if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" {
+				if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" || f == "saturation" {
 					delete(body, "measure") // these forms have none: a model that gives one anyway is not refused for it
 				}
+				if f, _ := body["form"].(string); f == "events" && body["selection"] == nil {
+					body["selection"] = map[string]any{"mode": "all"} // events draws the cluster: its selection is ignored, none is asked for
+				}
+				var before map[string]any
+				x.call("GET", dashboardPath(x, a, ""), nil, nil, &before) // the layout before: what the new block shortens is told by comparing
 				var out map[string]any
-				if err := x.call("PUT", dashboardPath(a, "/blocks/"+esc(id)), nil, body, &out); err != nil {
+				if err := x.call("PUT", dashboardPath(x, a, "/blocks/"+esc(id)), nil, body, &out); err != nil {
 					return nil, err
 				}
 				out["block_id"] = id
+				if p := boardBlocks(out)[id]; p != nil {
+					out["placed"] = map[string]any{"col": p["col"], "row": p["row"], "w": p["w"], "h": p["h"]}
+				}
+				was, now := boardBlocks(before), boardBlocks(out)
+				var shortened []map[string]any
+				for bid, nb := range now {
+					ob := was[bid]
+					if bid == id || ob == nil {
+						continue
+					}
+					if oh, nh := num(ob["h"]), num(nb["h"]); nh < oh {
+						shortened = append(shortened, map[string]any{"block_id": bid, "title": nb["title"], "h": nb["h"]})
+					}
+				}
+				if len(shortened) > 0 {
+					sort.Slice(shortened, func(i, j int) bool { return shortened[i]["block_id"].(string) < shortened[j]["block_id"].(string) })
+					out["shortened"] = shortened
+				}
 				return out, nil
 			},
 		},
 		{
-			Name:        "dashboard_move",
-			Description: "Moves a block to another place in the order of the dashboard.",
+			Name: "dashboard_move",
+			Description: "Moves a block to a cell of the grid: col and row are the column and the row of its top left corner; col goes from 0 to 12 minus the width of the block, row from 0 to 15 (a cell where the block does not fit is refused). " +
+				"The blocks it covers move aside, the dashboard stays packed upwards and no block overlaps another. Read the dashboard first (dashboard_read) to know the places (layout). " + boardHelp,
 			Params: dashboardBlockParams(map[string]any{
-				"to": prop("integer", "New position in the order of the blocks, from 0."),
-			}, "to"),
+				"col": prop("integer", "Column of the top left corner, from 0 to 12 minus the width of the block."),
+				"row": prop("integer", "Row of the top left corner, from 0 to 15."),
+			}, "col", "row"),
 			writes: true,
 			run: func(x *exec, a args) (any, error) {
-				to, ok := a.num("to")
-				if !ok {
-					return nil, fmt.Errorf("to is required: the new position, from 0")
+				if err := refuseCluster(a); err != nil {
+					return nil, err
+				}
+				col, okC := a.num("col")
+				row, okR := a.num("row")
+				if !okC || !okR {
+					return nil, fmt.Errorf("col and row are required: the cell of the top left corner (col from 0 to 12 minus the width of the block, row from 0 to 15)")
 				}
 				var out map[string]any
-				return out, x.call("POST", dashboardPath(a, "/blocks/"+esc(a.str("block_id"))+"/move"), nil, map[string]any{"to": int(to)}, &out)
+				return out, x.call("POST", dashboardPath(x, a, "/blocks/"+esc(a.str("block_id"))+"/move"), nil, map[string]any{"col": int(col), "row": int(row)}, &out)
 			},
 		},
 		{
 			Name:        "dashboard_resize",
-			Description: "Resizes a block, in cells; the sizes are brought within the bounds of its form.",
+			Description: "Resizes a block, in cells; a size out of the bounds of its form is brought within them, and the width also stops at the right edge of the grid (the answer gives the size kept). The blocks it now covers move aside. " + boardHelp,
 			Params: dashboardBlockParams(map[string]any{
 				"w": prop("integer", "Width in cells."),
 				"h": prop("integer", "Height in cells."),
 			}, "w", "h"),
 			writes: true,
 			run: func(x *exec, a args) (any, error) {
+				if err := refuseCluster(a); err != nil {
+					return nil, err
+				}
 				w, okW := a.num("w")
 				h, okH := a.num("h")
 				if !okW || !okH {
 					return nil, fmt.Errorf("w and h are required: the size in cells")
 				}
 				var out map[string]any
-				return out, x.call("POST", dashboardPath(a, "/blocks/"+esc(a.str("block_id"))+"/resize"), nil, map[string]any{"w": int(w), "h": int(h)}, &out)
+				return out, x.call("POST", dashboardPath(x, a, "/blocks/"+esc(a.str("block_id"))+"/resize"), nil, map[string]any{"w": int(w), "h": int(h)}, &out)
 			},
 		},
 		{
 			Name:        "dashboard_remove",
-			Description: "Removes a block from the dashboard of the person.",
+			Description: "Removes a block from the dashboard of the person. " + boardHelp,
 			Params:      dashboardBlockParams(nil),
 			writes:      true,
 			run: func(x *exec, a args) (any, error) {
+				if err := refuseCluster(a); err != nil {
+					return nil, err
+				}
 				var out map[string]any
-				return out, x.call("DELETE", dashboardPath(a, "/blocks/"+esc(a.str("block_id"))), nil, nil, &out)
+				return out, x.call("DELETE", dashboardPath(x, a, "/blocks/"+esc(a.str("block_id"))), nil, nil, &out)
 			},
 		},
 		{
 			Name:        "dashboard_undo",
-			Description: "Undoes the last set of changes not yet undone: all the changes of one message to the assistant, or one gesture made in the page.",
-			Params:      object(nil, map[string]any{"cluster": prop("string", "Id of the cluster; the global dashboard when left out.")}),
+			Description: "Undoes the last set of changes not yet undone: all the changes of one message to the assistant, or one gesture made in the page. " + boardHelp,
+			Params:      object(nil, map[string]any{"board": boardProp}),
 			writes:      true,
 			run: func(x *exec, a args) (any, error) {
+				if err := refuseCluster(a); err != nil {
+					return nil, err
+				}
 				var out map[string]any
-				return out, x.call("POST", dashboardPath(a, "/undo"), nil, nil, &out)
+				return out, x.call("POST", dashboardPath(x, a, "/undo"), nil, nil, &out)
 			},
 		},
 	}
@@ -114,7 +163,7 @@ func dashboardTools() []*Tool {
 // dashboardBlockParams are the parameters of the tools that act on one block.
 func dashboardBlockParams(more map[string]any, required ...string) map[string]any {
 	props := map[string]any{
-		"cluster":  prop("string", "Id of the cluster whose dashboard is changed; the global dashboard when left out."),
+		"board":    boardProp,
 		"block_id": prop("string", "Id of the block (dashboard_read)."),
 	}
 	for k, v := range more {
@@ -123,11 +172,65 @@ func dashboardBlockParams(more map[string]any, required ...string) map[string]an
 	return object(append([]string{"block_id"}, required...), props)
 }
 
-func dashboardPath(a args, rest string) string {
-	if id := a.str("cluster"); id != "" {
+// boardProp is the parameter that says which dashboard a dashboard tool acts on.
+var boardProp = prop("string", "Which dashboard. Left out: the one the person looks at in the panel (the dashboard of a cluster when its dashboard page is open, the global one anywhere else; always the global one for an MCP client). \"global\": their dashboard over all clusters. The id of a cluster: the dashboard of that cluster's page. Pass it only when the person names that dashboard expressly. The cluster a block is about goes in block.clusters, never here.")
+
+// boardHelp ends the description of each tool of the dashboard.
+const boardHelp = "board says which dashboard and is left out most of the time: the dashboard is then the one the person looks at (the dashboard of a cluster when its dashboard page is open, the global one anywhere else). " +
+	"Pass \"global\" or the id of a cluster only when the person names that dashboard expressly (\"my global dashboard\", \"the dashboard of the cluster X\"); a cluster named for what a block shows (\"the lag of X\", \"for the cluster X\") goes in block.clusters, never in board."
+
+// pageBoard finds the cluster in the address of the dashboard page of a cluster.
+var pageBoard = regexp.MustCompile(`^/c/([^/?#]+)/dashboard([/?#]|$)`)
+
+// boardOf is the dashboard a call acts on, "" for the global one: the one board names, else the one of the page the
+// person looks at. A call without a page (the MCP server) and without board acts on the global one.
+func boardOf(board, page string) string {
+	switch board {
+	case "global":
+		return ""
+	case "":
+		if m := pageBoard.FindStringSubmatch(page); m != nil {
+			if id, err := url.PathUnescape(m[1]); err == nil {
+				return id
+			}
+		}
+		return ""
+	}
+	return board
+}
+
+// refuseCluster refuses a top-level cluster, the old name of board: it was mistaken for the cluster a block is about. An empty one is ignored.
+func refuseCluster(a args) error {
+	if a.str("cluster") != "" {
+		return fmt.Errorf("cluster is not a parameter of this tool: board says which dashboard (left out for the one the person looks at, \"global\", or the id of a cluster for the dashboard of its page) and block.clusters says which cluster a block is about")
+	}
+	return nil
+}
+
+func dashboardPath(x *exec, a args, rest string) string {
+	if id := boardOf(a.str("board"), x.env.page); id != "" {
 		return "/clusters/" + esc(id) + "/dashboard" + rest
 	}
 	return "/dashboard" + rest
+}
+
+// boardBlocks indexes the blocks of a dashboard answer by id.
+func boardBlocks(board map[string]any) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	list, _ := board["blocks"].([]any)
+	for _, x := range list {
+		if m, _ := x.(map[string]any); m != nil {
+			if id, _ := m["id"].(string); id != "" {
+				out[id] = m
+			}
+		}
+	}
+	return out
+}
+
+func num(v any) float64 {
+	f, _ := v.(float64)
+	return f
 }
 
 func formNames() []string {
@@ -158,20 +261,28 @@ func dashboardSetDescription() string {
 		case f.MinObjects > 1:
 			n = fmt.Sprintf("%d objects", f.MinObjects)
 		}
-		forms = append(forms, fmt.Sprintf("%s (%s, default %dx%d cells)", f.Name, n, f.Default.W, f.Default.H))
+		forms = append(forms, fmt.Sprintf("%s (%s, default %dx%d, smallest %dx%d cells)", f.Name, n, f.Default.W, f.Default.H, f.Min.W, f.Min.H))
 	}
 	for _, m := range dashboard.Measures {
 		measures = append(measures, fmt.Sprintf("%s (%s, in %s)", m.Name, m.Object, m.Unit))
 	}
-	return "Adds a block to the dashboard of the person, or replaces the one with the same id. Forms: " + strings.Join(forms, "; ") +
+	return "Adds a block to the dashboard of the person, or replaces the one with the same id. " + boardHelp + " Forms: " + strings.Join(forms, "; ") +
 		". Measures (object, unit): " + strings.Join(measures, "; ") +
 		". Rules: a form shows only the number of objects it takes (use reduce sum or max to fold a selection into one); the window is now for the flow form and for the measures of a cluster; " +
-		"a block is about one cluster, except cluster_state. Read the dashboard first (dashboard_read) to change an existing block. A refusal says the admitted values."
+		"multiples is one small curve per object (2 to 30 named objects, or the selection all whose objects beyond 30 are counted; never the window now) with scale shared or own; treemap is topics, the area is the measure and the colour the growth of the size over the window; " +
+		"topology is every broker of the cluster by rack: selection all, one broker measure; " +
+		"thread is the production and the reading of one topic or one group (selection names with exactly one name, window 1h, 24h or 7d, no measure); " +
+		"events is the chronicle of the cluster in five lanes (object cluster, window 24h, 7d or 15d, no measure, the selection is ignored); " +
+		"saturation is the time left before the disks are full (object broker, rack or host, a machine admitted for this form only; selection all, names or pattern; window now, no measure); " +
+		"a block is about one cluster, except cluster_state. " +
+		"The selection all is only for multiples, topology and saturation; bars, line and heat take names, top or pattern; treemap, like multiples, never takes the window now. " +
+		"Size: without w and h, a new block takes its default size, or the largest that fits down to its smallest; on a full dashboard (12 columns, 16 rows) the other blocks are shortened, down to their smallest height, to make room; a refusal \"no room\" means that was not enough: remove a block or make one narrower. Give w and h only when the person asks for a size: it is kept when shortening the other blocks makes room for it, else the block takes the largest smaller size that fits; say so to the person when placed is smaller than asked. The answer gives placed (col, row, w, h) and shortened (the blocks shortened, with their new h). " +
+		"Without col and row (both or neither), a new block takes the first free place and a replaced block keeps its cell. Read the dashboard first (dashboard_read) to change an existing block. A refusal says the admitted values."
 }
 
 func dashboardSetParams() map[string]any {
 	sel := map[string]any{
-		"type": "object", "description": "Which objects: mode names (names, 12 at most), pattern (a prefix and a trailing *), top (n objects ranked by the measure by), readers (of: the topics whose consumer groups are wanted).",
+		"type": "object", "description": "Which objects: mode names (names, 12 at most), all (every broker or every rack of the cluster), pattern (a prefix and a trailing *), top (n objects ranked by the measure by), readers (of: the topics whose consumer groups are wanted).",
 		"properties": map[string]any{
 			"mode":    enum("How the objects are chosen.", dashboard.Selections...),
 			"names":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "For names."},
@@ -186,17 +297,20 @@ func dashboardSetParams() map[string]any {
 		"id":        prop("string", "Id of the block; to replace a block, its id; a new one when left out."),
 		"form":      enum("How the block is drawn.", formNames()...),
 		"title":     prop("string", "Plain text, 60 characters at most."),
-		"w":         prop("integer", "Width in cells; the default of the form when left out."),
-		"h":         prop("integer", "Height in cells; the default of the form when left out."),
+		"w":         prop("integer", "Width in cells; the default of the form when left out (the current one for a block replaced)."),
+		"h":         prop("integer", "Height in cells; the default of the form when left out (the current one for a block replaced)."),
+		"col":       prop("integer", "Column of the top left corner, from 0 to 12 minus the width of the block; give col and row together or neither."),
+		"row":       prop("integer", "Row of the top left corner, from 0 to 15; give col and row together or neither."),
 		"clusters":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ids of the cluster (one, except for cluster_state)."},
 		"object":    enum("The kind of object shown.", dashboard.Objects...),
 		"selection": sel,
-		"measure":   enum("The measure; left out for the forms flow and cluster_state, which have none.", measureNames()...),
+		"measure":   enum("The measure; left out for the forms flow, cluster_state, thread, events and saturation, which have none.", measureNames()...),
 		"reduce":    enum("each: one per object; sum or max: fold the selection into one.", dashboard.Reduces...),
 		"window":    enum("The period.", dashboard.Windows...),
+		"scale":     enum("Form multiples only: shared (one scale for all the curves, the default) or own (one per curve).", "shared", "own"),
 	})
 	return object([]string{"block"}, map[string]any{
-		"cluster": prop("string", "Id of the cluster whose dashboard is changed; the global dashboard when left out."),
-		"block":   block,
+		"board": boardProp,
+		"block": block,
 	})
 }

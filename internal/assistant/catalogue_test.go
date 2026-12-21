@@ -207,11 +207,11 @@ func TestReadTools(t *testing.T) {
 		// The dashboard of the person, in the order of the catalogue: set_block makes s1, move, resize and remove use it,
 		// undo puts it back (tools_dashboard_test.go tests each one).
 		"dashboard_read":      `{}`,
-		"dashboard_set_block": `{"cluster":"demo","block":{"id":"s1","form":"indicator","clusters":["demo"],"object":"cluster","selection":{"mode":"names","names":["demo"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`,
-		"dashboard_move":      `{"cluster":"demo","block_id":"s1","to":0}`,
-		"dashboard_resize":    `{"cluster":"demo","block_id":"s1","w":3,"h":1}`,
-		"dashboard_remove":    `{"cluster":"demo","block_id":"s1"}`,
-		"dashboard_undo":      `{"cluster":"demo"}`,
+		"dashboard_set_block": `{"board":"demo","block":{"id":"s1","form":"indicator","clusters":["demo"],"object":"cluster","selection":{"mode":"names","names":["demo"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`,
+		"dashboard_move":      `{"board":"demo","block_id":"s1","col":0,"row":0}`,
+		"dashboard_resize":    `{"board":"demo","block_id":"s1","w":3,"h":1}`,
+		"dashboard_remove":    `{"board":"demo","block_id":"s1"}`,
+		"dashboard_undo":      `{"board":"demo"}`,
 
 		// Koncierge itself: its health.
 		"koncierge_health": `{}`, "koncierge_rights": `{}`, "audit": `{"nature":"actions","limit":5}`,

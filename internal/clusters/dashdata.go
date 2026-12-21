@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"koncierge/internal/api"
+	"koncierge/internal/auth"
 	"koncierge/internal/collector"
 	"koncierge/internal/dashboard"
 	"koncierge/internal/diag"
@@ -23,8 +24,41 @@ type dataObject struct {
 	Trend  *float64      `json:"trend,omitempty"`
 	Points *[]CurvePoint `json:"points,omitempty"`
 	Gone   bool          `json:"gone,omitempty"`
+	// Of is, for an indicator folded on the maximum, the name of the object that holds it (a "top 1" has one object: it is named too).
+	Of string `json:"of,omitempty"`
 	// LastAt is the date, Unix ms, of the last point of a series whose object has left the topology.
 	LastAt int64 `json:"last_at,omitempty"`
+	// Group is the rack of a broker of the form topology.
+	Group string `json:"group,omitempty"`
+	// Growth is the growth of the size of a topic over the window, the colour of the form treemap.
+	Growth *float64 `json:"growth,omitempty"`
+	// Share is the share of the object in the total of the cluster for the measure.
+	Share *float64 `json:"share,omitempty"`
+	// Level is the level of alert of the object (the form topology).
+	Level string `json:"level,omitempty"`
+	// Lost says that the broker is lost (the form topology).
+	Lost bool `json:"lost,omitempty"`
+	// Item is the mount point of a machine disk (the form saturation).
+	Item string `json:"item,omitempty"`
+	// DaysLeft, FullAt and Status are the projection of a disk of the form saturation: days left, date it is full (Unix ms),
+	// and full_in or insufficient_history.
+	DaysLeft *float64 `json:"days_left,omitempty"`
+	FullAt   int64    `json:"full_at,omitempty"`
+	Status   string   `json:"status,omitempty"`
+}
+
+// dataRack is a rack of the form topology: its brokers by name, and the value of its measure when it has one.
+type dataRack struct {
+	Name     string   `json:"name"`
+	Machines []string `json:"machines"`
+	Brokers  int      `json:"brokers"`
+	Value    *float64 `json:"value,omitempty"`
+}
+
+// dataOthers folds the objects a form keeps out of its drawing: how many, and their value summed.
+type dataOthers struct {
+	Count int     `json:"count"`
+	Value float64 `json:"value"`
 }
 
 // blockData is the answer of the data route of a block.
@@ -43,6 +77,14 @@ type blockData struct {
 	Heat *dashHeatData `json:"heat,omitempty"`
 	// Clusters is one line per cluster of a block of the form cluster_state, in the order of the block.
 	Clusters []clusterRow `json:"clusters,omitempty"`
+	// Racks is the racks of a block of the form topology, with their machines.
+	Racks []dataRack `json:"racks,omitempty"`
+	// Others is what the form treemap folds into its "others" cell.
+	Others *dataOthers `json:"others,omitempty"`
+	// Thread, Events and Saturation are the answers of the forms of the same names.
+	Thread     *threadAnswer     `json:"thread,omitempty"`
+	Events     *eventsAnswer     `json:"events,omitempty"`
+	Saturation *saturationAnswer `json:"saturation,omitempty"`
 }
 
 // dashHeatCols is the number of columns of a heat grid, whatever the window.
@@ -142,7 +184,8 @@ func (h *handlers) dashboardData(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out, err := h.blockData(r.Context(), b)
+	see := h.s.User(r).RoleOn(b.Clusters[0]) == auth.RoleOperator
+	out, err := h.blockData(r.Context(), b, see)
 	if err != nil {
 		h.s.Fail(w, r, err)
 		return
@@ -175,7 +218,8 @@ func (h *handlers) clusterStateData(w http.ResponseWriter, r *http.Request, b da
 	api.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData, error) {
+// blockData answers a block; see says that the caller is an operator of the cluster of the block (it shows the gestures).
+func (h *handlers) blockData(ctx context.Context, b dashboard.Block, see bool) (blockData, error) {
 	out := blockData{Form: b.Form, Objects: []dataObject{}}
 	c, ok := h.reg.Get(b.Clusters[0])
 	if !ok {
@@ -186,12 +230,19 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData,
 		out.At = m.At
 	}
 	switch b.Form {
-	case "indicator", "line", "bars", "flow", "heat":
+	case "indicator", "line", "bars", "flow", "heat", "multiples", "treemap", "topology", "thread", "events", "saturation":
 	default:
 		return out, notYet("the form " + b.Form)
 	}
-	if b.Form == "flow" {
+	switch b.Form {
+	case "flow":
 		return h.flowData(ctx, c, b, out)
+	case "thread":
+		return h.threadData(ctx, c, b, see, out)
+	case "events":
+		return h.eventsData(ctx, c, b, see, out)
+	case "saturation":
+		return h.saturationData(ctx, c, b, see, out)
 	}
 	if b.Object == dashboard.ObjCluster {
 		if b.Form != "indicator" {
@@ -219,6 +270,14 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData,
 	names, gone, _, err := h.resolveRender(ctx, b)
 	if err != nil {
 		return out, api.BadRequest(err.Error())
+	}
+	switch b.Form {
+	case "multiples":
+		return h.multiplesData(ctx, c, b, m, names, gone, out)
+	case "treemap":
+		return h.treemapData(ctx, c, b, m, names, gone, out)
+	case "topology":
+		return h.topologyData(ctx, c, b, m, names, gone, out)
 	}
 	if names, out.More, err = h.capNames(ctx, c, b, names); err != nil {
 		return out, err
@@ -259,7 +318,7 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData,
 	}
 	// pts are the series of the block by name of object (or "sum" or "max"), when the measure keeps one.
 	var pts map[string][]CurvePoint
-	if canCurve && b.Form != "bars" && len(names) > 0 {
+	if canCurve && len(names) > 0 {
 		if grouped {
 			pts = map[string][]CurvePoint{}
 			for _, n := range names {
@@ -317,11 +376,14 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData,
 		o := dataObject{Name: b.Reduce}
 		for _, n := range names {
 			if x, ok := vals[n]; ok {
+				if b.Reduce == "max" && (o.Value == nil || x > *o.Value) {
+					o.Of = n
+				}
 				o.setValue(foldOf(b.Reduce, o.Value, x))
 			}
 		}
-		if canCurve && b.Form != "bars" {
-			o.withPoints(pts[b.Reduce])
+		if canCurve {
+			o.withPoints(thinPoints(b.Form == "bars", pts[b.Reduce]))
 		}
 		out.Objects = append(out.Objects, o)
 		return out, nil
@@ -331,8 +393,8 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData,
 		if x, ok := vals[n]; ok && !o.Gone { // a gone object keeps no value, only the date of its last point
 			o.setValue(x)
 		}
-		if canCurve && b.Form != "bars" {
-			o.withPoints(ptsOf(n))
+		if canCurve {
+			o.withPoints(thinPoints(b.Form == "bars", ptsOf(n)))
 		}
 		if o.Gone && canCurve {
 			if o.LastAt, err = h.lastAt(ctx, c, m, n, now); err != nil {
@@ -356,6 +418,23 @@ func (h *handlers) blockData(ctx context.Context, b dashboard.Block) (blockData,
 		}
 	}
 	return out, nil
+}
+
+// dashBarPoints is the most points a bar keeps for its small curve.
+const dashBarPoints = 24
+
+// thinPoints keeps one point out of N so that at most dashBarPoints remain, the last one always; p as is when on is false.
+func thinPoints(on bool, p []CurvePoint) []CurvePoint {
+	if !on || len(p) <= dashBarPoints {
+		return p
+	}
+	n := (len(p) + dashBarPoints - 1) / dashBarPoints
+	out := make([]CurvePoint, 0, dashBarPoints)
+	for i := len(p) - 1; i >= 0 && len(out) < dashBarPoints; i -= n { // from the end, so the last is kept
+		out = append(out, p[i])
+	}
+	slices.Reverse(out)
+	return out
 }
 
 func seriesKey(m dashboard.Measure, name string) string {

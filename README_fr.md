@@ -71,8 +71,9 @@ consumer group, un broker, un rack et une machine.
 
 <p align="center"><img src="docs/assets/assistant-fr.gif" width="360" alt="L'assistant répond à une question avec les chiffres du cluster et un graphique"></p>
 
-**Un tableau à vous.** Dites ce que vous voulez surveiller, au clavier ou à la voix : l'assistant compose la page avec les
-mêmes dessins, bloc par bloc, et chacune de ses écritures s'annule. [Mon tableau](docs/fr/4-use/dashboard.md) dit comment.
+**Un tableau à vous.** Dites ce que vous voulez surveiller, au clavier ou à la voix, puis déplacez et retaillez les blocs à la main.
+Douze dessins, dont les topics en treemap, les racks et leurs brokers, le fil d'un topic et les jours qui restent avant qu'un disque soit
+plein ; chaque changement s'annule. [Mon tableau](docs/fr/4-use/dashboard.md) dit comment.
 
 **Ce qui ne sert plus, ce qui a dévié.** [Ménage](docs/fr/4-use/operations/cleanup.md) liste les topics et les consumer groups sans signe de
 vie et dépose leur suppression en approbation ; [Contrôles](docs/fr/4-use/operations/config-checks.md) montre les réglages qui diffèrent du reste du cluster.
@@ -125,7 +126,7 @@ lance aussi Koncierge lui-même dans un conteneur : rien à installer d'autre qu
 
 ## État
 
-Version 0.54, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
+Version 0.55, une bêta, vérifiée par ses suites de tests (Go et interface) sur un simulateur et sur des labos Docker ; le dernier
 passage complet au banc de 12 brokers date de la version 0.34, celui de la suite d'interface entière de la version 0.54. Koncierge n'a pas encore tourné sur un cluster de production :
 [limites](docs/fr/1-understand/limits.md) dit ce qui reste à voir, et les [releases](https://github.com/gnocent/koncierge/releases)
 disent ce que chaque version a apporté.
@@ -133,7 +134,7 @@ disent ce que chaque version a apporté.
 ## La suite
 
 - Une courte vidéo par cas d'usage, tournée sur le labo.
-- Un tableau à vous plus riche : plus de sortes de dessins, et des blocs qui s'emboîtent mieux.
+- Des blocs ajoutés et modifiés depuis un menu, sans l'assistant, sur davantage de mesures déjà collectées, et quatre sortes de dessins de plus.
 
 Des versions petites et fréquentes. Vos retours sont bienvenus : les [discussions](https://github.com/gnocent/koncierge/discussions)
 pour les avis et les questions, les [issues](https://github.com/gnocent/koncierge/issues) pour les bugs.

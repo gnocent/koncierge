@@ -1,7 +1,7 @@
 // Unit tests of the pure parts of the dashboard page (count, placement): `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boardPath, countText, isStale, placeStyle, shouldOpen } from '../src/lib/dashboardPage.ts';
+import { boardPath, countText, isStale, placeStyle, shouldOpen, wallCell } from '../src/lib/dashboardPage.ts';
 import { en, fr } from '../src/lib/i18n/dashboard.ts';
 import type { Tr } from '../src/lib/dashboardDescribe.ts';
 import type { DashboardView } from '../src/lib/api/dashboard.ts';
@@ -27,21 +27,8 @@ test('placement reads layout, 0-based to CSS lines', () => {
   assert.equal(placeStyle(view, 2), '');
 });
 
-import { objectHref, sizeSteps, stepSize } from '../src/lib/dashboardPage.ts';
-import type { DashboardBlock, DashboardForm } from '../src/lib/api/dashboard.ts';
-
-const form: DashboardForm = { name: 'line', min: { w: 4, h: 2 }, default: { w: 6, h: 3 }, max: { w: 12, h: 4 } };
-
-test('size steps: min, default, max; at the bounds there is no step', () => {
-  assert.deepEqual(sizeSteps(form).map((s) => `${s.w}x${s.h}`), ['4x2', '6x3', '12x4']);
-  assert.deepEqual(stepSize(form, 6, 3, -1), { w: 4, h: 2 });
-  assert.deepEqual(stepSize(form, 6, 3, 1), { w: 12, h: 4 });
-  assert.equal(stepSize(form, 4, 2, -1), undefined);
-  assert.equal(stepSize(form, 12, 4, 1), undefined);
-  assert.deepEqual(stepSize(form, 5, 2, 1), { w: 6, h: 3 });
-  assert.deepEqual(sizeSteps({ ...form, min: form.default }).length, 2);
-  assert.equal(stepSize(undefined, 1, 1, 1), undefined);
-});
+import { objectHref, objectPath } from '../src/lib/dashboardPage.ts';
+import type { DashboardBlock } from '../src/lib/api/dashboard.ts';
 
 test('object link: one named object has its page, otherwise the cluster', () => {
   const b = (object: string, names: string[]) => ({ object, selection: { mode: 'names', names } }) as unknown as DashboardBlock;
@@ -69,4 +56,24 @@ test('board path and when the assistant opens it', () => {
 test('isStale ignores only an answer older than the last asked', () => {
   assert.equal(isStale(1, 2), true);
   assert.equal(isStale(2, 2), false);
+});
+
+test('wallCell: the largest square cell that fits the wall, rows and gaps included', () => {
+  assert.equal(wallCell(1920, 1080, 6, 8), 152); // the width limits: (1920 - 88) / 12
+  assert.equal(wallCell(1920, 1080, 13, 8), 75); // the height limits: (1080 - 96) / 13
+  assert.equal(wallCell(1920, 1080, 16, 8), 60);
+  assert.equal(wallCell(1920, 1080, 0, 8), 152); // no row: fills the width
+  assert.equal(wallCell(100, 50, 40, 8), 0); // never negative
+});
+
+test('object link of the forms thread, events and saturation', () => {
+  const b = (form: string, object: string, mode: string, names: string[]) => ({ form, object, selection: { mode, names } }) as unknown as DashboardBlock;
+  assert.equal(objectHref(b('thread', 'topic', 'names', ['orders.paid']), 'p'), '/c/p/t/orders.paid');
+  assert.equal(objectHref(b('thread', 'group', 'names', ['billing']), 'p'), '/c/p/g/billing');
+  assert.equal(objectHref(b('events', 'cluster', 'all', []), 'p'), '/c/p/events');
+  assert.equal(objectHref(b('saturation', 'broker', 'names', ['3']), 'p'), '/c/p/b/3');
+  assert.equal(objectHref(b('saturation', 'rack', 'names', ['r1']), 'p'), '/c/p/rack/r1');
+  assert.equal(objectHref(b('saturation', 'host', 'names', ['m 1']), 'p'), '/c/p/m/m%201');
+  assert.equal(objectHref(b('saturation', 'host', 'all', []), 'p'), '/c/p');
+  assert.equal(objectPath('p', 'host', 'vm-a'), '/c/p/m/vm-a');
 });

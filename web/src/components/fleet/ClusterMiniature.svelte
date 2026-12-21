@@ -6,7 +6,8 @@
   import { num } from '../../lib/format';
   import { t } from '../../lib/i18n';
 
-  let { topology, rates, width = 300 }: { topology?: FleetTopology; rates?: FleetRates; width?: number } = $props();
+  // `gauges` (the dashboard): the disk gauges in gradient, a mark at the mean of the brokers measured, a ring around the brokers over `diskTarget`.
+  let { topology, rates, width = 300, gauges = false, diskTarget }: { topology?: FleetTopology; rates?: FleetRates; width?: number; gauges?: boolean; diskTarget?: number } = $props();
 
   const uid = Math.random().toString(36).slice(2, 8);
   const layout = $derived(topology ? layoutMiniature(topology, width) : undefined);
@@ -17,6 +18,12 @@
     const s = t('miniature.summary', { racks: topology.racks.length, brokers: layout.brokers, off: layout.offline });
     return produced === undefined && read === undefined ? s : `${s} ; ${t('miniature.rates', { produced: num(Math.round(produced ?? 0)), read: num(Math.round(read ?? 0)) })}`;
   });
+  // The mean of the disks of the brokers measured (online, with a reading above 0); undefined when none.
+  const meanDisk = $derived.by(() => {
+    const d = (topology?.racks ?? []).flatMap((r) => r.hosts.flatMap((h) => h.brokers.filter((b) => b.online && !!b.disk).map((b) => b.disk as number)));
+    return d.length ? d.reduce((a, b) => a + b, 0) / d.length : undefined;
+  });
+  const over = (disk?: number) => gauges && diskTarget !== undefined && diskTarget > 0 && disk !== undefined && disk > diskTarget;
   const ry = $derived(layout ? layout.flowY : 0);
   const wp = $derived(ribbonWidth(produced));
   const wr = $derived(ribbonWidth(read));
@@ -30,6 +37,11 @@
   {#if layout}
     <defs>
       <linearGradient id="fl{uid}" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" /><stop offset="1" stop-color="var(--accent-2)" /></linearGradient>
+      {#if gauges}
+        {#each ['ok', 'hot', 'full'] as const as k}
+          <linearGradient id="gd{k}{uid}" x1="0" x2="0" y1="1" y2="0"><stop offset="0" stop-color="color-mix(in srgb, {FILL[k]} 30%, var(--surface))" /><stop offset="1" stop-color={FILL[k]} /></linearGradient>
+        {/each}
+      {/if}
       <pattern id="hatch{uid}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="var(--surface-2)" /><rect width="1.6" height="4" fill="var(--muted)" opacity=".5" /></pattern>
     </defs>
     {#each layout.racks as r}
@@ -61,11 +73,13 @@
               {@const st = c.state ?? 'ok'}
               {@const bar = c.size >= 22 && st !== 'off' && c.disk !== undefined}
               <rect width={c.size} height={c.size} rx={Math.min(7, c.size / 4)} fill={st === 'off' ? `url(#hatch${uid})` : `color-mix(in srgb, ${FILL[st]} ${st === 'ok' ? 16 : 26}%, var(--surface))`} stroke={FILL[st]} stroke-width={st === 'ok' ? 1.1 : 1.8} stroke-dasharray={st === 'off' ? '3 2' : undefined} data-state={st} />
+              {#if st !== 'off' && over(c.disk)}<rect x="-1.8" y="-1.8" width={c.size + 3.6} height={c.size + 3.6} rx={Math.min(8, c.size / 4 + 1.8)} fill="none" stroke="var(--warn)" stroke-width="2.4" stroke-dasharray="5 2" data-testid="fleet-miniature-over" />{/if}
               {#if bar}
                 <rect x={c.size - 7} y="3" width="3.6" height={c.size - 6} rx="1.4" fill="var(--surface)" stroke={FILL[st]} stroke-opacity=".35" stroke-width=".7" />
-                <rect x={c.size - 7} y={c.size - 3 - (c.size - 6) * Math.min(1, (c.disk ?? 0) / 100)} width="3.6" height={(c.size - 6) * Math.min(1, (c.disk ?? 0) / 100)} rx="1.4" fill={FILL[st]} />
+                <rect x={c.size - 7} y={c.size - 3 - (c.size - 6) * Math.min(1, (c.disk ?? 0) / 100)} width="3.6" height={(c.size - 6) * Math.min(1, (c.disk ?? 0) / 100)} rx="1.4" fill={gauges ? `url(#gd${st}${uid})` : FILL[st]} />
+                {#if gauges && meanDisk !== undefined}<line x1={c.size - 8.4} x2={c.size - 2.2} y1={c.size - 3 - (c.size - 6) * Math.min(1, meanDisk / 100)} y2={c.size - 3 - (c.size - 6) * Math.min(1, meanDisk / 100)} stroke="var(--text)" stroke-width="1" data-testid="fleet-miniature-mean" />{/if}
               {:else if st !== 'off' && c.disk !== undefined && c.size < 14}
-                <rect x="2" y={c.size - 2 - (c.size - 4) * Math.min(1, c.disk / 100)} width={c.size - 4} height={(c.size - 4) * Math.min(1, c.disk / 100)} rx="1" fill={FILL[st]} opacity=".75" />
+                <rect x="2" y={c.size - 2 - (c.size - 4) * Math.min(1, c.disk / 100)} width={c.size - 4} height={(c.size - 4) * Math.min(1, c.disk / 100)} rx="1" fill={gauges ? `url(#gd${st}${uid})` : FILL[st]} opacity=".75" />
               {/if}
               {#if c.size >= 18}
                 <text x={bar ? (c.size - 7) / 2 : c.size / 2} y={c.size / 2 + 4} text-anchor="middle" class="id" style:fill={INK[st]}>{c.id}</text>

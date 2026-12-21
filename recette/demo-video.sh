@@ -151,6 +151,17 @@ for _ in $(seq 1 1800); do
 	sleep 1
 done
 caught || { echo "le rattrapage n'est pas fini après 30 minutes, voir $log" >&2; exit 1; }
+# Two notes written by ops, as an operator would write them, for the lane of the notes of the events of the board: one on the cluster,
+# two days ago, and a change declared on broker 7, eight days ago (the day it came back). A failure is said and does not stop the demo.
+csrf=$(curl -sf -b "$jar" "$api/session" | jq -r '.csrf // empty') # a write asks for the token of the session
+note() { # nature scope name hours-ago text
+	jq -n --arg nature "$1" --arg scope "$2" --arg name "$3" --argjson from "$(( ($(date +%s) - $4 * 3600) * 1000 ))" --arg text "$5" \
+		'{nature: $nature, scope: $scope, name: $name, from: $from, to: 0, text: $text}' |
+		curl -sf -o /dev/null -b "$jar" -X POST -H 'X-Requested-With: koncierge' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d @- \
+			"$api/clusters/kafka-prod-par1/annotations" || echo "note non posée ($2 $3), voir $log" >&2
+}
+note note cluster "" 48 "Fenêtre de maintenance réseau de la baie B, sans effet attendu sur les brokers."
+note change broker 7 206 "Disque de données remplacé avant le retour du broker."
 echo "prêt : $link (compte ops, mot de passe $pw ; données simulées, rien de réel). Rattrapage : $((SECONDS - started)) s. Ctrl-C arrête la démo et supprime $work."
 wait "$server" || true
 echo "koncierge s'est arrêté, voir $log" >&2

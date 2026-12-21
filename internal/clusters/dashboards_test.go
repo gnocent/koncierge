@@ -10,6 +10,7 @@ import (
 
 	"koncierge/internal/api"
 	"koncierge/internal/auth"
+	"koncierge/internal/store"
 )
 
 var (
@@ -27,10 +28,13 @@ func dashBlock(cluster string) map[string]any {
 type dashAnswer struct {
 	Version int64 `json:"version"`
 	Blocks  []struct {
-		ID string `json:"id"`
-		W  int    `json:"w"`
-		H  int    `json:"h"`
+		ID  string `json:"id"`
+		W   int    `json:"w"`
+		H   int    `json:"h"`
+		Col int    `json:"col"`
+		Row int    `json:"row"`
 	} `json:"blocks"`
+	Rows   int                      `json:"rows"`
 	Layout []struct{ Col, Row int } `json:"layout"`
 	Forms  []struct{ Name string }  `json:"forms"`
 }
@@ -78,7 +82,7 @@ func TestDashboardReaderWritesAndReads(t *testing.T) {
 		t.Fatalf("read: %d %+v", code, a)
 	}
 	r.putBlock(dashAlice, "b2", dashBlock("demo"))
-	if code, a, _ := r.dash(ctx, dashAlice, "POST", "/blocks/b2/move", map[string]int{"to": 0}); code != 200 || a.ids() != "b2,b1" {
+	if code, a, _ := r.dash(ctx, dashAlice, "POST", "/blocks/b2/move", map[string]int{"col": 0, "row": 0}); code != 200 || a.ids() != "b2,b1" {
 		t.Errorf("move: %d %s", code, a.ids())
 	}
 	if code, a, _ := r.dash(ctx, dashAlice, "POST", "/blocks/b2/resize", map[string]int{"w": 99, "h": 99}); code != 200 || a.Blocks[0].W != 6 || a.Blocks[0].H != 5 {
@@ -89,6 +93,188 @@ func TestDashboardReaderWritesAndReads(t *testing.T) {
 	}
 	if code, _, _ := r.dash(ctx, dashAlice, "DELETE", "/blocks/nope", nil); code != 404 {
 		t.Errorf("delete unknown: %d", code)
+	}
+}
+
+// cells lists "id@col,row" of the blocks, in the order of the view.
+func (a dashAnswer) cells() string {
+	var s []string
+	for _, b := range a.Blocks {
+		s = append(s, fmt.Sprintf("%s@%d,%d", b.ID, b.Col, b.Row))
+	}
+	return strings.Join(s, " ")
+}
+
+// sized is a bars block of a size given, on the cell given when col is not negative.
+func sized(w, h, col, row int) map[string]any {
+	b := dashBlock("demo")
+	b["w"], b["h"] = w, h
+	if col >= 0 {
+		b["col"], b["row"] = col, row
+	}
+	return b
+}
+
+func TestDashboardReadsSchema1AndWritesSchema2(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	st := r.server.Store()
+	raw := `{"schema":1,"blocks":[` + strings.Join([]string{
+		`{"id":"a","form":"bars","w":6,"h":3,"clusters":["demo"],"object":"topic","selection":{"mode":"names","names":["orders"]},"measure":"topic_size","reduce":"each","window":"now"}`,
+		`{"id":"b","form":"bars","w":6,"h":3,"clusters":["demo"],"object":"topic","selection":{"mode":"names","names":["orders"]},"measure":"topic_size","reduce":"each","window":"now"}`,
+		`{"id":"c","form":"bars","w":6,"h":3,"clusters":["demo"],"object":"topic","selection":{"mode":"names","names":["orders"]},"measure":"topic_size","reduce":"each","window":"now"}`,
+	}, ",") + `]}`
+	if _, err := st.UpdateDashboard(ctx, store.DashboardWrite{User: "alice", Scope: "demo", Actor: "alice", Source: "ui"}, func([]byte) ([]byte, error) { return []byte(raw), nil }); err != nil {
+		t.Fatal(err)
+	}
+	code, a, _ := r.dash(ctx, dashAlice, "GET", "", nil)
+	if code != 200 || a.cells() != "a@0,0 b@6,0 c@0,3" || len(a.Layout) != 3 || a.Layout[2].Row != 3 {
+		t.Fatalf("schema 1 read: %d %s %+v", code, a.cells(), a.Layout)
+	}
+	if v, _ := st.CurrentDashboard(ctx, "alice", "demo"); !strings.Contains(string(v.Doc), `"schema":1`) {
+		t.Errorf("a read must not write: %s", v.Doc)
+	}
+	if code := r.putBlock(dashAlice, "d", sized(6, 3, -1, 0)); code != 200 {
+		t.Fatalf("put: %d", code)
+	}
+	if v, _ := st.CurrentDashboard(ctx, "alice", "demo"); !strings.Contains(string(v.Doc), `"schema":2`) || !strings.Contains(string(v.Doc), `"col":6`) {
+		t.Errorf("the write is in schema 2 with its cells: %s", v.Doc)
+	}
+}
+
+func TestDashboardPutWithAndWithoutACell(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(4, 2, 2, 3))
+	_, a, _ := r.dash(ctx, dashAlice, "GET", "", nil)
+	if a.cells() != "a@2,0" {
+		t.Errorf("a cell asked on an empty board settles up: %s", a.cells())
+	}
+	r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(4, 2, -1, 0)) // no cell: the first free one
+	if _, a, _ = r.dash(ctx, dashAlice, "GET", "", nil); a.cells() != "a@2,0 b@6,0" {
+		t.Errorf("first free cell (0 would overlap a): %s", a.cells())
+	}
+	if code, _, body := r.dash(ctx, dashAlice, "PUT", "/blocks/half", func() map[string]any { b := sized(4, 2, -1, 0); b["col"] = 1; return b }()); code != 400 || !strings.Contains(body, "col and row go together") {
+		t.Errorf("col without row: %d %s", code, body)
+	}
+	if code, _, body := r.dash(ctx, dashAlice, "PUT", "/blocks/out", sized(4, 2, 10, 0)); code != 400 || !strings.Contains(body, "outside the grid") {
+		t.Errorf("outside the grid: %d %s", code, body)
+	}
+}
+
+func TestDashboardPutOfAnExistingBlockKeepsItsCell(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(6, 3, 0, 0))
+	r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 3, 6, 0))
+	again := sized(6, 3, -1, 0)
+	again["title"] = "renamed"
+	code, a, body := r.dash(ctx, dashAlice, "PUT", "/blocks/b", again)
+	if code != 200 || a.cells() != "a@0,0 b@6,0" {
+		t.Errorf("same size, no cell: %d %s %s", code, a.cells(), body)
+	}
+	nosize := dashBlock("demo")
+	if code, a, _ = r.dash(ctx, dashAlice, "PUT", "/blocks/b", nosize); code != 200 || a.Blocks[1].W != 6 || a.Blocks[1].H != 3 || a.cells() != "a@0,0 b@6,0" {
+		t.Errorf("no size: it keeps its own: %d %+v", code, a.Blocks)
+	}
+	if code, a, _ = r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 3, 0, 3)); code != 200 || a.cells() != "a@0,0 b@0,3" {
+		t.Errorf("a cell given moves it: %d %s", code, a.cells())
+	}
+}
+
+func TestDashboardRowsComeFromTheCells(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	ind := func(col, row int) map[string]any {
+		return map[string]any{"form": "indicator", "clusters": []string{"demo"}, "object": "topic", "w": 2, "h": 1, "col": col, "row": row,
+			"selection": map[string]any{"mode": "names", "names": []string{"orders"}}, "measure": "topic_size", "reduce": "each", "window": "now"}
+	}
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", ind(0, 0))
+	code, a, body := r.dash(ctx, dashAlice, "PUT", "/blocks/b", ind(0, 1))
+	if code != 200 || a.Rows != 2 || a.cells() != "a@0,0 b@0,1" {
+		t.Errorf("two 1-row blocks one above the other: %d rows=%d %s %s", code, a.Rows, a.cells(), body)
+	}
+}
+
+func TestDashboardDeletePacksTheBlocksBelow(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(6, 3, 0, 0))
+	r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 3, 0, 3))
+	if code, a, _ := r.dash(ctx, dashAlice, "DELETE", "/blocks/a", nil); code != 200 || a.cells() != "b@0,0" {
+		t.Errorf("delete: %d %s", code, a.cells())
+	}
+}
+
+func TestDashboardMoveBySizeAndCell(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(6, 3, 0, 0))
+	r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 3, 6, 0))
+	if code, a, body := r.dash(ctx, dashAlice, "POST", "/blocks/b/move", map[string]int{"col": 0, "row": 0}); code != 200 || a.cells() != "b@0,0 a@0,3" {
+		t.Errorf("move by cell: %d %s %s", code, a.cells(), body)
+	}
+	if code, _, _ := r.dash(ctx, dashAlice, "POST", "/blocks/a/move", map[string]int{"to": 0}); code != 400 {
+		t.Errorf("to alone: %d", code)
+	}
+	if code, _, _ := r.dash(ctx, dashAlice, "POST", "/blocks/a/move", map[string]int{"col": 0}); code != 400 {
+		t.Errorf("col alone: %d", code)
+	}
+	if code, _, _ := r.dash(ctx, dashAlice, "POST", "/blocks/a/move", map[string]int{}); code != 400 {
+		t.Errorf("nothing: %d", code)
+	}
+	if code, _, _ := r.dash(ctx, dashAlice, "POST", "/blocks/nope/move", map[string]int{"col": 0, "row": 0}); code != 404 {
+		t.Errorf("unknown: %d", code)
+	}
+	if code, _, body := r.dash(ctx, dashAlice, "POST", "/blocks/a/move", map[string]int{"col": 7, "row": 0}); code != 400 || !strings.Contains(body, "outside the grid") {
+		t.Errorf("out of the grid: %d %s", code, body)
+	}
+}
+
+func TestDashboardMoveRefusesRow16AndUndoRestores(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(6, 3, 0, 0))
+	r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 3, 6, 0))
+	if code, _, body := r.dash(ctx, dashAlice, "POST", "/blocks/a/move", map[string]int{"col": 0, "row": 16}); code != 400 || !strings.Contains(body, "rows go from 0 to 15") {
+		t.Errorf("row 16: %d %s", code, body)
+	}
+	_, before, _ := r.dash(ctx, dashAlice, "GET", "", nil)
+	if code, a, _ := r.dash(ctx, dashAlice, "POST", "/blocks/b/move", map[string]int{"col": 0, "row": 0}); code != 200 || a.cells() == before.cells() {
+		t.Fatalf("move: %d %s", code, a.cells())
+	}
+	if code, a, _ := r.dash(ctx, dashAlice, "POST", "/undo", nil); code != 200 || a.cells() != before.cells() {
+		t.Errorf("undo: %d %s, want %s", code, a.cells(), before.cells())
+	}
+}
+
+func TestDashboardGestureWithoutChangeWritesNothing(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(6, 3, 0, 0))
+	_, before, _ := r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 3, 6, 0))
+	code, a, _ := r.dash(ctx, dashAlice, "POST", "/blocks/b/move", map[string]int{"col": 6, "row": 0})
+	if code != 200 || a.Version != before.Version || a.cells() != before.cells() {
+		t.Errorf("move on its own cell: %d version %d, was %d", code, a.Version, before.Version)
+	}
+	// the one undo still undoes the last real change: the addition of b
+	if code, u, _ := r.dash(ctx, dashAlice, "POST", "/undo", nil); code != 200 || u.ids() != "a" {
+		t.Errorf("undo: %d %s", code, u.ids())
+	}
+}
+
+func TestDashboardResizeIsBroughtBackAndRowsAreCapped(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.dash(ctx, dashAlice, "PUT", "/blocks/a", sized(6, 5, 0, 0))
+	if code, a, body := r.dash(ctx, dashAlice, "POST", "/blocks/a/resize", map[string]int{"w": 99, "h": 99}); code != 200 || a.Blocks[0].W != 6 || a.Blocks[0].H != 5 {
+		t.Errorf("resize out of bounds: %d %+v %s", code, a.Blocks, body)
+	}
+	r.dash(ctx, dashAlice, "PUT", "/blocks/b", sized(6, 5, 0, 5))
+	r.dash(ctx, dashAlice, "PUT", "/blocks/c", sized(6, 5, 0, 10))
+	r.dash(ctx, dashAlice, "PUT", "/blocks/d", sized(6, 5, 6, 0))
+	if code, _, body := r.dash(ctx, dashAlice, "POST", "/blocks/d/move", map[string]int{"col": 0, "row": 0}); code != 400 || !strings.Contains(body, "16 rows") {
+		t.Errorf("the 17th row: %d %s", code, body)
 	}
 }
 
@@ -234,7 +420,7 @@ func TestDashboardGlobalVisibility(t *testing.T) {
 	if v.Blocks[0]["id"] != "ok" || v.Blocks[0]["inaccessible"] != nil {
 		t.Errorf("visible block: %v", v.Blocks[0])
 	}
-	if hid := v.Blocks[1]; hid["id"] != "hid" || hid["inaccessible"] != true || hid["form"] != "bars" || len(hid) != 5 {
+	if hid := v.Blocks[1]; hid["id"] != "hid" || hid["inaccessible"] != true || hid["form"] != "bars" || len(hid) != 7 || hid["col"] == nil || hid["row"] == nil {
 		t.Errorf("reduced block: %v", hid)
 	}
 	if red, _ := json.Marshal(v.Blocks[1]); strings.Contains(string(red), "secret") || strings.Contains(raw, "Hidden Name") {

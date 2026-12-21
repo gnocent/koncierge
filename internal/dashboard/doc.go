@@ -2,6 +2,9 @@
 // information to show and under which form, and the catalogue of what is allowed.
 package dashboard
 
+// SchemaCurrent is the schema of the documents written now: 2 stores the cell of each block (1 had none, see Upgrade).
+const SchemaCurrent = 2
+
 // Doc is a dashboard document.
 type Doc struct {
 	Schema int     `json:"schema"`
@@ -15,17 +18,20 @@ type Block struct {
 	Title    string    `json:"title"` // plain text, 60 runes at most
 	W        int       `json:"w"`     // in cells
 	H        int       `json:"h"`
+	Col      int       `json:"col"` // top-left cell on the grid, from 0 (schema 2)
+	Row      int       `json:"row"`
 	Clusters []string  `json:"clusters"` // one, except for the cluster_state form
 	Object   string    `json:"object"`   // cluster|broker|rack|topic|group
 	Select   Selection `json:"selection"`
 	Measure  string    `json:"measure"`
-	Reduce   string    `json:"reduce"` // each|sum|max
-	Window   string    `json:"window"` // now|1h|24h|7d|15d
+	Reduce   string    `json:"reduce"`          // each|sum|max
+	Window   string    `json:"window"`          // now|1h|24h|7d|15d
+	Scale    string    `json:"scale,omitempty"` // multiples only: shared (default, empty) or own
 }
 
 // Selection says which objects a block is about.
 type Selection struct {
-	Mode    string     `json:"mode"`              // names|pattern|top|readers
+	Mode    string     `json:"mode"`              // names|pattern|top|readers|all
 	Names   []string   `json:"names,omitempty"`   // 12 at most
 	Pattern string     `json:"pattern,omitempty"` // a prefix and a trailing * only
 	N       int        `json:"n,omitempty"`

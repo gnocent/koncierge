@@ -39,6 +39,7 @@ function selection(tr: Tr, b: DashboardBlock): string {
     const topics = sel.of ? raw(sel.of) : '';
     return topics ? tr.t('dashboard.desc.readersOf', { objects, topics }) : objects;
   }
+  if (sel.mode === 'all') return tr.t('dashboard.desc.all', { objects });
   const v = raw(sel);
   return v ? `${objects} ${tr.t(sel.mode === 'pattern' ? 'dashboard.desc.pattern' : 'dashboard.desc.names', sel.mode === 'pattern' ? { pattern: v } : { names: v })}` : objects;
 }
@@ -55,6 +56,15 @@ export function describe(b: DashboardBlock, tr: Tr): string {
   if (b.form === 'indicator') return '';
   if (b.form === 'cluster_state') return tr.t(b.clusters.length === 1 ? 'dashboard.desc.clusterStateOne' : 'dashboard.desc.clusterState', { n: b.clusters.length });
   const win = tr.t(`dashboard.window.${b.window}`);
+  // The new forms have no measure: their line is the phrase of the form, the object it follows and the window.
+  if (b.form === 'thread' || b.form === 'events' || b.form === 'saturation') {
+    const what = b.form === 'events' ? '' : raw(b.selection) || (b.selection.mode === 'all' ? plural(tr, b.object) : selection(tr, b));
+    return [tr.t(`dashboard.${b.form}.desc`), what, win].filter(Boolean).join(tr.t('dashboard.desc.join'));
+  }
+  if (b.form === 'multiples' || b.form === 'treemap' || b.form === 'topology') {
+    const m = tr.t(`dashboard.measure.${b.measure}`);
+    return [m, selection(tr, b), tr.t(`dashboard.${b.form}.desc`), win].join(tr.t('dashboard.desc.join'));
+  }
   let parts: string[];
   if (b.form === 'flow') {
     const v = raw(b.selection);
@@ -73,7 +83,12 @@ export function titleOf(b: DashboardBlock, tr: Tr): string {
   if (b.id === 'proposal-disk') return tr.t('dashboard.proposal.brokerDisk');
   if (b.id === 'proposal-growth') return tr.t('dashboard.proposal.growingTopics');
   if (b.form === 'cluster_state') return tr.t('dashboard.title.clusterState');
+  // No measure here: events comes before the cluster object (its object is the cluster).
+  if (b.form === 'events') return tr.t('dashboard.events.title', { cluster: b.clusters.join(', ') });
+  if (b.form === 'thread') return tr.t('dashboard.thread.title', { name: raw(b.selection) });
+  if (b.form === 'saturation') return tr.t(b.object === 'host' ? 'dashboard.saturation.title.host' : b.object === 'rack' ? 'dashboard.saturation.title.rack' : 'dashboard.saturation.title', { cluster: b.clusters.join(', ') });
   if (b.object === 'cluster') return [tr.t(`dashboard.measure.${b.measure}`), b.clusters.join(', ')].join(tr.t('dashboard.desc.join'));
+  if (b.form === 'multiples' || b.form === 'treemap' || b.form === 'topology') return tr.t(`dashboard.${b.form}.title`, { measure: tr.t(`dashboard.measure.${b.measure}`), objects: plural(tr, b.object) });
   if (b.selection.mode === 'top') return selection(tr, b);
   return [tr.t(`dashboard.measure.${b.measure}`), selection(tr, b)].join(tr.t('dashboard.desc.join'));
 }

@@ -98,3 +98,55 @@ test('planLabels: a column that fits keeps every label', async () => {
   assert.equal(p.more, 0);
   assert.equal(p.y.size, 3);
 });
+
+test('a tiny ribbon next to a big one keeps 4 px, and a node is its bar plus its ribbons', () => {
+  const f = flow({
+    topics: [node('t:a', 'topic', 1000), node('t:b', 'topic', 1)],
+    groups: [node('g:x', 'group', 1000), node('g:y', 'group', 1)],
+    links: [link('t:a', 'g:x', 1000), link('t:a', 'g:y', 1), link('t:b', 'g:x', 2), link('t:b', 'g:y', 0)],
+  });
+  const p = placeColumns(flowColumns(f), 300, 0, 200);
+  const w = (s: string, t: string) => p.ribbons.find((r) => r.source === s && r.target === t)?.width as number;
+  assert.ok(w('t:a', 'g:y') >= 4 - 1e-9 && w('t:b', 'g:y') >= 4 - 1e-9);
+  assert.ok(w('t:a', 'g:x') > w('t:b', 'g:x') && w('t:b', 'g:x') >= w('t:a', 'g:y'), 'the order of the thicknesses is kept');
+  for (const n of p.nodes) {
+    const mine = p.ribbons.filter((r) => (n.side === 'topic' ? r.source : r.target) === n.node.id).reduce((s, r) => s + r.width, 0);
+    const bar = n.h - mine;
+    assert.ok(bar >= 1 - 1e-9 && bar <= 6 + 1e-9, `${n.node.id}: bar ${bar}`);
+  }
+  assert.ok(p.nodes.every((n) => n.y + n.h <= 300 + 1e-6));
+});
+
+test('little room and many ribbons: the floor shrinks and nothing goes past the height', () => {
+  const ts = Array.from({ length: 6 }, (_, i) => node(`t:${i}`, 'topic', 100 - i));
+  const gs = Array.from({ length: 6 }, (_, i) => node(`g:${i}`, 'group', 50 - i));
+  const links = ts.flatMap((t, i) => gs.map((g, j) => link(t.id, g.id, i === 0 && j === 0 ? 5000 : 1 + j)));
+  for (const height of [60, 100, 160]) {
+    const p = placeColumns(flowColumns(flow({ topics: ts, groups: gs, links })), height, 0, 200);
+    assert.equal(p.ribbons.length, 36);
+    assert.ok(p.ribbons.every((r) => r.width > 0));
+    for (const side of ['topic', 'group']) {
+      const col = p.nodes.filter((n) => n.side === side);
+      const last = col[col.length - 1];
+      assert.ok(last.y + last.h <= height + 1e-6, `${side} at ${height}: ${last.y + last.h}`);
+    }
+  }
+});
+
+test('legend: a fourth pastille « à l\'arrêt » only when a group of the flow is stopped', async () => {
+  const { groupStopped, legendChips, legendLevel } = await import('../src/lib/flowColumns.ts');
+  const words = ['faible', 'avertissement', 'critique'];
+  const live = { ...node('g:a', 'group', 5), group_state: 'Stable', members: 3 };
+  const empty = { ...node('g:b', 'group', 0), group_state: 'Empty' };
+  const noMember = { ...node('g:c', 'group', 0), group_state: 'PreparingRebalance' };
+  assert.equal(groupStopped(live), false);
+  assert.equal(groupStopped(empty), true);
+  assert.equal(groupStopped(noMember), true);
+  assert.equal(groupStopped({ ...node('g:d', 'group', 0), group_state: 'Dead', members: 2 }), true);
+  assert.equal(groupStopped(node('f:x', 'group', 0)), false); // no state of Kafka: not said stopped
+  assert.deepEqual(legendChips(words, "à l'arrêt", [live]), words);
+  assert.deepEqual(legendChips(words, "à l'arrêt", [live, empty]), [...words, "à l'arrêt"]);
+  const text = 'épaisseur = débit lu (msg/s) · couleur = retard du groupe :';
+  assert.ok(legendLevel(400, text, [...words, "à l'arrêt"]) >= legendLevel(400, text, words));
+  assert.equal(legendLevel(900, text, [...words, "à l'arrêt"]), 0);
+});

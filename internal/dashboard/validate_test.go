@@ -51,7 +51,6 @@ func TestBlockRefusals(t *testing.T) {
 	for i := range full {
 		full[i] = Block{ID: string(rune('a' + i)), W: 1, H: 1}
 	}
-	tall := []Block{{ID: "x", W: 12, H: 8}, {ID: "y", W: 12, H: 8}}
 	cases := []struct {
 		name   string
 		mod    func(b *Block)
@@ -82,7 +81,6 @@ func TestBlockRefusals(t *testing.T) {
 		{"readers without Of", func(b *Block) { b.Select = Selection{Mode: "readers"} }, nil, nil, "needs Of"},
 		{"too many objects", func(b *Block) { b.Select = names("a", "b") }, func(c *Check) { c.Count = func(Block) (int, bool, error) { return 9, true, nil } }, nil, "takes 1 to 4"},
 		{"too many blocks", nil, nil, full, "already has 12 blocks"},
-		{"too high", nil, func(c *Check) { c.Count = func(Block) (int, bool, error) { return 1, true, nil } }, tall, "would be"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,5 +194,107 @@ func TestUnknownNamesListValues(t *testing.T) {
 	b.Form = "pie"
 	if _, err := okCheck().Block(b, nil); err == nil || !strings.Contains(err.Error(), "indicator, line") {
 		t.Errorf("form: %v", err)
+	}
+}
+
+func TestCheckCells(t *testing.T) {
+	c := func(id string, w, h, col, row int) Block { return Block{ID: id, W: w, H: h, Col: col, Row: row} }
+	var twelve []Block
+	for i := range 13 {
+		twelve = append(twelve, c(string(rune('a'+i)), 2, 1, (i%6)*2, i/6))
+	}
+	cases := []struct {
+		name   string
+		blocks []Block
+		want   string // part of the error; "" when valid
+	}{
+		{"valid", []Block{c("a", 4, 2, 0, 0), c("b", 8, 2, 4, 0), c("c", 12, 14, 0, 2)}, ""},
+		{"empty", nil, ""},
+		{"13 blocks", twelve, "12 blocks"},
+		{"same id", []Block{c("a", 2, 1, 0, 0), c("a", 2, 1, 2, 0)}, "already used"},
+		{"past the right edge", []Block{c("a", 4, 1, 9, 0)}, "outside the grid"},
+		{"negative column", []Block{c("a", 4, 1, -1, 0)}, "outside the grid"},
+		{"negative row", []Block{c("a", 4, 1, 0, -1)}, "outside the grid"},
+		{"overlap", []Block{c("a", 4, 2, 0, 0), c("b", 4, 2, 2, 1)}, "overlap"},
+		{"17 rows", []Block{c("a", 4, 2, 0, 15)}, "17 rows"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckCells(tc.blocks)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("%v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAllSelectionAndNewForms(t *testing.T) {
+	all := Selection{Mode: "all"}
+	topo := Block{ID: "t", Form: "topology", Clusters: []string{"prod"}, Object: ObjBroker, Select: all, Measure: "broker_disk", Reduce: "each", Window: "now"}
+	mult := Block{ID: "m", Form: "multiples", Clusters: []string{"prod"}, Object: ObjRack, Select: all, Measure: "rack_disk", Reduce: "each", Window: "24h"}
+	tree := Block{ID: "r", Form: "treemap", Clusters: []string{"prod"}, Object: ObjTopic, Select: Selection{Mode: "top", N: 10, By: "topic_size"}, Measure: "topic_size", Reduce: "each", Window: "24h"}
+	c := okCheck()
+	c.Count = func(Block) (int, bool, error) { t.Error("an all selection is not counted"); return 0, false, nil }
+	for _, b := range []Block{topo, mult} {
+		got, err := c.Block(b, nil)
+		if err != nil || got.W != 6 || got.H != 3 {
+			t.Errorf("%s: %dx%d %v", b.Form, got.W, got.H, err)
+		}
+	}
+	if _, err := okCheck().Block(tree, nil); err != nil {
+		t.Errorf("treemap: %v", err)
+	}
+	cases := []struct {
+		name string
+		b    Block
+		want string
+	}{
+		{"all on bars", func() Block { b := okBars(); b.Object, b.Measure, b.Select = ObjBroker, "broker_disk", all; return b }(), "for multiples, topology and saturation"},
+		{"all on topics", func() Block { b := mult; b.Object, b.Measure = ObjTopic, "topic_size"; return b }(), "every broker, rack or host"},
+		{"topology by names", func() Block { b := topo; b.Select = names("1"); return b }(), "use the selection all"},
+		{"topology of racks", func() Block { b := topo; b.Object, b.Measure = ObjRack, "rack_disk"; return b }(), "takes brokers"},
+		{"treemap of brokers", func() Block {
+			b := tree
+			b.Object, b.Measure = ObjBroker, "broker_disk"
+			b.Select = names("1", "2")
+			return b
+		}(), "treemap takes topics"},
+		{"treemap now", func() Block { b := tree; b.Window = "now"; return b }(), "series over time"},
+		{"multiples sum", func() Block { b := mult; b.Reduce = "sum"; return b }(), "does not take sum"},
+		{"scale on line", func() Block {
+			b := Block{ID: "l", Form: "line", Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a"), Measure: "topic_size", Window: "24h"}
+			b.Scale = "own"
+			return b
+		}(), "only multiples"},
+		{"thread without a name", Block{ID: "t", Form: "thread", Clusters: []string{"prod"}, Object: ObjTopic, Select: Selection{Mode: "pattern", Pattern: "a*"}, Window: "24h"}, "exactly one name"},
+		{"thread of two", Block{ID: "t", Form: "thread", Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a", "b"), Window: "24h"}, "exactly one name"},
+		{"events on a topic", Block{ID: "e", Form: "events", Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a"), Window: "24h"}, "events takes the cluster"},
+		{"saturation top", Block{ID: "s", Form: "saturation", Clusters: []string{"prod"}, Object: ObjBroker, Select: Selection{Mode: "top", N: 3, By: "broker_disk"}, Window: "now"}, "saturation takes the selection"},
+		{"unknown scale", func() Block { b := mult; b.Scale = "big"; return b }(), "unknown scale"},
+	}
+	for _, tc := range cases {
+		if _, err := okCheck().Block(tc.b, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+	}
+	for _, b := range []Block{
+		{ID: "t", Form: "thread", Clusters: []string{"prod"}, Object: ObjGroup, Select: names("g"), Window: "7d"},
+		{ID: "e", Form: "events", Clusters: []string{"prod"}, Object: ObjCluster, Window: "15d"},
+		{ID: "s1", Form: "saturation", Clusters: []string{"prod"}, Object: ObjBroker, Select: all, Window: "now"},
+		{ID: "s2", Form: "saturation", Clusters: []string{"prod"}, Object: ObjRack, Select: names("r1"), Window: "now"},
+		{ID: "s3", Form: "saturation", Clusters: []string{"prod"}, Object: ObjBroker, Select: Selection{Mode: "pattern", Pattern: "1*"}, Window: "now"},
+	} {
+		c := okCheck()
+		c.Count = func(Block) (int, bool, error) { return 1, true, nil }
+		if _, err := c.Block(b, nil); err != nil {
+			t.Errorf("%s: %v", b.Form, err)
+		}
+	}
+	for _, s := range []string{"", "shared", "own"} {
+		b := mult
+		b.Scale = s
+		if _, err := okCheck().Block(b, nil); err != nil {
+			t.Errorf("scale %q: %v", s, err)
+		}
 	}
 }

@@ -86,13 +86,23 @@ func (c Check) Block(b Block, others []Block) (Block, error) {
 	if err := c.clusters(b, f); err != nil {
 		return b, err
 	}
+	if err := checkScale(b); err != nil {
+		return b, err
+	}
 	if b.Object != ObjCluster {
 		if err := checkSelection(b.Select, b.Object, b.Measure); err != nil {
 			return b, err
 		}
+		if err := checkAll(b); err != nil {
+			return b, err
+		}
 	}
 	n, known := len(b.Clusters), true
-	if b.Form != "cluster_state" && c.Count != nil {
+	all := b.Select.Mode == "all"
+	if all {
+		known = false // every broker or rack of the cluster: counted when the block is drawn
+	}
+	if b.Form != "cluster_state" && !all && c.Count != nil {
 		var err error
 		if n, known, err = c.Count(b); err != nil {
 			return b, err
@@ -120,9 +130,7 @@ func (c Check) Block(b Block, others []Block) (Block, error) {
 	}
 	b.W = max(f.Min.W, min(f.Max.W, b.W))
 	b.H = max(f.Min.H, min(f.Max.H, b.H))
-	if err := checkRows(append(append([]Block{}, others...), b)); err != nil {
-		return b, err
-	}
+	// The height is checked on the cells (CheckCells), not here: a block has no cell until it is placed.
 	return b, nil
 }
 
@@ -133,27 +141,31 @@ func max2(s, def string) string {
 	return s
 }
 
-func checkRows(all []Block) error {
-	if rows, _ := Place(all); rows > MaxRows {
-		return fmt.Errorf("the dashboard would be %d rows high, %d at most: make a block smaller or group several", rows, MaxRows)
-	}
-	return nil
-}
-
-// CheckLayout checks what concerns the document as a whole and no block alone: the number of blocks, the unicity of the
-// ids and the height. The blocks are not checked one by one.
-func CheckLayout(blocks []Block) error {
+// CheckCells checks a layout of cells: the number of blocks, the unicity of the ids, each block inside the 12
+// columns, no overlap and the height.
+func CheckCells(blocks []Block) error {
 	if len(blocks) > MaxBlocks {
 		return errTooMany()
 	}
 	seen := map[string]bool{}
-	for _, b := range blocks {
+	for i, b := range blocks {
 		if seen[b.ID] {
 			return fmt.Errorf("the id %q is already used by another block", b.ID)
 		}
 		seen[b.ID] = true
+		if b.Col < 0 || b.Row < 0 || b.Col+b.W > Columns {
+			return fmt.Errorf("block %q is outside the grid of %d columns", b.ID, Columns)
+		}
+		for _, o := range blocks[:i] {
+			if hit(b, o) {
+				return fmt.Errorf("blocks %q and %q overlap", o.ID, b.ID)
+			}
+		}
 	}
-	return checkRows(blocks)
+	if rows := Rows(blocks); rows > MaxRows {
+		return fmt.Errorf("the dashboard would be %d rows high, %d at most: make a block smaller or group several", rows, MaxRows)
+	}
+	return nil
 }
 
 // checkReduce validates the reduction of a block and says whether it folds a selection into one value (sum or max).
@@ -196,8 +208,50 @@ func (c Check) clusters(b Block, f Form) error {
 	return nil
 }
 
+// checkScale refuses a scale on a form that has no small multiples.
+func checkScale(b Block) error {
+	switch b.Scale {
+	case "", "shared", "own":
+	default:
+		return fmt.Errorf("unknown scale %q: use shared or own", b.Scale)
+	}
+	if b.Scale != "" && b.Form != "multiples" {
+		return fmt.Errorf("%s has no scale: only multiples takes shared or own", b.Form)
+	}
+	return nil
+}
+
+// checkAll holds the selection all (every broker or rack of the cluster) to the forms and objects that take it, and the
+// topology to that selection.
+func checkAll(b Block) error {
+	if b.Select.Mode == "all" {
+		if b.Form != "multiples" && b.Form != "topology" && b.Form != "saturation" {
+			return fmt.Errorf("the selection all is for multiples, topology and saturation, not %s", b.Form)
+		}
+		if b.Object != ObjBroker && b.Object != ObjRack && b.Object != ObjHost {
+			return fmt.Errorf("the selection all takes every broker, rack or host, not %s objects", b.Object)
+		}
+	}
+	switch b.Form {
+	case "thread":
+		if b.Select.Mode != "names" || len(b.Select.Names) != 1 {
+			return fmt.Errorf("thread draws one topic or one group: use a names selection with exactly one name")
+		}
+	case "saturation":
+		if m := b.Select.Mode; m != "all" && m != "names" && m != "pattern" {
+			return fmt.Errorf("saturation takes the selection all, names or pattern, not %s", m)
+		}
+	}
+	if b.Form == "topology" && b.Select.Mode != "all" {
+		return fmt.Errorf("topology draws every broker of the cluster: use the selection all")
+	}
+	return nil
+}
+
 func checkSelection(s Selection, object, measure string) error {
 	switch s.Mode {
+	case "all":
+		// the forms and objects that take it are checked on the block (checkAll)
 	case "names":
 		if len(s.Names) < 1 || len(s.Names) > MaxNames {
 			return fmt.Errorf("a names selection takes 1 to %d names, got %d", MaxNames, len(s.Names))
@@ -235,7 +289,7 @@ func checkSelection(s Selection, object, measure string) error {
 		}
 		return checkSelection(*s.Of, ObjTopic, "")
 	default:
-		return fmt.Errorf("unknown selection mode %q: use one of names, pattern, top, readers", s.Mode)
+		return fmt.Errorf("unknown selection mode %q: use one of names, pattern, top, readers, all", s.Mode)
 	}
 	return nil
 }

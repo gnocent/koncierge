@@ -5,6 +5,7 @@ import { t } from './i18n';
 import { lagSeconds } from './lagtime';
 import { DELAY_STEPS } from './period';
 import { prefs } from './prefs.svelte';
+import { rowClassifier } from './heatRow';
 
 /** The scales of the colours; the palettes are in heat-palette.css (--hm-a0 … --hm-a39, --hm-bn, --hm-bu0 … --hm-bd23). */
 export type ScaleKind = 'excess' | 'cruise' | 'growth';
@@ -146,6 +147,15 @@ export function cruiseScale(median: number, medianText: string): Scale {
     ],
     gradient: GRADIENT_B,
   };
+}
+
+/**
+ * The scale B of ONE row, read from its own cells (`rowClassifier`): every row shows its own variations; a row with no
+ * measure has no scale. The legend of the grid stays the one of `cruiseScale`.
+ */
+export function rowScale(cells: (number | null | undefined)[] | null | undefined): Scale | undefined {
+  const cls = rowClassifier(cells);
+  return cls ? { ...cruiseScale(0, ''), cls } : undefined;
 }
 
 /** The latest hour that has a measure: the value at the right of a row. */

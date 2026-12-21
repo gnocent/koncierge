@@ -71,6 +71,8 @@ type clusterRow struct {
 	Item         *fleetItem     `json:"item,omitempty"`
 	Lines        []FleetIssue   `json:"lines,omitempty"`
 	Topology     *FleetTopology `json:"topology,omitempty"`
+	// DiskTarget is the objective of filling of the disks of the cluster, in percent (as in the list of the clusters).
+	DiskTarget int `json:"disk_target,omitempty"`
 }
 
 // inaccessibleRow is the line of a cluster that the caller does not see.
@@ -86,15 +88,16 @@ func (r clusterRow) MarshalJSON() ([]byte, error) {
 		lines = []FleetIssue{}
 	}
 	return json.Marshal(struct {
-		Item     *fleetItem     `json:"item"`
-		Lines    []FleetIssue   `json:"lines"`
-		Topology *FleetTopology `json:"topology,omitempty"`
-	}{r.Item, lines, r.Topology})
+		Item       *fleetItem     `json:"item"`
+		Lines      []FleetIssue   `json:"lines"`
+		Topology   *FleetTopology `json:"topology,omitempty"`
+		DiskTarget int            `json:"disk_target,omitempty"`
+	}{r.Item, lines, r.Topology, r.DiskTarget})
 }
 
 // stateRow is the line of a visible cluster: what the home screen knows of it, read in the collection only.
 func stateRow(ctx context.Context, c *Cluster, role auth.Role) clusterRow {
 	it := entryOf(c, role).item
 	b := c.blockOf(ctx, role == auth.RoleOperator)
-	return clusterRow{Item: &it, Lines: b.Lines, Topology: b.Topology}
+	return clusterRow{Item: &it, Lines: b.Lines, Topology: b.Topology, DiskTarget: c.DiskTarget()}
 }

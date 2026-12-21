@@ -376,9 +376,9 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		"plan_demote": `{"cluster":"atelier","brokers":[1]}`, "plan_demote_back": `{"cluster":"atelier","job":1,"ready_only":true}`,
 		"message_reading": `{"cluster":"atelier","topic":"orders","mode":"last"}`,
 		// The dashboard, in the order of the catalogue: set_block makes s1, the gestures use it, undo puts it back.
-		"dashboard_read": `{}`, "dashboard_set_block": `{"cluster":"atelier","block":{"id":"s1","form":"indicator","clusters":["atelier"],"object":"cluster","selection":{"mode":"names","names":["atelier"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`,
-		"dashboard_move": `{"cluster":"atelier","block_id":"s1","to":0}`, "dashboard_resize": `{"cluster":"atelier","block_id":"s1","w":3,"h":1}`,
-		"dashboard_remove": `{"cluster":"atelier","block_id":"s1"}`, "dashboard_undo": `{"cluster":"atelier"}`,
+		"dashboard_read": `{}`, "dashboard_set_block": `{"board":"atelier","block":{"id":"s1","form":"indicator","clusters":["atelier"],"object":"cluster","selection":{"mode":"names","names":["atelier"]},"measure":"cluster_alerts","reduce":"each","window":"now"}}`,
+		"dashboard_move": `{"board":"atelier","block_id":"s1","col":0,"row":0}`, "dashboard_resize": `{"board":"atelier","block_id":"s1","w":3,"h":1}`,
+		"dashboard_remove": `{"board":"atelier","block_id":"s1"}`, "dashboard_undo": `{"board":"atelier"}`,
 	}
 	for _, tool := range b.cat.Tools() {
 		args, ok := samples[tool.Name]

@@ -1,6 +1,7 @@
 package clusters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,8 @@ type inaccessibleBlock struct {
 	Form         string `json:"form"`
 	W            int    `json:"w"`
 	H            int    `json:"h"`
+	Col          int    `json:"col"`
+	Row          int    `json:"row"`
 	Inaccessible bool   `json:"inaccessible"`
 }
 
@@ -110,8 +113,7 @@ func dashboardViewOf(v store.DashboardVersion, visible func(cluster string) bool
 	if err != nil {
 		return dashboardView{}, err
 	}
-	rows, pos := dashboard.Place(d.Blocks)
-	out := dashboardView{Version: v.ID, Blocks: make([]any, len(d.Blocks)), Rows: rows, Layout: make([]dashboardPos, len(pos)), Forms: make([]dashboardForm, 0, len(dashboard.Forms))}
+	out := dashboardView{Version: v.ID, Blocks: make([]any, len(d.Blocks)), Rows: dashboard.Rows(d.Blocks), Layout: make([]dashboardPos, len(d.Blocks)), Forms: make([]dashboardForm, 0, len(dashboard.Forms))}
 	for i, b := range d.Blocks {
 		out.Blocks[i] = b
 		if visible == nil {
@@ -130,18 +132,18 @@ func dashboardViewOf(v store.DashboardVersion, visible func(cluster string) bool
 				out.Blocks[i] = b
 				continue
 			}
-			out.Blocks[i] = inaccessibleBlock{ID: b.ID, Form: b.Form, W: b.W, H: b.H, Inaccessible: true}
+			out.Blocks[i] = inaccessibleBlock{ID: b.ID, Form: b.Form, W: b.W, H: b.H, Col: b.Col, Row: b.Row, Inaccessible: true}
 			continue
 		}
 		for _, cl := range b.Clusters {
 			if !visible(cl) {
-				out.Blocks[i] = inaccessibleBlock{ID: b.ID, Form: b.Form, W: b.W, H: b.H, Inaccessible: true}
+				out.Blocks[i] = inaccessibleBlock{ID: b.ID, Form: b.Form, W: b.W, H: b.H, Col: b.Col, Row: b.Row, Inaccessible: true}
 				break
 			}
 		}
 	}
-	for i, p := range pos {
-		out.Layout[i] = dashboardPos{p.Col, p.Row}
+	for i, b := range d.Blocks {
+		out.Layout[i] = dashboardPos{b.Col, b.Row}
 	}
 	for _, f := range dashboard.Forms {
 		out.Forms = append(out.Forms, dashboardForm{f.Name, dashboardSize(f.Min), dashboardSize(f.Default), dashboardSize(f.Max)})
@@ -160,6 +162,7 @@ func decodeDashboard(raw []byte) (dashboard.Doc, error) {
 	if d.Blocks == nil {
 		d.Blocks = []dashboard.Block{}
 	}
+	dashboard.Upgrade(&d) // a document in schema 1 gets its cells, in memory; it is written back at the next write
 	return d, nil
 }
 
@@ -186,9 +189,9 @@ func (h *handlers) prepareBlock(ctx context.Context, scope string, b dashboard.B
 	return nb, nil
 }
 
-// settle checks what belongs to the document only: the unicity of the ids, the number of blocks and the height.
+// settle checks what belongs to the document only: the unicity of the ids, the number of blocks, the cells and the height.
 func settle(blocks []dashboard.Block) ([]dashboard.Block, error) {
-	if err := dashboard.CheckLayout(blocks); err != nil {
+	if err := dashboard.CheckCells(blocks); err != nil {
 		return nil, &dashboardRefusal{err}
 	}
 	return blocks, nil
@@ -241,6 +244,9 @@ func (h *handlers) dashboardGet(w http.ResponseWriter, r *http.Request) {
 	h.dashboardSend(w, r, scope, v, true)
 }
 
+// errUnchanged stops a write whose result is the document already stored.
+var errUnchanged = errors.New("the dashboard does not change")
+
 // editFn is a change of the blocks of a document.
 type editFn func(blocks []dashboard.Block) ([]dashboard.Block, error)
 
@@ -280,8 +286,18 @@ func (h *handlers) dashboardEdit(w http.ResponseWriter, r *http.Request, prep fu
 		if blocks, err = settle(blocks); err != nil {
 			return nil, err
 		}
-		return json.Marshal(dashboard.Doc{Schema: 1, Blocks: blocks})
+		doc, err := json.Marshal(dashboard.Doc{Schema: dashboard.SchemaCurrent, Blocks: blocks})
+		if err != nil {
+			return nil, err
+		}
+		if before, err := json.Marshal(dashboard.Doc{Schema: dashboard.SchemaCurrent, Blocks: d.Blocks}); err == nil && len(cur) > 0 && bytes.Equal(before, doc) {
+			return nil, errUnchanged // nothing changes: no version, so an undo does not find an empty step
+		}
+		return doc, nil
 	})
+	if errors.Is(err, errUnchanged) {
+		v, err = h.s.Store().CurrentDashboard(r.Context(), u.Name, scope)
+	}
 	if err != nil {
 		h.dashboardFail(w, r, err)
 		return
@@ -302,18 +318,54 @@ func unknownBlock(id string) error {
 	return api.NotFound("no block " + id + " in this dashboard")
 }
 
+// gestureErr turns the refusal of a gesture into an answer: an unknown block is a 404, the others are refusals (400).
+func gestureErr(err error, id string) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, dashboard.ErrUnknownBlock):
+		return unknownBlock(id)
+	case errors.Is(err, dashboard.ErrOutOfGrid), errors.Is(err, dashboard.ErrTooTall), errors.Is(err, dashboard.ErrTooManyBlocks),
+		errors.Is(err, dashboard.ErrNoRoom), errors.Is(err, dashboard.ErrDuplicateBlock):
+		return &dashboardRefusal{err}
+	}
+	return err
+}
+
+// cellOf reads the optional cell of a request: both col and row, or none.
+func cellOf(col, row *int) (*dashboard.Pos, error) {
+	if col == nil && row == nil {
+		return nil, nil
+	}
+	if col == nil || row == nil {
+		return nil, api.BadRequest("col and row go together: give both or none")
+	}
+	return &dashboard.Pos{Col: *col, Row: *row}, nil
+}
+
 func (h *handlers) dashboardPut(w http.ResponseWriter, r *http.Request) {
-	var b dashboard.Block
-	if err := api.DecodeJSON(r, &b); err != nil {
+	var body struct {
+		dashboard.Block
+		Col *int `json:"col"` // the cell asked, facultative (the stored block carries ints)
+		Row *int `json:"row"`
+	}
+	if err := api.DecodeJSON(r, &body); err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
+	b := body.Block
 	id := r.PathValue("bid")
 	if b.ID != "" && b.ID != id {
 		h.s.Fail(w, r, api.BadRequest("the id of the block ("+b.ID+") is not the one of the path ("+id+")"))
 		return
 	}
 	b.ID = id
+	pos, err := cellOf(body.Col, body.Row)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	sized := b.W != 0 || b.H != 0
 	h.dashboardEdit(w, r, func(scope string) (editFn, error) {
 		for _, cl := range b.Clusters {
 			if scope == "" && !h.visible(r, cl) {
@@ -325,19 +377,24 @@ func (h *handlers) dashboardPut(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		return func(blocks []dashboard.Block) ([]dashboard.Block, error) {
-			if i := indexOfBlock(blocks, id); i >= 0 {
-				if scope == "" && blocks[i].Form == "cluster_state" && nb.Form == "cluster_state" {
-					// the caller wrote what the view showed: the clusters it does not see stay in the stored block
-					for _, cl := range blocks[i].Clusters {
-						if !h.visible(r, cl) && !slices.Contains(nb.Clusters, cl) {
-							nb.Clusters = append(nb.Clusters, cl)
-						}
+			i := indexOfBlock(blocks, id)
+			if i < 0 {
+				out, err := dashboard.Insert(blocks, nb, pos)
+				return out, gestureErr(err, id)
+			}
+			if scope == "" && blocks[i].Form == "cluster_state" && nb.Form == "cluster_state" {
+				// the caller wrote what the view showed: the clusters it does not see stay in the stored block
+				for _, cl := range blocks[i].Clusters {
+					if !h.visible(r, cl) && !slices.Contains(nb.Clusters, cl) {
+						nb.Clusters = append(nb.Clusters, cl)
 					}
 				}
-				blocks[i] = nb
-				return blocks, nil
 			}
-			return append(blocks, nb), nil
+			if !sized { // no size asked: the block keeps its own
+				nb.W, nb.H = 0, 0
+			}
+			out, err := dashboard.Replace(blocks, nb, pos)
+			return out, gestureErr(err, id)
 		}, nil
 	})
 }
@@ -345,41 +402,41 @@ func (h *handlers) dashboardPut(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) dashboardDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("bid")
 	h.dashboardEdit(w, r, direct(func(blocks []dashboard.Block) ([]dashboard.Block, error) {
-		i := indexOfBlock(blocks, id)
-		if i < 0 {
-			return nil, unknownBlock(id)
-		}
-		return append(blocks[:i], blocks[i+1:]...), nil
+		out, err := dashboard.Remove(blocks, id)
+		return out, gestureErr(err, id)
 	}))
 }
 
+// dashboardMove takes {col, row}, the cell of the block; both are required.
 func (h *handlers) dashboardMove(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		To *int `json:"to"`
+		Col *int `json:"col"`
+		Row *int `json:"row"`
 	}
 	if err := api.DecodeJSON(r, &body); err != nil {
 		h.s.Fail(w, r, err)
 		return
 	}
-	if body.To == nil {
-		h.s.Fail(w, r, api.BadRequest("to is the new index of the block"))
+	pos, err := cellOf(body.Col, body.Row)
+	if err != nil {
+		h.s.Fail(w, r, err)
+		return
+	}
+	if pos == nil {
+		h.s.Fail(w, r, api.BadRequest("col and row are the new cell of the block"))
 		return
 	}
 	id := r.PathValue("bid")
 	h.dashboardEdit(w, r, direct(func(blocks []dashboard.Block) ([]dashboard.Block, error) {
-		i := indexOfBlock(blocks, id)
-		if i < 0 {
+		if indexOfBlock(blocks, id) < 0 {
 			return nil, unknownBlock(id)
 		}
-		if *body.To < 0 || *body.To >= len(blocks) {
-			return nil, api.BadRequest("to must be between 0 and the last index of the blocks")
-		}
-		b := blocks[i]
-		blocks = append(blocks[:i], blocks[i+1:]...)
-		return append(blocks[:*body.To], append([]dashboard.Block{b}, blocks[*body.To:]...)...), nil
+		out, err := dashboard.MoveTo(blocks, id, pos.Col, pos.Row)
+		return out, gestureErr(err, id)
 	}))
 }
 
+// dashboardResize gives the block the size asked, brought back inside the bounds of its form and of the grid.
 func (h *handlers) dashboardResize(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		W, H int
@@ -390,15 +447,8 @@ func (h *handlers) dashboardResize(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("bid")
 	h.dashboardEdit(w, r, direct(func(blocks []dashboard.Block) ([]dashboard.Block, error) {
-		i := indexOfBlock(blocks, id)
-		if i < 0 {
-			return nil, unknownBlock(id)
-		}
-		if f, ok := dashboard.FormByName(blocks[i].Form); ok { // brought back within the bounds of its form
-			body.W, body.H = max(f.Min.W, min(f.Max.W, body.W)), max(f.Min.H, min(f.Max.H, body.H))
-		}
-		blocks[i].W, blocks[i].H = body.W, body.H
-		return blocks, nil
+		out, err := dashboard.ResizeTo(blocks, id, body.W, body.H)
+		return out, gestureErr(err, id)
 	}))
 }
 

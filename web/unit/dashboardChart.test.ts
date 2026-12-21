@@ -24,7 +24,7 @@ test('line: one series per object, unit kept', () => {
 test('bars: the current value of each object', () => {
   const c = blockChart(data({ form: 'bars', unit: 'bytes', objects: [{ name: 'x', value: 10 }, { name: 'y', value: 4 }] }));
   assert.equal(c.type, 'bars');
-  assert.deepEqual(c.items, [{ label: 'x', value: 10 }, { label: 'y', value: 4 }]);
+  assert.deepEqual(c.items, [{ label: 'x', value: 10, share: 10 / 14 }, { label: 'y', value: 4, share: 4 / 14 }]);
 });
 
 test('more: the objects set aside are counted; the bars word them themselves, the curves in moreText', () => {
@@ -75,4 +75,20 @@ test('line: the unit is converted and `to` is the instant of the reading', () =>
   assert.equal(c.unit, 'bytes/s');
   assert.equal(c.to, 5000);
   assert.equal(blockChart(data({ at: 0 }), TR).to, undefined);
+});
+
+test('bars: the points of each object in milliseconds, and its share of the sum when every bar is shown', () => {
+  const c = blockChart(data({ form: 'bars', unit: 'bytes', objects: [{ name: 'x', value: 30, points: [{ t: 1, v: 1 }, { t: 2, v: 30 }] }, { name: 'y', value: 10 }] }));
+  assert.deepEqual(c.items?.[0].points, [{ t: 1000, v: 1 }, { t: 2000, v: 30 }]);
+  assert.equal(c.items?.[1].points, undefined);
+  assert.equal(c.items?.[0].share, 0.75);
+  assert.equal(c.items?.reduce((a, i) => a + (i.share ?? 0), 0), 1);
+});
+
+test('bars: no share when objects are set aside, for a percentage, a null sum or a negative value', () => {
+  const objs = [{ name: 'x', value: 3 }, { name: 'y', value: 1 }];
+  assert.equal(blockChart(data({ form: 'bars', more: 2, objects: objs })).items?.[0].share, undefined);
+  assert.equal(blockChart(data({ form: 'bars', unit: 'percent', objects: objs })).items?.[0].share, undefined);
+  assert.equal(blockChart(data({ form: 'bars', objects: [{ name: 'x', value: 0 }, { name: 'y', value: 0 }] })).items?.[0].share, undefined);
+  assert.equal(blockChart(data({ form: 'bars', objects: [{ name: 'x', value: 5 }, { name: 'y', value: -1 }] })).items?.[0].share, undefined);
 });

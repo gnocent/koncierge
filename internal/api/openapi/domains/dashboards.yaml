@@ -76,7 +76,7 @@ paths:
   /api/v1/clusters/{id}/dashboard/blocks/{bid}/data:
     get:
       summary: The data of one block of the dashboard
-      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. `more` counts the objects set aside beyond what the form draws. The forms heat and cluster_state answer 400 (not yet). The form flow answers its `flow` field and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk) and its `saturation` field. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
       tags: [clusters]
       security:
         - session: []
@@ -98,7 +98,8 @@ paths:
           $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/dashboard/blocks/{bid}/move:
     post:
-      summary: Move a block to another index of the list
+      summary: Move a block to a cell of the grid
+      description: "Give the cell: `col` and `row`, both, required; without both, a 400. The blocks the block covers are pushed down, then the layout is packed; a cell outside the 12 columns or a layout above 16 rows is a 400."
       tags: [clusters]
       security:
         - session: []
@@ -111,9 +112,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [to]
+              required: [col, row]
               properties:
-                to: {type: integer, minimum: 0, description: The new index of the block.}
+                col: {type: integer, minimum: 0, description: "The column of the cell (with `row`)."}
+                row: {type: integer, minimum: 0, description: "The row of the cell (with `col`)."}
       responses:
         "200":
           description: The dashboard after the change.
@@ -132,7 +134,7 @@ paths:
   /api/v1/clusters/{id}/dashboard/blocks/{bid}/resize:
     post:
       summary: Resize a block
-      description: "The size is brought back within the bounds of the form of the block."
+      description: "The size is brought back within the bounds of the form of the block and of the right edge of the grid (it is not a refusal): the answer shows the size kept. The blocks it covers are pushed down, then the layout is packed; a layout above 16 rows is a 400."
       tags: [clusters]
       security:
         - session: []
@@ -261,7 +263,7 @@ paths:
   /api/v1/dashboard/blocks/{bid}/data:
     get:
       summary: The data of one block of the dashboard
-      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. `more` counts the objects set aside beyond what the form draws. The forms heat and cluster_state answer 400 (not yet). The form flow answers its `flow` field and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk) and its `saturation` field. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
       tags: [clusters]
       security:
         - session: []
@@ -282,7 +284,8 @@ paths:
           $ref: "#/components/responses/Error"
   /api/v1/dashboard/blocks/{bid}/move:
     post:
-      summary: Move a block to another index of the list
+      summary: Move a block to a cell of the grid
+      description: "Give the cell: `col` and `row`, both, required; without both, a 400. The blocks the block covers are pushed down, then the layout is packed; a cell outside the 12 columns or a layout above 16 rows is a 400."
       tags: [clusters]
       security:
         - session: []
@@ -294,9 +297,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [to]
+              required: [col, row]
               properties:
-                to: {type: integer, minimum: 0, description: The new index of the block.}
+                col: {type: integer, minimum: 0, description: "The column of the cell (with `row`)."}
+                row: {type: integer, minimum: 0, description: "The row of the cell (with `col`)."}
       responses:
         "200":
           description: The dashboard after the change.
@@ -315,7 +319,7 @@ paths:
   /api/v1/dashboard/blocks/{bid}/resize:
     post:
       summary: Resize a block
-      description: "The size is brought back within the bounds of the form of the block."
+      description: "The size is brought back within the bounds of the form of the block and of the right edge of the grid (it is not a refusal): the answer shows the size kept. The blocks it covers are pushed down, then the layout is packed; a layout above 16 rows is a 400."
       tags: [clusters]
       security:
         - session: []
@@ -395,17 +399,19 @@ components:
       required: [form, clusters, object, selection, measure, reduce, window]
       properties:
         id: {type: string, description: Must be the one of the path when given.}
-        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state]}
+        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state, multiples, treemap, topology, thread, events, saturation]}
         title: {type: string, maxLength: 60}
         w: {type: integer}
         h: {type: integer}
+        col: {type: integer, minimum: 0, description: "The column of the top-left cell on the grid of 12 columns. Read on a view; on a write, facultative and given with `row` (both or none, else 400): without a cell a new block takes the first free one and a block that exists keeps its own."}
+        row: {type: integer, minimum: 0, description: "The row of the top-left cell, from 0; see `col`."}
         clusters: {type: array, items: {type: string}, description: "The cluster of this dashboard; any visible cluster on the global dashboard (a 400 says the cluster is not accessible otherwise)."}
-        object: {type: string, enum: [cluster, broker, rack, topic, group]}
+        object: {type: string, enum: [cluster, broker, rack, host, topic, group]}
         selection:
           type: object
           required: [mode]
           properties:
-            mode: {type: string, enum: [names, pattern, top, readers]}
+            mode: {type: string, enum: [names, pattern, top, readers, all], description: "`all`: every broker or every rack of the cluster."}
             names: {type: array, items: {type: string}, maxItems: 12}
             pattern: {type: string}
             n: {type: integer}
@@ -414,6 +420,7 @@ components:
         measure: {type: string}
         reduce: {type: string, enum: [each, sum, max]}
         window: {type: string, enum: [now, 1h, 24h, 7d, 15d]}
+        scale: {type: string, enum: [shared, own], description: "Form multiples only: one scale for every curve (shared, the default) or one per curve (own)."}
     DashboardBlockData:
       type: object
       required: [form, unit, at, state, more, objects]
@@ -435,7 +442,7 @@ components:
               trend: {type: number, description: "Indicator only: the value less the first value of the window (the last hour for `now`)."}
               points:
                 type: array
-                description: "The curve over the window ([] for a series with no point); absent for bars and for the measures that keep no curve of their own (racks, the reads of a group)."
+                description: "The curve over the window ([] for a series with no point); absent for bars and for the measures that keep no curve of their own (racks, the reads of a group). Form saturation, object broker: the share of the disk over 7 days, `v` from 0 to 1, 96 points at most, no point where there is no measure."
                 items:
                   type: object
                   properties:
@@ -443,10 +450,90 @@ components:
                     v: {type: number}
               gone: {type: boolean, description: The object has left the topology.}
               last_at: {type: integer, format: int64, description: "For a gone object: the date of the last point of its series, Unix ms."}
+              group: {type: string, description: "Forms topology and multiples: the rack of the broker, empty for a broker without one."}
+              growth: {type: number, description: "Form treemap: the growth of the size of the topic over the window, the colour of its cell."}
+              share: {type: number, description: "Form topology: how full the tile is drawn, from 0 to 1. For `broker_disk`, the part of the disk that is used; for the other measures, the value over the one of the busiest broker."}
+              level: {type: string, description: "Form topology: the level of alert of the broker."}
+              lost: {type: boolean, description: "Form topology: the broker is lost."}
+              item: {type: string, description: "Form saturation: the mount point of a machine's disk."}
+              of: {type: string, description: "Form saturation, object rack: the broker that carries the disk."}
+              days_left: {type: number, description: "Form saturation: the days before the disk is full, by the line of the trend."}
+              full_at: {type: integer, format: int64, description: "Form saturation: the date the disk is full, Unix ms."}
+              status: {type: string, enum: [full_in, insufficient_history], description: "Form saturation: `full_in` when the line gives a date; `insufficient_history` when it cannot (`share` is then the last share measured)."}
+        racks:
+          type: array
+          description: "Form topology only: the racks, each with its machines and its brokers."
+          items:
+            type: object
+            required: [name, machines, brokers]
+            properties:
+              name: {type: string}
+              machines: {type: array, items: {type: string}}
+              brokers: {type: integer}
+              value: {type: number, description: "For `broker_disk`, the mean of the shares of its brokers (0 to 1, not in the unit of the answer); for the other measures, the sum of their values, in the unit of the answer. Absent when no broker of the rack has one."}
+        others:
+          type: object
+          description: "Form treemap only: the objects folded into the cell `others`."
+          required: [count, value]
+          properties:
+            count: {type: integer}
+            value: {type: number}
         flow:
           type: object
           description: "Form flow only: the flow of the topics the block names (the objects stay empty); absent when the block names no topic."
           additionalProperties: true
+        thread:
+          type: object
+          description: "Form thread only: the thread of one topic or one group (the objects stay empty). `produced` and `read` are curves in messages per second, `lag` in messages; `from` and `step` are in seconds."
+          required: [from, step, produced, readers, more, lost, topics]
+          properties:
+            from: {type: integer, format: int64, description: "Unix seconds, the start of the first column (aligned on 300 s)."}
+            step: {type: number, description: "Seconds of a column: 300, 900 or 3600 by the window (12 columns for 1h, 96 for 24h, 168 for 7d)."}
+            produced: {$ref: "#/components/schemas/FlowCurve"}
+            readers:
+              type: array
+              description: "The readers, ranked by `lag_now`, three at most (a group has only itself)."
+              items:
+                type: object
+                properties:
+                  name: {type: string}
+                  state: {type: string, description: "The state of the group in Kafka (Stable, Empty, Dead...)."}
+                  read: {$ref: "#/components/schemas/FlowCurve"}
+                  lag: {$ref: "#/components/schemas/FlowCurve"}
+                  lag_now: {type: number, description: "The last lag, in messages; 0 when `lag_unknown`."}
+                  lag_unknown: {type: boolean, description: "The lag of the group was not read (a share group): `lag_now` is not a lag."}
+            more: {type: integer, description: The number of readers beyond the three drawn.}
+            lost: {type: boolean, description: The topic or the group is no longer known.}
+            topics: {type: integer, description: "For a group, the number of topics it reads."}
+        events:
+          type: object
+          description: "Form events only: the chronicle of the cluster over the window, in five lanes (the objects stay empty)."
+          required: [from, to, lanes, partial]
+          properties:
+            from: {type: integer, format: int64, description: Unix ms.}
+            to: {type: integer, format: int64, description: Unix ms.}
+            lanes:
+              type: array
+              description: "Always five, in this order: alerts, brokers, topics, operations, notes."
+              items:
+                type: object
+                required: [key, items]
+                properties:
+                  key: {type: string, enum: [alerts, brokers, topics, operations, notes]}
+                  items:
+                    type: array
+                    description: "Items of the chronicle as they are (times in Unix ms)."
+                    items: {$ref: "#/components/schemas/ChronicleAnswer/properties/items/items"}
+            partial: {type: boolean, description: The chronicle was cut.}
+        saturation:
+          type: object
+          description: "Form saturation only: the frame of the listed disks (in `objects`)."
+          required: [state, days, followed, calm]
+          properties:
+            state: {type: string, enum: [on, off], description: "`off` only when the projection is cut (`alerts.saturation_days` is 0); `on` otherwise, even with nothing to read."}
+            days: {type: integer, description: "The objective of the alert `alerts.saturation_days`, in days."}
+            followed: {type: integer, description: The disks of the selection that have a measure.}
+            calm: {type: integer, description: The followed disks that are not listed.}
         heat:
           type: object
           description: "Form heat only: the grid of the block (its objects keep no points)."
@@ -507,21 +594,23 @@ components:
         version: {type: integer, format: int64, description: 0 when the person has no dashboard.}
         blocks:
           type: array
-          description: "On the global dashboard, a block that uses a cluster the caller no longer sees is reduced to id, form, w, h and inaccessible: true."
+          description: "On the global dashboard, a block that uses a cluster the caller no longer sees is reduced to id, form, w, h, col, row and inaccessible: true."
           items:
             oneOf:
               - $ref: "#/components/schemas/DashboardBlock"
               - type: object
-                required: [id, form, w, h, inaccessible]
+                required: [id, form, w, h, col, row, inaccessible]
                 properties:
                   id: {type: string}
                   form: {type: string}
                   w: {type: integer}
                   h: {type: integer}
+                  col: {type: integer}
+                  row: {type: integer}
                   inaccessible: {type: boolean}
         layout:
           type: array
-          description: The position of each block, in the order of the blocks.
+          description: The cell of each block (its `col` and `row`), in the order of the blocks.
           items:
             type: object
             properties:

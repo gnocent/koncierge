@@ -22,7 +22,7 @@
     unite?: string;
     libelle: string;
     tendance?: 'up' | 'down' | 'flat';
-    serie?: { cells: (number | null)[]; from: number; step: number };
+    serie?: { cells: (number | null)[]; from: number; step: number; /** Says a value of the curve for the bubble of the pointer (« 29 partitions menées »); without it the curve keeps its one bubble. */ read?: (v: number) => string };
     niveau?: Niveau;
     /** What the figure counts, said in a bubble on hover and on focus (the detail that a v33 counter gave in its tooltip). */
     bulle?: string;
@@ -36,6 +36,11 @@
     dessin?: Snippet;
     /** The figure in compact notation (« 1,8 M »), used by a dashboard block when the full figure does not fit. */
     court?: string;
+    /** Dashboard block, compact: the exact value under an abbreviated figure (« messages en retard · 35 393 343 »), the name of the object that holds a maximum, the trend pill (« ▲ +1,2 M en 24 h ») and the label of the reference mark (« il y a 24 h : 34,2 M »). Each is drawn only where the measured tile has the room; the rest goes in the bubble. */
+    exacte?: string;
+    porteur?: string;
+    pastille?: { sens: 'up' | 'down' | 'flat'; texte: string };
+    repere?: string;
     href: string;
     testid: string;
     /** The identifier of the figure alone, when a spec reads it whole (the figure of a v33 counter kept its own). */
@@ -68,12 +73,20 @@
     return { w: (room.w - 8 * (c - 1)) / c, h: (room.h - 8 * (r - 1)) / r };
   });
   const fitOf = (it: Indicateur): IndicatorFit | undefined =>
-    measured ? fitIndicator(cell.w, cell.h, it.valeur, { short: it.court, series: !!it.serie && it.serie.cells.length > 1 && !it.indisponible, label: it.libelle !== '' }) : undefined;
+    measured
+      ? fitIndicator(cell.w, cell.h, it.valeur, {
+          short: it.court,
+          series: !!it.serie && it.serie.cells.length > 1 && !it.indisponible,
+          label: it.libelle !== '',
+          lines: { trend: it.pastille ? it.pastille.texte.length : it.tendance ? 0 : false, exact: it.exacte?.length, owner: it.porteur?.length, ref: it.repere?.length },
+        })
+      : undefined;
   const fitStyle = (f: IndicatorFit) => `font-size:${f.font.toFixed(1)}px;--fit-dw:${f.curveW}px;--fit-dh:${f.curveH}px`;
   // What the block does not draw (the exact figure, the trend) goes into the bubble.
   const bubble = (it: Indicateur, f: IndicatorFit | undefined) => {
     if (!f) return it.bulle;
-    const more = [f.abbreviated ? it.valeur : '', it.tendance && !f.trend ? `${ARROW[it.tendance]} ${t(`frame.trend.${it.tendance}`)}` : ''].filter(Boolean).join(' · ');
+    const trendSaid = it.pastille ? (f.trend ? '' : it.pastille.texte) : it.tendance && !f.trend ? `${ARROW[it.tendance]} ${t(`frame.trend.${it.tendance}`)}` : '';
+    const more = [f.abbreviated && !f.exact ? (it.exacte ?? it.valeur) : '', it.porteur && !f.owner ? it.porteur : '', trendSaid, it.repere && !f.ref ? it.repere : ''].filter(Boolean).join(' · ');
     return [it.bulle, more].filter(Boolean).join(' — ') || undefined;
   };
 </script>
@@ -124,15 +137,23 @@
       {#if it.picto}<CurveIcon name={it.picto} size={14} testid="{it.testid}-icon" />{/if}{name}
     {/snippet}
     {#snippet sub()}
-      {#if it.tendance && !off && (!f || f.trend)}<span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>{/if}
+      {#if it.tendance && !off && (!f || f.trend) && !(f && it.pastille)}<span class="tendance" role="img" aria-label={t(`frame.trend.${it.tendance}`)}>{ARROW[it.tendance]}</span>{/if}
       {#if off}{it.bulle ?? t('frame.indicator.unavailable')}{:else if it.detail !== undefined}<span use:tip={it.detail}>{it.detail}</span>{:else if rest}<span use:tip={rest}>{rest}</span>{/if}
       {#if it.suite && !off}{@render it.suite()}{/if}
+      {#if f && !off && (f.trend && it.pastille || f.exact || f.owner || f.ref)}
+        <span class="lines" data-testid="{it.testid}-lines">
+          {#if f.trend && it.pastille}<span class="pill {it.pastille.sens}" data-testid="{it.testid}-trend">{it.pastille.texte}</span>{/if}
+          {#if f.exact && it.exacte}<span class="exact" data-testid="{it.testid}-exact">{it.exacte}</span>{/if}
+          {#if f.owner && it.porteur}<span class="owner" data-testid="{it.testid}-of">{it.porteur}</span>{/if}
+          {#if f.ref && it.repere}<span class="refl" data-testid="{it.testid}-ref">{it.repere}</span>{/if}
+        </span>
+      {/if}
     {/snippet}
     {#snippet curveDraw()}
       {#if f && f.curve !== 'none'}
-        <FitSpark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={f.curveW} h={f.curveH} testid="{it.testid}-serie" />
+        <FitSpark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={f.curveW} h={f.curveH} testid="{it.testid}-serie" read={it.serie!.read} />
       {:else}
-        <Spark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={48} h={28} testid="{it.testid}-serie" />
+        <Spark cells={it.serie!.cells} from={it.serie!.from} step={it.serie!.step} w={48} h={28} testid="{it.testid}-serie" read={it.serie!.read} />
       {/if}
     {/snippet}
     <BandTile
@@ -165,6 +186,37 @@
   .tendance {
     font-size: var(--t2);
     color: var(--muted);
+  }
+  /* Compact: the lines under the figure (pill, exact value, owner, reference), one per line, never cut: the fit left them their width. */
+  .lines {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    overflow: visible;
+    font-size: var(--t1);
+    line-height: 18px;
+    color: var(--muted);
+  }
+  .lines > span {
+    flex: none;
+    max-width: 100%;
+    overflow: visible;
+    white-space: nowrap;
+  }
+  /* The pill is neutral and tinted: whether a rise is good or bad depends on the measure. */
+  .pill {
+    padding: 0 var(--s1);
+    border-radius: var(--r2);
+    background: color-mix(in srgb, var(--muted) 16%, transparent);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .exact,
+  .refl {
+    font-variant-numeric: tabular-nums;
+  }
+  .owner {
+    font-family: var(--mono);
   }
   /* The band of tiles carries no margin of its own here: the screens space it (as the strip did). */
   :global(.band.indicateurs) {

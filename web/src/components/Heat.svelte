@@ -59,7 +59,7 @@
   // with no grid lines, and the value of each row is at its right. The pointer or the arrows (the grid takes the focus)
   // pick a cell, which says what it is in a tip and in a line under the grid; a cell with no measure is hatched, never
   // coloured as a zero. The dotted lines are the local midnights. The grid keeps the width of its page: its columns shrink.
-  import { hourWhen, dayMarks, noHistory, spanWords } from '../lib/heat';
+  import { hourWhen, dayMarks, noHistory, spanWords, lastValue } from '../lib/heat';
   import { t } from '../lib/i18n';
   import type { Band } from '../lib/period';
   import { tip } from '../lib/tip';
@@ -86,7 +86,7 @@
     bare = false,
     legendTip = false,
   }: {
-    /** In a block of the dashboard: no readout line under the grid (the cell has its bubble), the legend is a thin column with no title. */
+    /** In a block of the dashboard: no readout line under the grid (the cell has its bubble), the legend is one line of pastilles under the grid. */
     bare?: boolean;
     /** The scale is said in the bubble of the time axis instead of being drawn (a grid of few columns). */
     legendTip?: boolean;
@@ -138,10 +138,26 @@
     });
   });
 
-  // Bare: the labels of the scale are short, on one line (`short` of a tick, « +100 % »); the whole label is said in the bubble.
-  const shortTick = (k: { text: string; short?: string }) => k.short ?? k.text;
-  const lgRem = $derived(bare ? Math.max(...scale.ticks.map((k) => shortTick(k).length), 1) * 0.42 + 1.4 : 0);
+  // Bare: the legend is one line of six pastilles (the classes of the palette, from the lowest to the highest) under the grid, with a
+  // sentence; each row has its own usual range. When the block lacks the height for it (`legendTip`), the sentence is in the bubble of the axis.
+  const PASTILLES = ['bd20', 'bd8', 'bn', 'bu6', 'bu14', 'bu22'];
+  const bareLegend = $derived(t('dashboard.heat.legend'));
   const hasValue = $derived(flat.some((r) => r.value));
+  // Bare: the right of a row is the last value, then a bar that compares the rows (its length: the value on the greatest). When the grid
+  // lacks width the bar goes first, then the value: they are not drawn (never cut), the bubble of the cell still says the figure.
+  const sheen = $props.id();
+  let hmW = $state(0);
+  const BAR_REM = 3.4;
+  const CELL_PX = 5;
+  const room = $derived(hmW - labelRem * 16 - hours * CELL_PX);
+  const valueShown = $derived(hasValue && (!bare || room >= valueRem * 16));
+  const barShown = $derived(bare && hasValue && valueShown && room >= (valueRem + BAR_REM) * 16);
+  const vwRem = $derived((valueShown ? valueRem : 0) + (barShown ? BAR_REM : 0));
+  const greatest = $derived(Math.max(0, ...flat.map((r) => lastValue(r.cells) ?? 0)));
+  const barPct = (r: HeatRow) => {
+    const v = lastValue(r.cells);
+    return v === undefined || !(greatest > 0) ? 0 : Math.max(0, Math.min(100, (v / greatest) * 100));
+  };
   const hasUsual = $derived(flat.some((r) => r.usual));
   // The column of the gaps to the usual, in rem.
   const USUAL_REM = 3.4;
@@ -189,12 +205,17 @@
   }
 </script>
 
-<div class="hmf" style:--lgw={bare && !legendTip ? `${lgRem.toFixed(2)}rem` : undefined} class:below={legendBelow} class:thin={bare && !legendTip} class:alone={legendTip}>
+{#if bare}
+  <svg class="gdefs" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="{sheen}-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--panel)" stop-opacity="0.38" /><stop offset="0.55" stop-color="var(--panel)" stop-opacity="0" /><stop offset="1" stop-color="var(--text)" stop-opacity="0.14" /></linearGradient></defs></svg>
+{/if}
+<div class="hmf" class:below={legendBelow} class:alone={legendTip || bare}>
 <div class="main">
 <div
   class="hm"
+  class:bare
+  bind:clientWidth={hmW}
   style:--lw="{labelRem}rem"
-  style:--vw="{hasValue ? valueRem : 0}rem"
+  style:--vw="{bare ? vwRem : hasValue ? valueRem : 0}rem"
   style:--dw="{hasUsual ? USUAL_REM : 0}rem"
   style:--rh="{rowPx}px"
   role="grid"
@@ -206,7 +227,7 @@
   onkeydown={key}
   onfocus={focus}
   onblur={() => ((focused = false), (sel = null))}>
-  <div class="axis" aria-hidden="true" use:tip={legendTip ? `${legend} : ${scale.ticks.map((k) => k.text).join(' · ')}` : undefined}>
+  <div class="axis" aria-hidden="true" use:tip={legendTip ? (bare ? bareLegend : `${legend} : ${scale.ticks.map((k) => k.text).join(' · ')}`) : undefined}>
     <span class="s">{t('heat.axis.start', { d: span })}</span>
     {#each marks as m (m.i)}<span style:left="{(m.i / hours) * 100}%">{m.label}</span>{/each}
     <span class="e">{t('heat.now')}</span>
@@ -238,14 +259,16 @@
               {#each row.cells as v, i (i)}
                 {#if v !== null}
                   {@const c = (row.scale ?? scale).cls(v)}
-                  <rect class={c} style:fill="var(--hm-{c})" x={i + GAP} width={1 - 2 * GAP} height="1" data-testid="heat-cell" data-i={i} data-v={v} data-level={c} />
+                  <rect class={c} style:fill="var(--hm-{c})" x={i + GAP} width={1 - 2 * GAP} height="1" rx={bare ? 0.12 : undefined} ry={bare ? 0.12 : undefined} data-testid="heat-cell" data-i={i} data-v={v} data-level={c} />
+                  {#if bare}<rect class="sheen" fill="url(#{sheen}-sheen)" x={i + GAP} width={1 - 2 * GAP} height="1" rx="0.12" ry="0.12" />{/if}
                 {/if}
               {/each}
               {#if sel?.key === row.key}<rect class="sel" x={sel.i + GAP} width={1 - 2 * GAP} height="1" />{/if}
             {/if}
           </svg>
           </div>
-          {#if hasValue}<span class="v rate" title={row.valueTip ? undefined : row.value} use:tip={row.valueTip} data-testid="heat-value">{row.value ?? ''}{#if row.value && valueSaid}<i class="said"> {valueSaid}</i>{/if}</span>{/if}
+          {#if valueShown}<span class="v rate" style:width={bare ? `${valueRem}rem` : undefined} title={row.valueTip ? undefined : row.value} use:tip={row.valueTip} data-testid="heat-value">{row.value ?? ''}{#if row.value && valueSaid}<i class="said"> {valueSaid}</i>{/if}</span>{/if}
+          {#if barShown}<span class="bar" aria-hidden="true" data-testid="heat-bar"><i style:width="{barPct(row)}%"></i></span>{/if}
           {#if hasUsual}<span class="d">{#if row.usual}<Deviation figure={row.usual.figure} unit={row.usual.unit} />{/if}</span>{/if}
           {#if row.na}<span class="na" data-testid="heat-na">{row.na}</span>{/if}
           {#if said && said.row.key === row.key}
@@ -272,14 +295,15 @@
 {#if !bare}<p class="readout" id="{testid}-readout" aria-live="polite" data-testid="heat-readout">
   {#if said}<b>{said.s.title}</b> · {said.s.when} · {said.s.value}{#if said.s.alert} · <span class="bad-ink">{said.s.alert}</span>{/if}{:else}<span class="muted">{t('heat.hint')}</span>{/if}
 </p>{:else}<p class="sr" id="{testid}-readout" aria-live="polite">{#if said}{said.s.title} · {said.s.when} · {said.s.value}{#if said.s.alert} · {said.s.alert}{/if}{:else}{t('heat.hint')}{/if}</p>{/if}
+{#if bare && !legendTip}<p class="lgline" data-testid="heat-legend" use:tip={bareLegend}><span class="pas" aria-hidden="true">{#each PASTILLES as c (c)}<i style:background="linear-gradient(to bottom, color-mix(in srgb, var(--panel) 38%, transparent), transparent 55%), var(--hm-{c})"></i>{/each}</span><span class="lgt">{bareLegend}</span></p>{/if}
 </div>
-{#if !legendTip}<figure class="legend" class:below={legendBelow} style:--lh={scale.ticks.length > 1 ? '150px' : '0.9rem'}>
+{#if !bare && !legendTip}<figure class="legend" class:below={legendBelow} style:--lh={scale.ticks.length > 1 ? '150px' : '0.9rem'}>
   <figcaption>{legend}</figcaption>
   <div class="scale" role="group" aria-label={legend} data-testid="heat-legend">
     <div class="lb">
       <i class="gb" style:background={legendBelow ? scale.gradient.replace('to top', 'to right') : scale.gradient}></i>
       <ul class="lk">
-        {#each scale.ticks as k (k.at)}<li class:warn={k.tone === 'warn'} class:bad={k.tone === 'bad'} style:bottom={legendBelow ? undefined : `${(k.at * 100).toFixed(1)}%`} style:left={legendBelow ? `${(k.at * 100).toFixed(1)}%` : undefined} use:tip={bare && shortTick(k) !== k.text ? k.text : undefined}>{bare ? shortTick(k) : k.text}</li>{/each}
+        {#each scale.ticks as k (k.at)}<li class:warn={k.tone === 'warn'} class:bad={k.tone === 'bad'} style:bottom={legendBelow ? undefined : `${(k.at * 100).toFixed(1)}%`} style:left={legendBelow ? `${(k.at * 100).toFixed(1)}%` : undefined} >{k.text}</li>{/each}
       </ul>
     </div>
     <ul class="ln"><li data-level="none"><i class="nd"></i>{t('heat.noData')}</li></ul>
@@ -418,6 +442,12 @@
     text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
   }
+  /* In a dashboard block the figure keeps the room of its glyphs even in a row of 10 px (it is centred on the row, never cut by its own box). */
+  .hm.bare .v {
+    align-self: center;
+    height: 1.25em;
+    line-height: 1.25em;
+  }
   .said {
     position: absolute;
     width: 1px;
@@ -431,6 +461,25 @@
   }
   rect {
     shape-rendering: crispEdges;
+  }
+  /* Bare (a block of the dashboard): rounded tiles, a light vertical sheen over the colour of their class, never a flat fill. */
+  .hm.bare rect {
+    shape-rendering: geometricPrecision;
+  }
+  rect.sheen {
+    pointer-events: none;
+  }
+  .bar {
+    flex: none;
+    width: 3.4rem;
+    padding-left: var(--s2);
+    box-sizing: border-box;
+  }
+  .bar i {
+    display: block;
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(to right, color-mix(in srgb, var(--accent) 22%, transparent), var(--accent));
   }
   rect.sel {
     fill: none;
@@ -636,36 +685,40 @@
   .readout b {
     font-weight: 600;
   }
-  /* In a dashboard block: the legend is a thin column along the rows, with no title; or it is gone (said in the bubble). */
-  .hmf.thin {
-    grid-template-columns: minmax(0, 1fr) var(--lgw, 3.6rem);
-    gap: 0 0.5rem;
-    align-items: stretch;
-  }
   .hmf.alone {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hmf.thin .legend {
-    margin: 1.05rem 0 0;
+  /* In a dashboard block: the legend is one line under the grid, six pastilles then the sentence; a sentence that does not fit is cut, whole in its bubble. */
+  .lgline {
     display: flex;
-    min-height: 0;
+    align-items: center;
+    gap: var(--s2);
+    height: 16px;
+    margin: var(--s1) 0 0;
+    padding-left: var(--lw);
+    font-size: var(--t1);
+    line-height: 16px;
+    color: var(--muted);
   }
-  .hmf.thin .legend figcaption,
-  .hmf.thin .legend .ln {
-    display: none;
+  .pas {
+    flex: none;
+    display: flex;
+    gap: 2px;
   }
-  .hmf.thin .scale,
-  .hmf.thin .lb {
-    flex: 1;
-    height: 100%;
-    margin: 0;
+  .pas i {
+    display: block;
+    width: 14px;
+    height: 8px;
+    border-radius: var(--r1);
   }
-  .hmf.thin .lb {
-    height: calc(100% - 1rem);
-    margin: 0.5rem 0;
+  .gdefs {
+    position: absolute;
   }
-  .hmf.thin .lk li {
+  .lgt {
+    min-width: 0;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   /* The legend: the bar of the scale, from the least (bottom) to the most, with its labels; then what has no data. */
   .legend {

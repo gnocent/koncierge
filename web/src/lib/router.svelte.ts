@@ -33,8 +33,10 @@ class Router {
     document.addEventListener('click', (e) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element).closest?.('a');
-      if (!a || a.target || a.hasAttribute('download') || !a.href) return;
-      const url = new URL(a.href);
+      // Read as attributes: on a link drawn in SVG, `href` and `target` are objects, not strings.
+      const href = a?.getAttribute('href');
+      if (!a || !href || a.getAttribute('target') || a.hasAttribute('download')) return;
+      const url = new URL(href, location.href);
       if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
       e.preventDefault();
       this.go(url.pathname + url.search, false, a.closest('main') ? a : undefined);

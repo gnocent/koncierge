@@ -66,7 +66,7 @@ function commentReply(messages) {
 
 // A block of the dashboard of the cluster demo (the scenario `épingle-moi`): an indicator of the partitions of the cluster.
 const directBlock = (id) => ({
-  cluster: 'demo',
+  board: 'demo',
   block: { id, form: 'indicator', object: 'cluster', selection: { mode: 'names', names: ['demo'] }, measure: 'cluster_partitions', reduce: 'each', window: 'now', clusters: ['demo'] },
 });
 

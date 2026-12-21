@@ -60,13 +60,13 @@ type saturationItem struct {
 	PerDay   float64  `json:"per_day"`
 }
 
-type saturationAnswer struct {
+type saturationReply struct {
 	At    int64            `json:"at"`
 	Days  int              `json:"days"`
 	Items []saturationItem `json:"items"`
 }
 
-func (a saturationAnswer) item(scope, name string) *saturationItem {
+func (a saturationReply) item(scope, name string) *saturationItem {
 	for i := range a.Items {
 		if a.Items[i].Scope == scope && a.Items[i].Name == name {
 			return &a.Items[i]
@@ -120,7 +120,7 @@ func TestTheDisksOfTheBrokersAreProjectedAndTheSoonFullOnesAreProblems(t *testin
 	r.fills(collector.KindBrokerDiskRatio, "4", 3*d, 0.40, 0)
 	r.fills(collector.KindBrokerDiskRatio, "5", d/2, 0.60, 0.4)
 
-	var a saturationAnswer
+	var a saturationReply
 	if status := r.get("/api/v1/clusters/demo/saturation", &a); status != 200 {
 		t.Fatalf("status %d", status)
 	}
@@ -167,7 +167,7 @@ func TestTheProjectionIsRefreshedEveryFiveMinutesAtMost(t *testing.T) {
 	r.run(2)
 	d := 24 * time.Hour
 	r.fills(collector.KindBrokerDiskRatio, "1", 3*d, 0.50, 0.01)
-	var a saturationAnswer
+	var a saturationReply
 	r.get("/api/v1/clusters/demo/saturation", &a)
 	if it := a.item("broker", "1"); it == nil || *it.DaysLeft < 40 {
 		t.Fatalf("%+v", it)
@@ -212,7 +212,7 @@ func TestWithoutSaturationDaysThereIsNothingOfTheProjection(t *testing.T) {
 	if _, ok := r2.satIssueOf("disk_saturation", 0); ok {
 		t.Error("full in three days, over a delay of two")
 	}
-	var a saturationAnswer
+	var a saturationReply
 	if status := r2.get("/api/v1/clusters/demo/saturation", &a); status != 200 || a.Days != 2 || a.item("broker", "1") == nil {
 		t.Errorf("%d %+v", status, a)
 	}
@@ -224,7 +224,7 @@ func TestTheFileSystemsOfTheHostsAreProjectedToo(t *testing.T) {
 	// The data file system of kafka-b: 92 % now, 10 % more a day, full in 19 hours.
 	key := collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostFSUsed, Item: "/data/broker-5"})
 	r.fills(collector.KindHostMetric, key, 72*time.Hour, 0.92, 0.10)
-	var a saturationAnswer
+	var a saturationReply
 	if status := r.get("/api/v1/clusters/demo/saturation", &a); status != 200 {
 		t.Fatalf("status %d", status)
 	}
@@ -286,7 +286,7 @@ func TestTheDisksThatFillStayThroughEveryRereadWhileTheCollectionGoesOn(t *testi
 	r.fills(collector.KindBrokerDiskRatio, "5", 72*time.Hour, 0.92, 0.02)
 	var reads []int64
 	for i := 0; i < 10; i++ {
-		var a saturationAnswer
+		var a saturationReply
 		if status := r.get("/api/v1/clusters/demo/saturation", &a); status != 200 {
 			t.Fatalf("status %d", status)
 		}

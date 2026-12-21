@@ -41,9 +41,9 @@ They read or write the personal dashboard of the person of the token, never a cl
 | Tool | What it does |
 |---|---|
 | `dashboard_read` | Reads the blocks of the dashboard (what each shows, under which form), their layout, and the forms with their sizes. |
-| `dashboard_set_block` | Adds or changes a block. |
-| `dashboard_move` | Moves a block to another place in the order. |
-| `dashboard_resize` | Resizes a block, within the bounds of its form. |
+| `dashboard_set_block` | Adds or changes a block; an optional cell (`col`, `row`), otherwise the first free place; a changed block keeps its cell. Twelve forms, among them `multiples` (with `scale`: `shared` or `own`), `treemap`, `topology`, `thread` (one topic or one group, a single name), `events` (object `cluster`, no selection) and `saturation` (object `broker`, `rack` or `host`, window `now`); the selection `all` takes every broker, every rack or every machine of the cluster (and only for `multiples`, `topology` and `saturation`). Every `dashboard_*` tool takes `board`: `global` or the id of a cluster for the dashboard of that cluster's page; left out, it is the global one (in the assistant panel: the dashboard the person looks at); the cluster a block is about goes in `block.clusters`. Without a cell, a new block that does not fit makes room: the others are shortened, never below the minimum of their form, and the block takes a smaller size of its own form if it must. The answer gives `placed` (`col`, `row`, `w`, `h`) and, when the new block shortened others, `shortened`. |
+| `dashboard_move` | Moves a block to a cell (`col`, `row`); the blocks it covers move aside, the dashboard stays packed upwards. |
+| `dashboard_resize` | Resizes a block; a size out of the bounds of its form is brought back within them. |
 | `dashboard_remove` | Removes a block. |
 | `dashboard_undo` | Undoes the last set of changes: all those of one message to the assistant, of one MCP request, or one gesture made in the page. A platform access has `dashboard_read` only. |
 

@@ -49,8 +49,9 @@
   import { nodeFigure } from '../lib/usual';
   import { panelCurves } from '../lib/flowpanel';
   import { nodeVolume } from '../lib/volume';
-  import { fitFigure, flowColumns, labelColumn, legendLevel, placeColumns, planLabels, PLOT_MARGIN, type LabelPlan } from '../lib/flowColumns';
+  import { fitFigure, flowColumns, groupStopped, labelColumn, legendChips, legendLevel, placeColumns, planLabels, PLOT_MARGIN, type ColumnNode, type LabelPlan } from '../lib/flowColumns';
   import { shortName } from '../lib/dashboardNames';
+  import { labelWidth } from '../lib/lineLabels.ts';
   import CurveIcon from './CurveIcon.svelte';
   import FlowPanel from './FlowPanel.svelte';
   import Rate from './Rate.svelte';
@@ -117,6 +118,13 @@
   // In two columns the labels take a fifth of the block, more when the figures under a group need it (35 % at most); a name is cut in the middle to the room it has.
   const two = $derived(columns ? flowColumns(flow) : null);
   const LABEL = $derived(labelColumn(width, two ? two.groups.map((n) => lagFull(n)) : []));
+  // A ribbon carries its rate when it is thick enough for the text (its height + 4 px) and the middle of the drawing is wide enough for it.
+  const RIBBON_FONT = 12;
+  const ribbonName = (id: string) => {
+    const n = drawn2?.nodes.find((x) => x.node.id === id)?.node;
+    return n ? nodeName(n, flow) : id;
+  };
+  const ribbonFits = (rate: number) => width - 2 * LABEL - 16 >= rateWords(rate).length * RIBBON_FONT * 0.62 + 8;
   const drawn2 = $derived(two && width > 0 && boxH > 2 * PLOT_MARGIN ? placeColumns(two, boxH - 2 * PLOT_MARGIN, LABEL + 8, width - LABEL - 8) : null);
   // Labels of each column spread by at least their height; when too many, the biggest nodes keep theirs.
   const labels2 = $derived(
@@ -129,9 +137,24 @@
         ) as Record<'topic' | 'group', LabelPlan>
       : null,
   );
-  const short = (s: string) => middle(s, Math.max(12, Math.floor((LABEL - 8) / 6.6)));
+  // `reserve`: the width (px) of what follows the name on its line (the « · non lu » of a topic nobody reads), taken out of the budget.
+  const short = (s: string, reserve = 0) => middle(s, Math.max(12, Math.floor((LABEL - 8 - reserve) / 6.6)));
+  const stoppedIds = $derived(new Set((two?.groups ?? []).filter(groupStopped).map((n) => n.id)));
+  const isUnread = (n: FlowNode) => n.kind === 'topic' && n.readers === 0;
+  const PILL_FONT = 11;
+  const pillWidth = () => labelWidth(t('flow.two.stopped').length, PILL_FONT) + 12;
+  /** The pastille « à l'arrêt » of a group: under its name when there is a line of figures (`alone`), else after its name; its word is dropped (the node's bubble says it) when the room is short. */
+  function pill(n: ColumnNode, ly: number | undefined, alone: boolean) {
+    const x0 = width - LABEL + 6;
+    const pw = pillWidth();
+    const px = alone || ly === undefined ? x0 : x0 + labelWidth(short(nodeName(n.node, flow)).length, 12) + 6;
+    const py = alone ? n.y + n.h / 2 + 8 : (ly ?? n.y + n.h / 2);
+    const full = px + pw <= width - 2;
+    return { x: px, y: py, w: full ? pw : 12, full, retardX: px + pw + 6 };
+  }
+  const stoppedWords = (n: ColumnNode) => `${t('flow.two.stopped')} · ${lagFull(n.node)}`;
   let legendW = $state(0);
-  const legendWords = $derived([t('flow.two.ok'), t('flow.two.warn'), t('flow.two.bad')]);
+  const legendWords = $derived(legendChips([t('flow.two.ok'), t('flow.two.warn'), t('flow.two.bad')], t('flow.two.stopped'), two?.groups ?? []));
   const legendLvl = $derived(legendLevel(legendW, t('flow.two.legend'), legendWords));
   /** A delay in seconds: 0,2 s under a second, then 4 min 12 s style. */
   const delayWords = (s: number) => (s < 1 ? `${s.toLocaleString(prefs.lang, { maximumFractionDigits: 1 })} s` : duration(s * 1000));
@@ -462,15 +485,27 @@
 {/if}
 {#if columns}
   <div class="two" data-testid="flow-chart-two" bind:this={box} class:mute>
-    <div class="heads"><span class="head">{titleOf[2]}</span><span class="head">{titleOf[5]}</span></div>
+    <div class="heads"><span class="head">{t('flow.two.headTopics')}</span><span class="head">{t('flow.two.headGroups')}</span></div>
     <div class="plot" bind:clientHeight={boxH}>
     {#if drawn2}
       <svg width={width} height={boxH} aria-hidden="true">
+        <defs>
+          <pattern id="fh-{uid}" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
+            <rect class="hatch" width="3" height="6" />
+          </pattern>
+          <pattern id="fp-{uid}" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
+            <rect class="hatch-pill" width="3" height="6" />
+          </pattern>
+        </defs>
         <g transform="translate(0 {PLOT_MARGIN})">
         {#each drawn2.ribbons as r, i (r.source + r.target)}
           <linearGradient id="fc2-{uid}-{i}" gradientUnits="userSpaceOnUse" x1={LABEL + 8} x2={width - LABEL - 8} y1="0" y2="0">
             <stop offset="0" class="s topic" stop-opacity="0.6" />
             <stop offset="1" class="s {r.state || 'none'}" stop-opacity="0.6" />
+          </linearGradient>
+          <linearGradient id="fc2c-{uid}-{i}" gradientUnits="userSpaceOnUse" x1={LABEL + 8} x2={width - LABEL - 8} y1="0" y2="0">
+            <stop offset="0" class="sc topic" stop-opacity="0.95" />
+            <stop offset="1" class="sc {r.state || 'none'}" stop-opacity="0.95" />
           </linearGradient>
           <path
             class="link2"
@@ -481,19 +516,40 @@
             data-source={r.source}
             data-target={r.target}
             data-state={r.state}
-          />
+            data-stopped={stoppedIds.has(r.target)}
+          ><title>{ribbonName(r.source)} → {ribbonName(r.target)} · {rateWords(r.rate)}</title></path>
+          {#if stoppedIds.has(r.target)}
+            <path class="link2 hatched" d={r.d} stroke="url(#fh-{uid})" stroke-width={r.width} aria-hidden="true" />
+          {/if}
+          <path class="crest" d={r.crest} stroke="url(#fc2c-{uid}-{i})" aria-hidden="true" />
+          {#if r.width > RIBBON_FONT + 4 && ribbonFits(r.rate)}
+            <text class="rib" x={(LABEL + 8 + width - LABEL - 8) / 2} y={(r.y1 + r.y2) / 2} text-anchor="middle" dominant-baseline="middle" data-testid="flow-link-rate">{rateWords(r.rate)}</text>
+          {/if}
         {/each}
         {#each drawn2.nodes as n (n.node.id)}
           {@const left = n.side === 'topic'}
           {@const cy = n.y + n.h / 2}
           {@const both = n.h >= 26}
           {@const ly = labels2?.[left ? 'topic' : 'group'].y.get(n.node.id)}
-          <rect class="bar {left ? 'topic' : (n.node.state ?? '')}" x={left ? LABEL : width - LABEL - 8} y={n.y} width="8" height={n.h} rx="2"><title>{nodeName(n.node, flow)}</title></rect>
+          {@const stopped = !left && stoppedIds.has(n.node.id)}
+          {@const unread = left && isUnread(n.node)}
+          {@const alone = ly !== undefined && both && Math.abs(ly - (cy - 6)) < 1}
+          {@const pl = stopped ? pill(n, ly, alone) : null}
+          <rect class="bar {left ? 'topic' : (n.node.state ?? '')}" x={left ? LABEL : width - LABEL - 8} y={n.y} width="8" height={n.h} rx="2"><title>{nodeName(n.node, flow)}{stopped ? ` · ${stoppedWords(n)}` : ''}{unread ? ` · ${t('flow.two.unread')}` : ''}</title></rect>
           {#if ly !== undefined}
-            {@const alone = both && Math.abs(ly - (cy - 6)) < 1}
-            <text class="lab" x={left ? LABEL - 6 : width - LABEL + 6} y={ly} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle" data-testid="flow-node" data-id={n.node.id}><title>{nodeName(n.node, flow)}</title>{short(left ? shortName(nodeName(n.node, flow), prefix) : nodeName(n.node, flow))}</text>
-            {#if alone}
+            <text class="lab" x={left ? LABEL - 6 : width - LABEL + 6} y={ly} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle" data-testid="flow-node" data-id={n.node.id}><title>{nodeName(n.node, flow)}{stopped ? ` · ${stoppedWords(n)}` : ''}{unread ? ` · ${t('flow.two.unread')}` : ''}</title>{short(left ? shortName(nodeName(n.node, flow), prefix) : nodeName(n.node, flow), unread ? labelWidth(t('flow.two.unread').length + 3, 12) : 0)}{#if unread}<tspan class="unread" data-testid="flow-node-unread"> · {t('flow.two.unread')}</tspan>{/if}</text>
+            {#if alone && !stopped}
               <text class="fig {left ? '' : (n.node.state ?? '')}" x={left ? LABEL - 6 : width - LABEL + 6} y={cy + 8} text-anchor={left ? 'end' : 'start'} dominant-baseline="middle">{#if !left}<title>{lagFull(n.node)}</title>{/if}{left ? rateWords(n.node.rate) : lagWords(n.node)}</text>
+            {/if}
+          {/if}
+          {#if pl}
+            <g data-testid="flow-node-stopped">
+              <title>{t('flow.two.stopped')}</title>
+              <rect class="pill" x={pl.x} y={pl.y - 7} width={pl.w} height="14" rx="7" fill="url(#fp-{uid})" />
+              {#if pl.full}<text class="pill-t" x={pl.x + 6} y={pl.y} dominant-baseline="middle">{t('flow.two.stopped')}</text>{/if}
+            </g>
+            {#if alone && pl.full && labelWidth(lagShort(n.node).length, 12) <= width - 2 - pl.retardX}
+              <text class="fig {n.node.state ?? ''}" x={pl.retardX} y={pl.y} dominant-baseline="middle"><title>{lagFull(n.node)}</title>{fitFigure(lagFull(n.node), lagShort(n.node), width - 2 - pl.retardX)}</text>
             {/if}
           {/if}
         {/each}
@@ -509,7 +565,7 @@
     </div>
     <div class="legend" data-testid="flow-two-legend" bind:clientWidth={legendW} use:bubble={legendLvl ? t('flow.two.legend') : ''}>
       {#if legendLvl === 0}<span>{t('flow.two.legend')}</span>{/if}
-      {#each ['ok', 'warn', 'bad'] as k, i (k)}
+      {#each legendWords.length > 3 ? ['ok', 'warn', 'bad', 'stopped'] : ['ok', 'warn', 'bad'] as k, i (k)}
         <span class="chip {k}" use:bubble={legendLvl === 2 ? `${t('flow.two.legend')} ${legendWords[i]}` : ''}></span>{#if legendLvl < 2}{legendWords[i]}{/if}
       {/each}
     </div>
@@ -755,6 +811,39 @@
   .two .s.topic {
     stop-color: var(--accent);
   }
+  .two .sc {
+    stop-color: color-mix(in srgb, var(--role-follower) 55%, white);
+  }
+  .two .sc.topic {
+    stop-color: color-mix(in srgb, var(--accent) 55%, white);
+  }
+  .two .sc.ok {
+    stop-color: color-mix(in srgb, var(--ok) 55%, white);
+  }
+  .two .sc.warn {
+    stop-color: color-mix(in srgb, var(--warn) 55%, white);
+  }
+  .two .sc.bad {
+    stop-color: color-mix(in srgb, var(--bad) 55%, white);
+  }
+  .two.mute .sc {
+    stop-color: color-mix(in srgb, var(--muted) 55%, white);
+  }
+  .crest {
+    fill: none;
+    stroke-width: 1.5px;
+    pointer-events: none;
+  }
+  .two .rib {
+    fill: var(--text);
+    font-size: var(--t1);
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    stroke: var(--panel);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
   .two .s.ok {
     stop-color: var(--ok);
   }
@@ -792,6 +881,34 @@
     fill: var(--muted);
     font-size: var(--t1);
   }
+  .two .hatch {
+    fill: var(--panel);
+    fill-opacity: 0.7;
+  }
+  .two .hatch-pill {
+    fill: var(--muted);
+    fill-opacity: 0.22;
+  }
+  .two .hatched {
+    pointer-events: none;
+  }
+  .two .pill {
+    stroke: var(--muted);
+    stroke-width: 1px;
+    stroke-dasharray: 3 2;
+  }
+  .two .pill-t {
+    fill: var(--text);
+    font-size: var(--t1);
+    paint-order: stroke;
+    stroke: var(--panel);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+  .two .unread {
+    fill: var(--muted);
+    font-weight: 400;
+  }
   .two .fig.ok {
     fill: var(--ok-ink);
   }
@@ -827,6 +944,12 @@
   }
   .two .chip.bad {
     background: linear-gradient(90deg, var(--accent), var(--bad));
+  }
+  .two .chip.stopped {
+    background: var(--mute-hatch), var(--panel);
+    border: 1px solid var(--muted);
+    box-sizing: border-box;
+    height: 8px;
   }
   .columns {
     position: relative;

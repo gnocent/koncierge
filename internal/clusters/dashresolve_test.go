@@ -2,6 +2,8 @@ package clusters
 
 import (
 	"context"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -104,5 +106,60 @@ func TestResolveOfAClusterNotStartedIsUnknown(t *testing.T) {
 	names, known, err := r.resolved(h, selBlock("topic", dashboard.Selection{Mode: "names", Names: []string{"nothing"}}))
 	if known || err != nil || names != nil {
 		t.Errorf("not started: %v %v %v", names, known, err)
+	}
+}
+
+func TestResolveAllIsEveryBrokerByIdOrEveryRackByName(t *testing.T) {
+	r, h := newResolveRig(t)
+	all := dashboard.Selection{Mode: "all"}
+	ids, known, err := r.resolved(h, selBlock("broker", all))
+	if err != nil || !known || len(ids) < 2 {
+		t.Fatalf("brokers: %v %v %v", ids, known, err)
+	}
+	for i := 1; i < len(ids); i++ {
+		a, _ := strconv.Atoi(ids[i-1])
+		b, _ := strconv.Atoi(ids[i])
+		if a >= b {
+			t.Errorf("brokers not in increasing id order: %v", ids)
+		}
+	}
+	racks, _, err := r.resolved(h, selBlock("rack", all))
+	if err != nil || len(racks) == 0 || !sort.StringsAreSorted(racks) {
+		t.Errorf("racks: %v %v", racks, err)
+	}
+	// the same source as rackMembers: every broker is the member of one of the racks
+	c, _ := r.reg.Get("demo")
+	n := 0
+	for _, m := range rackMembers(c, racks) {
+		n += len(m)
+	}
+	if n != len(ids) {
+		t.Errorf("rackMembers has %d brokers, all has %d", n, len(ids))
+	}
+}
+
+func TestResolveHostsAreTheNamesOfTheAgents(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(3)
+	h := &handlers{reg: r.reg}
+	hosts := r.c.coll.Agents().Hosts
+	if len(hosts) < 2 {
+		t.Fatalf("the rig has %d hosts", len(hosts))
+	}
+	all, known, err := r.resolved(h, selBlock("host", dashboard.Selection{Mode: "all"}))
+	if err != nil || !known || len(all) != len(hosts) || !sort.StringsAreSorted(all) {
+		t.Fatalf("all: %v %v %v", all, known, err)
+	}
+	if got, _, err := r.resolved(h, selBlock("host", dashboard.Selection{Mode: "names", Names: []string{all[1]}})); err != nil || len(got) != 1 || got[0] != all[1] {
+		t.Errorf("names: %v %v", got, err)
+	}
+	if got, _, err := r.resolved(h, selBlock("host", dashboard.Selection{Mode: "pattern", Pattern: all[0][:1] + "*"})); err != nil || len(got) == 0 {
+		t.Errorf("pattern: %v %v", got, err)
+	}
+	if _, _, err := r.resolved(h, selBlock("host", dashboard.Selection{Mode: "names", Names: []string{"nowhere"}})); err == nil || !strings.Contains(err.Error(), `"nowhere"`) {
+		t.Errorf("unknown host: %v", err)
+	}
+	if names, gone, _, err := h.resolveRender(r.ctx, selBlock("host", dashboard.Selection{Mode: "names", Names: []string{"nowhere"}})); err != nil || len(names) != 1 || !gone["nowhere"] {
+		t.Errorf("gone host: %v %v %v", names, gone, err)
 	}
 }
