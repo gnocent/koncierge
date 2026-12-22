@@ -11,8 +11,8 @@ it is available. **History** lists the saved versions; **Export and import** mov
 
 ## How to edit
 
-Each section has a **Form** and a **YAML (expert)** tab. A cluster is added with **Add a cluster** (identifier, bootstrap
-brokers, transport; the rest is set afterwards) or changed with **Edit**. Settings the form does not carry are kept as they
+Each section has a **Form** and a **YAML (expert)** tab. A cluster is added with **+ Add**, which opens the
+[assistant "Add a cluster"](../2-install/add-a-cluster.md), or changed with **Edit**. Settings the form does not carry are kept as they
 are when you save. **See the diff** shows what will change; **Discard the changes** drops it. Every save is a new version.
 
 Where the file ends and the database begins, what applies when, and what asks for confirmation are in

@@ -2391,5593 +2391,12 @@
   "refuse": "grid"
  },
  {
-  "name": "random step 12: move",
+  "name": "random step 12: insert",
   "forms": {
-   "cluster_state": {
+   "beforeafter": {
     "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n6",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 3,
-    "col": 4,
-    "row": 0
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n6",
-   "col": -1,
-   "row": 8
-  },
-  "refuse": "grid"
- },
- {
-  "name": "random step 24: resize",
-  "forms": {
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n6",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 3,
-    "col": 1,
-    "row": 0
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n6",
-   "w": 5,
-   "h": 7
-  },
-  "want": [
-   {
-    "id": "n6",
-    "col": 1,
-    "row": 0,
-    "w": 5,
-    "h": 3
-   }
-  ]
- },
- {
-  "name": "random step 36: resize",
-  "forms": {
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n9",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 3,
-    "col": 2,
-    "row": 0
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n9",
-   "w": 7,
-   "h": 6
-  },
-  "want": [
-   {
-    "id": "n9",
-    "col": 2,
-    "row": 0,
-    "w": 6,
-    "h": 3
-   }
-  ]
- },
- {
-  "name": "random step 48: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 5,
-    "h": 3,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 4,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n17",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 3
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 5,
-    "col": 4,
-    "row": 4
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n19",
-   "form": "treemap",
-   "w": 6,
-   "h": 3
-  },
-  "want": [
-   {
-    "id": "n13",
-    "col": 0,
-    "row": 0,
-    "w": 5,
-    "h": 3
-   },
-   {
-    "id": "n16",
-    "col": 5,
-    "row": 0,
-    "w": 7,
-    "h": 4
-   },
-   {
-    "id": "n17",
-    "col": 0,
-    "row": 3,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n18",
-    "col": 4,
-    "row": 4,
-    "w": 6,
-    "h": 5
-   },
-   {
-    "id": "n19",
-    "col": 0,
-    "row": 9,
-    "w": 6,
-    "h": 3
-   }
-  ]
- },
- {
-  "name": "random step 52: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n17",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 4,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 5,
-    "col": 4,
-    "row": 4
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 5,
-    "h": 3,
-    "col": 3,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n21",
-   "form": "cluster_state",
-   "col": 0,
-   "row": 9,
-   "w": 14,
-   "h": 4
-  },
-  "refuse": "rows"
- },
- {
-  "name": "random step 60: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n17",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 4,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 5,
-    "col": 5,
-    "row": 4
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n23",
-    "form": "multiples",
-    "w": 6,
-    "h": 4,
-    "col": 6,
-    "row": 9
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 3,
-    "col": 3,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n24",
-   "form": "indicator",
-   "col": 4,
-   "row": 10,
-   "w": 3,
-   "h": 3
-  },
-  "refuse": "rows"
- },
- {
-  "name": "random step 72: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n17",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 2,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 5,
-    "row": 2
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n23",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 3,
-    "row": 7
-   },
-   {
-    "id": "n26",
-    "form": "line",
-    "w": 8,
-    "h": 2,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n27",
-    "form": "matrix",
-    "w": 5,
-    "h": 4,
-    "col": 0,
-    "row": 11
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n29",
-   "form": "indicator",
-   "w": 10,
-   "h": 4
-  },
-  "want": [
-   {
-    "id": "n17",
-    "col": 0,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n16",
-    "col": 5,
-    "row": 0,
-    "w": 7,
-    "h": 2
-   },
-   {
-    "id": "n29",
-    "col": 0,
-    "row": 1,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 2,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n19",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n23",
-    "col": 6,
-    "row": 4,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 3,
-    "row": 7,
-    "w": 3,
-    "h": 2
-   },
-   {
-    "id": "n26",
-    "col": 0,
-    "row": 9,
-    "w": 8,
-    "h": 2
-   },
-   {
-    "id": "n27",
-    "col": 0,
-    "row": 11,
-    "w": 5,
-    "h": 4
-   }
-  ]
- },
- {
-  "name": "random step 84: resize",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n29",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 2,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 1,
-    "row": 2
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 5,
-    "row": 2
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n23",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n26",
-    "form": "line",
-    "w": 8,
-    "h": 2,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 3,
-    "row": 9
-   },
-   {
-    "id": "n27",
-    "form": "matrix",
-    "w": 4,
-    "h": 4,
-    "col": 0,
-    "row": 11
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 8,
-    "h": 3,
-    "col": 4,
-    "row": 11
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n13",
-   "w": 6,
-   "h": 4
-  },
-  "want": [
-   {
-    "id": "n29",
-    "col": 0,
-    "row": 0,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n16",
-    "col": 5,
-    "row": 0,
-    "w": 7,
-    "h": 2
-   },
-   {
-    "id": "n31",
-    "col": 1,
-    "row": 2,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 2,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n19",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n23",
-    "col": 6,
-    "row": 4,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n26",
-    "col": 0,
-    "row": 7,
-    "w": 8,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 3,
-    "row": 9,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n27",
-    "col": 0,
-    "row": 12,
-    "w": 4,
-    "h": 4
-   },
-   {
-    "id": "n33",
-    "col": 4,
-    "row": 12,
-    "w": 8,
-    "h": 3
-   }
-  ]
- },
- {
-  "name": "random step 96: resize",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n29",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 2,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 1,
-    "row": 2
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 5,
-    "row": 2
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n23",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n26",
-    "form": "line",
-    "w": 8,
-    "h": 2,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 3,
-    "col": 3,
-    "row": 9
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 8,
-    "h": 3,
-    "col": 4,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n33",
-   "w": 6,
-   "h": 5
-  },
-  "want": [
-   {
-    "id": "n29",
-    "col": 0,
-    "row": 0,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n16",
-    "col": 5,
-    "row": 0,
-    "w": 7,
-    "h": 2
-   },
-   {
-    "id": "n31",
-    "col": 1,
-    "row": 2,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 2,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n19",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n23",
-    "col": 6,
-    "row": 4,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n26",
-    "col": 0,
-    "row": 7,
-    "w": 8,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 3,
-    "row": 9,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n33",
-    "col": 4,
-    "row": 12,
-    "w": 6,
-    "h": 4
-   }
-  ]
- },
- {
-  "name": "random step 108: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 2,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 5,
-    "h": 3,
-    "col": 0,
-    "row": 1
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 5,
-    "row": 2
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n23",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 3,
-    "row": 7
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 3,
-    "col": 4,
-    "row": 9
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n44",
-   "form": "line",
-   "w": 1,
-   "h": 5
-  },
-  "want": [
-   {
-    "id": "n31",
-    "col": 1,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n16",
-    "col": 5,
-    "row": 0,
-    "w": 7,
-    "h": 2
-   },
-   {
-    "id": "n41",
-    "col": 0,
-    "row": 1,
-    "w": 5,
-    "h": 3
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 2,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n19",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n23",
-    "col": 6,
-    "row": 4,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 3,
-    "row": 7,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n44",
-    "col": 0,
-    "row": 9,
-    "w": 4,
-    "h": 3
-   },
-   {
-    "id": "n33",
-    "col": 4,
-    "row": 9,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n40",
-    "col": 0,
-    "row": 12,
-    "w": 10,
-    "h": 2
-   },
-   {
-    "id": "n42",
-    "col": 0,
-    "row": 14,
-    "w": 6,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 120: remove",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n16",
-    "form": "partitions",
-    "w": 7,
-    "h": 2,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 5,
-    "h": 3,
-    "col": 0,
-    "row": 1
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 5,
-    "row": 2
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n23",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 3,
-    "col": 4,
-    "row": 7
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 12
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   },
-   {
-    "id": "n45",
-    "form": "heat",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "remove",
-   "id": "n16"
-  },
-  "want": [
-   {
-    "id": "n31",
-    "col": 1,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 0,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n41",
-    "col": 0,
-    "row": 1,
-    "w": 5,
-    "h": 3
-   },
-   {
-    "id": "n23",
-    "col": 6,
-    "row": 2,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n19",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n33",
-    "col": 4,
-    "row": 7,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n40",
-    "col": 0,
-    "row": 10,
-    "w": 10,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 2,
-    "row": 12,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n42",
-    "col": 0,
-    "row": 14,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n45",
-    "col": 6,
-    "row": 14,
-    "w": 6,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 132: remove",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 5,
-    "h": 3,
-    "col": 0,
-    "row": 1
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 2
-   },
-   {
-    "id": "n19",
-    "form": "treemap",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 4,
-    "h": 3,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 3,
-    "col": 4,
-    "row": 7
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 12
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "remove",
-   "id": "n19"
-  },
-  "want": [
-   {
-    "id": "n31",
-    "col": 1,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 0,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n41",
-    "col": 0,
-    "row": 1,
-    "w": 5,
-    "h": 3
-   },
-   {
-    "id": "n49",
-    "col": 6,
-    "row": 2,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n51",
-    "col": 0,
-    "row": 4,
-    "w": 4,
-    "h": 3
-   },
-   {
-    "id": "n33",
-    "col": 4,
-    "row": 5,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n40",
-    "col": 0,
-    "row": 8,
-    "w": 10,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 2,
-    "row": 10,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n42",
-    "col": 0,
-    "row": 12,
-    "w": 6,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 144: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 3,
-    "h": 3,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 5,
-    "h": 2,
-    "col": 0,
-    "row": 1
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 3
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 3
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 8
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n53",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 10
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   },
-   {
-    "id": "n54",
-    "form": "partitions",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n58",
-   "form": "treemap",
-   "w": 2,
-   "h": 1
-  },
-  "want": [
-   {
-    "id": "n31",
-    "col": 1,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n18",
-    "col": 5,
-    "row": 0,
-    "w": 3,
-    "h": 3
-   },
-   {
-    "id": "n58",
-    "col": 8,
-    "row": 0,
-    "w": 4,
-    "h": 3
-   },
-   {
-    "id": "n41",
-    "col": 0,
-    "row": 1,
-    "w": 5,
-    "h": 2
-   },
-   {
-    "id": "n51",
-    "col": 0,
-    "row": 3,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n49",
-    "col": 6,
-    "row": 3,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n40",
-    "col": 0,
-    "row": 6,
-    "w": 10,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 2,
-    "row": 8,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n42",
-    "col": 0,
-    "row": 10,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n53",
-    "col": 6,
-    "row": 10,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n33",
-    "col": 0,
-    "row": 12,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n54",
-    "col": 0,
-    "row": 14,
-    "w": 10,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 148: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 3,
-    "h": 3,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n58",
-    "form": "treemap",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 0
-   },
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 0,
-    "row": 1
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 3
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 3
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 8
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n53",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 10
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   },
-   {
-    "id": "n54",
-    "form": "partitions",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n59",
-   "form": "multiples",
-   "w": 3,
-   "h": 4
-  },
-  "refuse": "blocks"
- },
- {
-  "name": "random step 149: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n31",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 3,
-    "h": 3,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n58",
-    "form": "treemap",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 0
-   },
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 0,
-    "row": 1
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 3
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 3
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 8
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n53",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 10
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   },
-   {
-    "id": "n54",
-    "form": "partitions",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n60",
-   "form": "matrix",
-   "col": 7,
-   "row": 1,
-   "w": 9,
-   "h": 7
-  },
-  "refuse": "blocks"
- },
- {
-  "name": "random step 156: move",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 3,
-    "h": 3,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n58",
-    "form": "treemap",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 0
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 3
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 8
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n53",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 10
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   },
-   {
-    "id": "n54",
-    "form": "partitions",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n51",
-   "col": 3,
-   "row": 11
-  },
-  "refuse": "rows"
- },
- {
-  "name": "random step 168: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n18",
-    "form": "bars",
-    "w": 3,
-    "h": 3,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n58",
-    "form": "treemap",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 0
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 4,
-    "h": 3,
-    "col": 6,
-    "row": 3
-   },
-   {
-    "id": "n42",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n53",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 6
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 1,
-    "row": 8
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 2,
-    "row": 10
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   },
-   {
-    "id": "n54",
-    "form": "partitions",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n68",
-   "form": "multiples",
-   "col": 2,
-   "row": 9,
-   "w": 12,
-   "h": 2
-  },
-  "refuse": "blocks"
- },
- {
-  "name": "random step 180: resize",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n41",
-    "form": "cluster_state",
-    "w": 3,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 3,
-    "row": 0
-   },
-   {
-    "id": "n58",
-    "form": "treemap",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 0
-   },
-   {
-    "id": "n73",
-    "form": "indicator",
-    "w": 2,
-    "h": 2,
-    "col": 3,
-    "row": 1
-   },
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 3,
-    "h": 5,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n49",
-    "form": "topology",
-    "w": 4,
-    "h": 3,
-    "col": 6,
-    "row": 3
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n13",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 1,
-    "row": 9
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 2,
-    "row": 11
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 13
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n51",
-   "w": 0,
-   "h": 3
-  },
-  "want": [
-   {
-    "id": "n41",
-    "col": 0,
-    "row": 0,
-    "w": 3,
-    "h": 2
-   },
-   {
-    "id": "n70",
-    "col": 3,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n58",
-    "col": 8,
-    "row": 0,
-    "w": 4,
-    "h": 3
-   },
-   {
-    "id": "n73",
-    "col": 3,
-    "row": 1,
-    "w": 2,
-    "h": 2
-   },
-   {
-    "id": "n51",
-    "col": 0,
-    "row": 2,
-    "w": 3,
-    "h": 3
-   },
-   {
-    "id": "n49",
-    "col": 6,
-    "row": 3,
-    "w": 4,
-    "h": 3
-   },
-   {
-    "id": "n66",
-    "col": 0,
-    "row": 5,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n13",
-    "col": 1,
-    "row": 7,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n40",
-    "col": 2,
-    "row": 9,
-    "w": 10,
-    "h": 2
-   },
-   {
-    "id": "n33",
-    "col": 0,
-    "row": 11,
-    "w": 6,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 192: move",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n51",
-    "form": "bars",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 3,
-    "row": 2
-   },
-   {
-    "id": "n73",
-    "form": "indicator",
-    "w": 2,
-    "h": 2,
-    "col": 3,
-    "row": 3
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 5
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 2,
-    "row": 7
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 9
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n70",
-   "col": 9,
-   "row": 1
-  },
-  "refuse": "grid"
- },
- {
-  "name": "random step 204: resize",
-  "forms": {
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n73",
-    "form": "indicator",
-    "w": 2,
-    "h": 2,
-    "col": 6,
-    "row": 0
-   },
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 3,
-    "row": 2
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 12,
-    "h": 4,
-    "col": 0,
-    "row": 3
-   },
-   {
-    "id": "n40",
-    "form": "thread",
-    "w": 10,
-    "h": 2,
-    "col": 2,
-    "row": 7
-   },
-   {
-    "id": "n75",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 3,
-    "row": 9
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 11
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n75",
-   "w": 3,
-   "h": 1
-  },
-  "want": [
-   {
-    "id": "n73",
-    "col": 6,
-    "row": 0,
-    "w": 2,
-    "h": 2
-   },
-   {
-    "id": "n70",
-    "col": 3,
-    "row": 2,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n66",
-    "col": 0,
-    "row": 3,
-    "w": 12,
-    "h": 4
-   },
-   {
-    "id": "n40",
-    "col": 2,
-    "row": 7,
-    "w": 10,
-    "h": 2
-   },
-   {
-    "id": "n75",
-    "col": 3,
-    "row": 9,
-    "w": 3,
-    "h": 1
-   },
-   {
-    "id": "n33",
-    "col": 0,
-    "row": 10,
-    "w": 6,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 216: insert",
-  "forms": {
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n73",
-    "form": "indicator",
-    "w": 2,
-    "h": 1,
-    "col": 6,
-    "row": 0
-   },
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 4,
-    "row": 1
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 12,
-    "h": 3,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n75",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 3,
-    "row": 5
-   },
-   {
-    "id": "n81",
-    "form": "treemap",
-    "w": 5,
-    "h": 5,
-    "col": 7,
-    "row": 5
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n82",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 6,
-    "row": 10
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n83",
-   "form": "partitions",
-   "col": 3,
-   "row": 6,
-   "w": 9,
-   "h": 2
-  },
-  "want": [
-   {
-    "id": "n73",
-    "col": 6,
-    "row": 0,
-    "w": 2,
-    "h": 1
-   },
-   {
-    "id": "n70",
-    "col": 4,
-    "row": 1,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n66",
-    "col": 0,
-    "row": 2,
-    "w": 12,
-    "h": 3
-   },
-   {
-    "id": "n83",
-    "col": 3,
-    "row": 5,
-    "w": 9,
-    "h": 2
-   },
-   {
-    "id": "n75",
-    "col": 3,
-    "row": 7,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n81",
-    "col": 7,
-    "row": 7,
-    "w": 5,
-    "h": 5
-   },
-   {
-    "id": "n33",
-    "col": 0,
-    "row": 9,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n82",
-    "col": 6,
-    "row": 12,
-    "w": 4,
-    "h": 1
-   }
-  ]
- },
- {
-  "name": "random step 228: insert",
-  "forms": {
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n73",
-    "form": "indicator",
-    "w": 2,
-    "h": 1,
-    "col": 6,
-    "row": 0
-   },
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 4,
-    "row": 1
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 7,
-    "h": 3,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 9,
-    "h": 2,
-    "col": 3,
-    "row": 5
-   },
-   {
-    "id": "n75",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 3,
-    "row": 7
-   },
-   {
-    "id": "n81",
-    "form": "treemap",
-    "w": 5,
-    "h": 3,
-    "col": 7,
-    "row": 7
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n82",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 6,
-    "row": 10
-   },
-   {
-    "id": "n84",
-    "form": "line",
-    "w": 11,
-    "h": 3,
-    "col": 0,
-    "row": 11
-   },
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n88",
-   "form": "treemap",
-   "col": 9,
-   "row": 7,
-   "w": 10,
-   "h": 2
-  },
-  "refuse": "grid"
- },
- {
-  "name": "random step 240: remove",
-  "forms": {
-   "heat": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "treemap": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n73",
-    "form": "indicator",
-    "w": 2,
-    "h": 1,
-    "col": 6,
-    "row": 0
-   },
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 4,
-    "row": 1
-   },
-   {
-    "id": "n66",
-    "form": "heat",
-    "w": 7,
-    "h": 2,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n94",
-    "form": "matrix",
-    "w": 5,
-    "h": 4,
-    "col": 7,
-    "row": 2
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 3,
-    "row": 4
-   },
-   {
-    "id": "n75",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 3,
-    "row": 6
-   },
-   {
-    "id": "n33",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n82",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 6,
-    "row": 7
-   },
-   {
-    "id": "n84",
-    "form": "line",
-    "w": 11,
-    "h": 2,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 11
-   },
-   {
-    "id": "n95",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 11
-   },
-   {
-    "id": "n92",
-    "form": "treemap",
-    "w": 10,
-    "h": 3,
-    "col": 0,
-    "row": 13
-   }
-  ],
-  "gesture": {
-   "op": "remove",
-   "id": "n33"
-  },
-  "want": [
-   {
-    "id": "n73",
-    "col": 6,
-    "row": 0,
-    "w": 2,
-    "h": 1
-   },
-   {
-    "id": "n70",
-    "col": 4,
-    "row": 1,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n66",
-    "col": 0,
-    "row": 2,
-    "w": 7,
-    "h": 2
-   },
-   {
-    "id": "n94",
-    "col": 7,
-    "row": 2,
-    "w": 5,
-    "h": 4
-   },
-   {
-    "id": "n83",
-    "col": 3,
-    "row": 4,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n75",
-    "col": 3,
-    "row": 6,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n82",
-    "col": 6,
-    "row": 7,
-    "w": 4,
-    "h": 1
-   },
-   {
-    "id": "n84",
-    "col": 0,
-    "row": 8,
-    "w": 11,
-    "h": 2
-   },
-   {
-    "id": "n86",
-    "col": 0,
-    "row": 10,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n95",
-    "col": 6,
-    "row": 10,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n92",
-    "col": 0,
-    "row": 12,
-    "w": 10,
-    "h": 3
-   }
-  ]
- },
- {
-  "name": "random step 252: move",
-  "forms": {
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n70",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 0
-   },
-   {
-    "id": "n75",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 3,
-    "row": 2
-   },
-   {
-    "id": "n94",
-    "form": "matrix",
-    "w": 5,
-    "h": 4,
-    "col": 7,
-    "row": 2
-   },
-   {
-    "id": "n84",
-    "form": "line",
-    "w": 11,
-    "h": 2,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 6,
-    "h": 2,
-    "col": 1,
-    "row": 8
-   },
-   {
-    "id": "n95",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 10
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 8,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n86",
-   "col": 9,
-   "row": 6
-  },
-  "refuse": "grid"
- },
- {
-  "name": "random step 264: resize",
-  "forms": {
-   "flow": {
-    "min": {
-     "w": 6,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 4
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n75",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 3,
-    "row": 0
-   },
-   {
-    "id": "n94",
-    "form": "matrix",
-    "w": 5,
-    "h": 4,
-    "col": 7,
-    "row": 0
-   },
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 1,
-    "row": 2
-   },
-   {
-    "id": "n95",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n98",
-    "form": "flow",
-    "w": 8,
-    "h": 5,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 8,
-    "row": 6
-   },
-   {
-    "id": "n99",
-    "form": "multiples",
-    "w": 12,
-    "h": 4,
-    "col": 0,
-    "row": 11
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n95",
-   "w": 8,
-   "h": 7
-  },
-  "refuse": "rows"
- },
- {
-  "name": "random step 276: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n94",
-    "form": "matrix",
-    "w": 5,
-    "h": 4,
-    "col": 7,
-    "row": 0
-   },
-   {
-    "id": "n95",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 8,
-    "row": 6
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n107",
-   "form": "bars",
-   "col": 3,
-   "row": 7,
-   "w": 1,
-   "h": 6
-  },
-  "want": [
-   {
-    "id": "n86",
-    "col": 1,
-    "row": 0,
-    "w": 4,
-    "h": 4
-   },
-   {
-    "id": "n94",
-    "col": 7,
-    "row": 0,
-    "w": 5,
-    "h": 4
-   },
-   {
-    "id": "n107",
-    "col": 3,
-    "row": 4,
-    "w": 3,
-    "h": 5
-   },
-   {
-    "id": "n95",
-    "col": 6,
-    "row": 4,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n83",
-    "col": 8,
-    "row": 6,
-    "w": 4,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 288: move",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "calendar": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n94",
-    "form": "matrix",
-    "w": 5,
-    "h": 3,
-    "col": 7,
-    "row": 0
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 8,
-    "row": 3
-   },
-   {
-    "id": "n107",
-    "form": "bars",
-    "w": 3,
-    "h": 2,
-    "col": 3,
-    "row": 4
-   },
-   {
-    "id": "n108",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 6,
-    "row": 5
-   },
-   {
-    "id": "n109",
-    "form": "calendar",
-    "w": 8,
-    "h": 4,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n112",
-    "form": "indicator",
-    "w": 4,
-    "h": 2,
-    "col": 8,
-    "row": 9
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n109",
-   "col": 3,
-   "row": 0
-  },
-  "want": [
-   {
-    "id": "n109",
-    "col": 3,
-    "row": 0,
-    "w": 8,
-    "h": 4
-   },
-   {
-    "id": "n86",
-    "col": 1,
-    "row": 4,
-    "w": 4,
-    "h": 4
-   },
-   {
-    "id": "n94",
-    "col": 7,
-    "row": 4,
-    "w": 5,
-    "h": 3
-   },
-   {
-    "id": "n83",
-    "col": 8,
-    "row": 7,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n107",
-    "col": 3,
-    "row": 8,
-    "w": 3,
-    "h": 2
-   },
-   {
-    "id": "n108",
-    "col": 6,
-    "row": 9,
-    "w": 4,
-    "h": 4
-   },
-   {
-    "id": "n112",
-    "col": 8,
-    "row": 13,
-    "w": 4,
-    "h": 2
-   }
-  ]
- },
- {
-  "name": "random step 300: move",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "calendar": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n109",
-    "form": "calendar",
-    "w": 8,
-    "h": 4,
-    "col": 3,
-    "row": 0
-   },
-   {
-    "id": "n86",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 1,
-    "row": 4
-   },
-   {
-    "id": "n115",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 5,
-    "row": 4
-   },
-   {
-    "id": "n107",
-    "form": "bars",
-    "w": 3,
-    "h": 2,
-    "col": 3,
-    "row": 8
-   },
-   {
-    "id": "n108",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 8,
-    "row": 8
-   },
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 1,
-    "row": 10
-   },
-   {
-    "id": "n112",
-    "form": "indicator",
-    "w": 2,
-    "h": 2,
-    "col": 8,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n107",
-   "col": 12,
-   "row": 8
-  },
-  "refuse": "grid"
- },
- {
-  "name": "random step 312: insert",
-  "forms": {
-   "bars": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 5
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "calendar": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "topology": {
-    "min": {
      "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
      "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n83",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n115",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n109",
-    "form": "calendar",
-    "w": 4,
-    "h": 2,
-    "col": 2,
-    "row": 4
-   },
-   {
-    "id": "n108",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 8,
-    "row": 4
-   },
-   {
-    "id": "n107",
-    "form": "bars",
-    "w": 3,
-    "h": 2,
-    "col": 3,
-    "row": 6
-   },
-   {
-    "id": "n112",
-    "form": "indicator",
-    "w": 2,
-    "h": 2,
-    "col": 8,
-    "row": 8
-   }
-  ],
-  "gesture": {
-   "op": "insert",
-   "id": "n122",
-   "form": "topology",
-   "w": 9,
-   "h": 4
-  },
-  "want": [
-   {
-    "id": "n83",
-    "col": 1,
-    "row": 0,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n115",
-    "col": 5,
-    "row": 0,
-    "w": 4,
-    "h": 4
-   },
-   {
-    "id": "n109",
-    "col": 2,
-    "row": 4,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n108",
-    "col": 8,
-    "row": 4,
-    "w": 4,
-    "h": 4
-   },
-   {
-    "id": "n107",
-    "col": 3,
-    "row": 6,
-    "w": 3,
-    "h": 2
-   },
-   {
-    "id": "n112",
-    "col": 8,
-    "row": 8,
-    "w": 2,
-    "h": 2
-   },
-   {
-    "id": "n122",
-    "col": 0,
-    "row": 10,
-    "w": 9,
-    "h": 4
-   }
-  ]
- },
- {
-  "name": "random step 336: remove",
-  "forms": {
-   "indicator": {
-    "min": {
-     "w": 2,
-     "h": 1
-    },
-    "max": {
-     "w": 4,
-     "h": 2
-    },
-    "default": {
-     "w": 3,
-     "h": 1
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
     },
     "max": {
      "w": 12,
@@ -7986,90 +2405,4802 @@
     "default": {
      "w": 6,
      "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n108",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n125",
-    "form": "indicator",
-    "w": 4,
-    "h": 1,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n115",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 1
-   }
-  ],
-  "gesture": {
-   "op": "remove",
-   "id": "n115"
-  },
-  "want": [
-   {
-    "id": "n108",
-    "col": 0,
-    "row": 0,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n125",
-    "col": 5,
-    "row": 0,
-    "w": 4,
-    "h": 1
-   }
-  ]
- },
- {
-  "name": "random step 348: insert",
-  "forms": {
-   "flow": {
-    "min": {
-     "w": 6,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 4
     }
    }
   },
   "blocks": [],
   "gesture": {
    "op": "insert",
-   "id": "n134",
-   "form": "flow",
-   "col": 3,
-   "row": 7,
-   "w": 3,
+   "id": "n8",
+   "form": "beforeafter",
+   "w": 5,
+   "h": 2
+  },
+  "want": [
+   {
+    "id": "n8",
+    "col": 0,
+    "row": 0,
+    "w": 5,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "name": "random step 24: resize",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n8",
+    "form": "beforeafter",
+    "w": 11,
+    "h": 4,
+    "col": 1,
+    "row": 0
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n8",
+   "w": 5,
    "h": 7
   },
   "want": [
    {
-    "id": "n134",
+    "id": "n8",
+    "col": 1,
+    "row": 0,
+    "w": 5,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 36: resize",
+  "forms": {
+   "balance": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n14",
+    "form": "balance",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n14",
+   "w": 14,
+   "h": 7
+  },
+  "want": [
+   {
+    "id": "n14",
+    "col": 0,
+    "row": 0,
+    "w": 12,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 48: move",
+  "forms": {
+   "calendar": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n15",
+    "form": "waterfall",
+    "w": 10,
+    "h": 3,
+    "col": 2,
+    "row": 0
+   },
+   {
+    "id": "n17",
+    "form": "calendar",
+    "w": 6,
+    "h": 4,
+    "col": 0,
+    "row": 3
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n15",
+   "col": 7,
+   "row": 1
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 72: resize",
+  "forms": {
+   "calendar": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "ranking": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n21",
+    "form": "ranking",
+    "w": 4,
+    "h": 3,
+    "col": 6,
+    "row": 0
+   },
+   {
+    "id": "n17",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 3,
+    "row": 3
+   },
+   {
+    "id": "n25",
+    "form": "partitions",
+    "w": 5,
+    "h": 4,
+    "col": 7,
+    "row": 3
+   },
+   {
+    "id": "n15",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 5
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n22",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 4,
+    "row": 8
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 8,
+    "h": 4,
+    "col": 4,
+    "row": 10
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n24",
+   "w": 5,
+   "h": 4
+  },
+  "want": [
+   {
+    "id": "n21",
+    "col": 6,
+    "row": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n17",
+    "col": 3,
+    "row": 3,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n25",
+    "col": 7,
+    "row": 3,
+    "w": 5,
+    "h": 4
+   },
+   {
+    "id": "n15",
+    "col": 3,
+    "row": 5,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n19",
+    "col": 0,
+    "row": 8,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n22",
+    "col": 4,
+    "row": 8,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n24",
+    "col": 4,
+    "row": 10,
+    "w": 5,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 86: resize",
+  "forms": {
+   "calendar": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n25",
+    "form": "partitions",
+    "w": 5,
+    "h": 4,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n17",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 3,
+    "row": 3
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 5
+   },
+   {
+    "id": "n22",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 4,
+    "row": 5
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 7
+   },
+   {
+    "id": "n15",
+    "form": "waterfall",
+    "w": 4,
+    "h": 4,
+    "col": 3,
+    "row": 8
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 4,
+    "col": 0,
+    "row": 12
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 4,
+    "col": 4,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n15",
+   "w": 6,
+   "h": 4
+  },
+  "refuse": "rows"
+ },
+ {
+  "name": "random step 87: insert",
+  "forms": {
+   "calendar": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "thread": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n25",
+    "form": "partitions",
+    "w": 5,
+    "h": 4,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n17",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 3,
+    "row": 3
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 5
+   },
+   {
+    "id": "n22",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 4,
+    "row": 5
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 7
+   },
+   {
+    "id": "n15",
+    "form": "waterfall",
+    "w": 4,
+    "h": 4,
+    "col": 3,
+    "row": 8
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 4,
+    "col": 0,
+    "row": 12
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 4,
+    "col": 4,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n33",
+   "form": "thread",
+   "col": 4,
+   "row": 0,
+   "w": 6,
+   "h": 4
+  },
+  "refuse": "rows"
+ },
+ {
+  "name": "random step 96: resize",
+  "forms": {
+   "calendar": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 1,
+    "row": 0
+   },
+   {
+    "id": "n25",
+    "form": "partitions",
+    "w": 5,
+    "h": 4,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n22",
+    "form": "calendar",
+    "w": 4,
+    "h": 2,
+    "col": 4,
+    "row": 4
+   },
+   {
+    "id": "n15",
+    "form": "waterfall",
+    "w": 4,
+    "h": 4,
+    "col": 3,
+    "row": 6
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 5,
+    "h": 4,
+    "col": 7,
+    "row": 6
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 4,
+    "col": 0,
+    "row": 10
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 4,
+    "col": 4,
+    "row": 10
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n19",
+   "w": 12,
+   "h": 7
+  },
+  "refuse": "rows"
+ },
+ {
+  "name": "random step 105: insert",
+  "forms": {
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 1,
+    "row": 0
+   },
+   {
+    "id": "n25",
+    "form": "partitions",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 3
+   },
+   {
+    "id": "n15",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 6
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 9
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 9
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n39",
+   "form": "heat",
+   "w": 6,
+   "h": 5
+  },
+  "refuse": "full"
+ },
+ {
+  "name": "random step 108: resize",
+  "forms": {
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 1,
+    "row": 0
+   },
+   {
+    "id": "n25",
+    "form": "partitions",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 3
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 6
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 6
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 9
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 4,
+    "col": 0,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n27",
+   "w": 5,
+   "h": 4
+  },
+  "refuse": "rows"
+ },
+ {
+  "name": "random step 120: insert",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "events": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 1,
+    "row": 0
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 5,
+    "h": 3,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 3
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 6
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n42",
+    "form": "events",
+    "w": 6,
+    "h": 2,
+    "col": 5,
+    "row": 11
+   },
+   {
+    "id": "n43",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 5,
+    "row": 13
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n45",
+   "form": "partitions",
+   "col": 2,
+   "row": -1,
+   "w": 6,
+   "h": 3
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 132: remove",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "indicator": {
+    "min": {
+     "w": 2,
+     "h": 1
+    },
+    "max": {
+     "w": 4,
+     "h": 2
+    },
+    "default": {
+     "w": 3,
+     "h": 1
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n27",
+    "form": "flow",
+    "w": 6,
+    "h": 3,
+    "col": 1,
+    "row": 0
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 4,
+    "h": 4,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 4
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 6
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n48",
+    "form": "indicator",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n47",
+    "form": "quadrant",
+    "w": 7,
+    "h": 3,
+    "col": 5,
+    "row": 11
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 13
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 5,
+    "h": 2,
+    "col": 5,
+    "row": 14
+   }
+  ],
+  "gesture": {
+   "op": "remove",
+   "id": "n27"
+  },
+  "want": [
+   {
+    "id": "n19",
+    "col": 0,
+    "row": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n31",
+    "col": 7,
+    "row": 0,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n28",
+    "col": 0,
+    "row": 3,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n24",
+    "col": 4,
+    "row": 4,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n38",
+    "col": 0,
+    "row": 7,
+    "w": 10,
+    "h": 3
+   },
+   {
+    "id": "n48",
+    "col": 0,
+    "row": 10,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n47",
+    "col": 5,
+    "row": 10,
+    "w": 7,
+    "h": 3
+   },
+   {
+    "id": "n40",
+    "col": 0,
+    "row": 12,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n49",
+    "col": 5,
+    "row": 13,
+    "w": 5,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "name": "random step 139: insert",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 4,
+    "h": 4,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 4
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 7
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 10
+   },
+   {
+    "id": "n47",
+    "form": "quadrant",
+    "w": 7,
+    "h": 3,
+    "col": 5,
+    "row": 10
+   },
+   {
+    "id": "n51",
+    "form": "waterfall",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 13
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 5,
+    "row": 13
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n52",
+   "form": "flow",
+   "w": 10,
+   "h": 2
+  },
+  "refuse": "full"
+ },
+ {
+  "name": "random step 144: insert",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n31",
+    "form": "matrix",
+    "w": 4,
+    "h": 4,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 4
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 7
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 10
+   },
+   {
+    "id": "n47",
+    "form": "quadrant",
+    "w": 4,
+    "h": 3,
+    "col": 5,
+    "row": 10
+   },
+   {
+    "id": "n51",
+    "form": "waterfall",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 13
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 5,
+    "row": 13
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n55",
+   "form": "line",
+   "col": 7,
+   "row": 6,
+   "w": 11,
+   "h": 1
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 156: move",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n56",
+    "form": "saturation",
+    "w": 3,
+    "h": 2,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 2
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 5
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n47",
+    "form": "quadrant",
+    "w": 4,
+    "h": 3,
+    "col": 5,
+    "row": 8
+   },
+   {
+    "id": "n51",
+    "form": "waterfall",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 5,
+    "row": 11
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n40",
+   "col": -1,
+   "row": 2
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 168: insert",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "ranking": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "waterfall": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n19",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n56",
+    "form": "saturation",
+    "w": 3,
+    "h": 2,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 2
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n38",
+    "form": "topology",
+    "w": 10,
+    "h": 3,
+    "col": 0,
+    "row": 5
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n47",
+    "form": "quadrant",
+    "w": 4,
+    "h": 3,
+    "col": 5,
+    "row": 8
+   },
+   {
+    "id": "n51",
+    "form": "waterfall",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 5,
+    "row": 11
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n64",
+   "form": "ranking",
+   "w": 10,
+   "h": 6
+  },
+  "want": [
+   {
+    "id": "n19",
+    "col": 0,
+    "row": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n56",
+    "col": 4,
+    "row": 0,
+    "w": 3,
+    "h": 2
+   },
+   {
+    "id": "n24",
+    "col": 4,
+    "row": 2,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n28",
+    "col": 0,
+    "row": 3,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n38",
+    "col": 0,
+    "row": 5,
+    "w": 10,
+    "h": 3
+   },
+   {
+    "id": "n40",
+    "col": 0,
+    "row": 8,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n47",
+    "col": 5,
+    "row": 8,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n51",
+    "col": 0,
+    "row": 11,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n49",
+    "col": 5,
+    "row": 11,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n64",
+    "col": 5,
+    "row": 13,
+    "w": 7,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "name": "random step 180: move",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "indicator": {
+    "min": {
+     "w": 2,
+     "h": 1
+    },
+    "max": {
+     "w": 4,
+     "h": 2
+    },
+    "default": {
+     "w": 3,
+     "h": 1
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "quadrant": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n56",
+    "form": "saturation",
+    "w": 3,
+    "h": 4,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n68",
+    "form": "indicator",
+    "w": 4,
+    "h": 1,
+    "col": 7,
+    "row": 0
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 4
+   },
+   {
+    "id": "n40",
+    "form": "quadrant",
+    "w": 5,
+    "h": 3,
+    "col": 0,
+    "row": 7
+   },
+   {
+    "id": "n47",
+    "form": "quadrant",
+    "w": 4,
+    "h": 3,
+    "col": 5,
+    "row": 7
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 5,
+    "row": 10
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n56",
+   "col": 7,
+   "row": 15
+  },
+  "want": [
+   {
+    "id": "n28",
+    "col": 0,
+    "row": 0,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n68",
+    "col": 7,
+    "row": 0,
+    "w": 4,
+    "h": 1
+   },
+   {
+    "id": "n24",
+    "col": 4,
+    "row": 1,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n40",
+    "col": 0,
+    "row": 4,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n47",
+    "col": 5,
+    "row": 4,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n49",
+    "col": 5,
+    "row": 7,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n56",
+    "col": 7,
+    "row": 9,
+    "w": 3,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 192: remove",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n71",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 6,
+    "row": 3
+   },
+   {
+    "id": "n28",
+    "form": "partitions",
+    "w": 4,
+    "h": 3,
+    "col": 5,
+    "row": 5
+   },
+   {
+    "id": "n56",
+    "form": "saturation",
+    "w": 3,
+    "h": 4,
+    "col": 7,
+    "row": 8
+   }
+  ],
+  "gesture": {
+   "op": "remove",
+   "id": "n71"
+  },
+  "want": [
+   {
+    "id": "n24",
+    "col": 4,
+    "row": 0,
+    "w": 5,
+    "h": 3
+   },
+   {
+    "id": "n49",
+    "col": 6,
+    "row": 3,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n28",
+    "col": 5,
+    "row": 5,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n56",
+    "col": 7,
+    "row": 8,
+    "w": 3,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 204: move",
+  "forms": {
+   "bars": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 5
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n73",
+    "form": "bars",
+    "w": 6,
+    "h": 5,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 6,
+    "row": 3
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 4,
+    "col": 6,
+    "row": 5
+   },
+   {
+    "id": "n74",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 4,
+    "col": 7,
+    "row": 9
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n49",
+   "col": 3,
+   "row": 11
+  },
+  "want": [
+   {
+    "id": "n24",
+    "col": 4,
+    "row": 0,
+    "w": 8,
+    "h": 3
+   },
+   {
+    "id": "n73",
+    "col": 0,
+    "row": 3,
+    "w": 6,
+    "h": 5
+   },
+   {
+    "id": "n77",
+    "col": 6,
+    "row": 3,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n49",
+    "col": 3,
+    "row": 8,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n74",
+    "col": 7,
+    "row": 10,
+    "w": 4,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 216: resize",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 3,
+    "h": 2,
+    "col": 3,
+    "row": 0
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 4,
+    "col": 6,
+    "row": 0
+   },
+   {
+    "id": "n79",
+    "form": "saturation",
+    "w": 5,
+    "h": 4,
+    "col": 0,
+    "row": 2
+   },
+   {
+    "id": "n74",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 4,
+    "col": 7,
+    "row": 4
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 4,
+    "h": 3,
+    "col": 7,
+    "row": 8
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n49",
+   "w": 8,
+   "h": 6
+  },
+  "want": [
+   {
+    "id": "n49",
     "col": 3,
     "row": 0,
     "w": 6,
+    "h": 3
+   },
+   {
+    "id": "n79",
+    "col": 0,
+    "row": 3,
+    "w": 5,
+    "h": 4
+   },
+   {
+    "id": "n77",
+    "col": 6,
+    "row": 3,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n74",
+    "col": 7,
+    "row": 7,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n24",
+    "col": 7,
+    "row": 11,
+    "w": 4,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "name": "random step 228: insert",
+  "forms": {
+   "bars": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 5
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 3,
+    "row": 0
+   },
+   {
+    "id": "n81",
+    "form": "bars",
+    "w": 6,
+    "h": 2,
+    "col": 0,
+    "row": 2
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 3,
+    "col": 6,
+    "row": 2
+   },
+   {
+    "id": "n79",
+    "form": "saturation",
+    "w": 3,
+    "h": 4,
+    "col": 0,
+    "row": 4
+   },
+   {
+    "id": "n74",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 7,
+    "row": 5
+   },
+   {
+    "id": "n84",
+    "form": "beforeafter",
+    "w": 7,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 4,
+    "h": 3,
+    "col": 7,
+    "row": 8
+   },
+   {
+    "id": "n82",
+    "form": "heat",
+    "w": 11,
+    "h": 3,
+    "col": 0,
+    "row": 11
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n85",
+   "form": "saturation",
+   "col": 2,
+   "row": 14,
+   "w": 2,
+   "h": 2
+  },
+  "want": [
+   {
+    "id": "n49",
+    "col": 3,
+    "row": 0,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n81",
+    "col": 0,
+    "row": 2,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n77",
+    "col": 6,
+    "row": 2,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n79",
+    "col": 0,
+    "row": 4,
+    "w": 3,
+    "h": 4
+   },
+   {
+    "id": "n74",
+    "col": 7,
+    "row": 5,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n84",
+    "col": 0,
+    "row": 8,
+    "w": 7,
+    "h": 3
+   },
+   {
+    "id": "n24",
+    "col": 7,
+    "row": 8,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n82",
+    "col": 0,
+    "row": 11,
+    "w": 11,
+    "h": 3
+   },
+   {
+    "id": "n85",
+    "col": 2,
+    "row": 14,
+    "w": 3,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "name": "random step 240: insert",
+  "forms": {
+   "bars": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 5
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "thread": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 3,
+    "row": 0
+   },
+   {
+    "id": "n81",
+    "form": "bars",
+    "w": 6,
+    "h": 2,
+    "col": 0,
+    "row": 2
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 6,
+    "row": 2
+   },
+   {
+    "id": "n84",
+    "form": "beforeafter",
+    "w": 7,
+    "h": 3,
+    "col": 0,
+    "row": 4
+   },
+   {
+    "id": "n74",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 7,
+    "row": 4
+   },
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 7,
+    "h": 2,
+    "col": 0,
+    "row": 7
+   },
+   {
+    "id": "n24",
+    "form": "topology",
+    "w": 4,
+    "h": 3,
+    "col": 7,
+    "row": 7
+   },
+   {
+    "id": "n82",
+    "form": "heat",
+    "w": 11,
+    "h": 2,
+    "col": 0,
+    "row": 10
+   },
+   {
+    "id": "n85",
+    "form": "saturation",
+    "w": 3,
+    "h": 2,
+    "col": 2,
+    "row": 12
+   },
+   {
+    "id": "n92",
+    "form": "thread",
+    "w": 6,
+    "h": 4,
+    "col": 5,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n93",
+   "form": "beforeafter",
+   "w": 9,
+   "h": 6
+  },
+  "refuse": "full"
+ },
+ {
+  "name": "random step 252: resize",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 3,
+    "row": 0
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 5,
+    "row": 2
+   },
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 7,
+    "h": 2,
+    "col": 0,
+    "row": 4
+   },
+   {
+    "id": "n74",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 1,
+    "row": 6
+   },
+   {
+    "id": "n82",
+    "form": "heat",
+    "w": 11,
+    "h": 2,
+    "col": 0,
+    "row": 9
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n82",
+   "w": 10,
+   "h": 3
+  },
+  "want": [
+   {
+    "id": "n49",
+    "col": 3,
+    "row": 0,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n77",
+    "col": 5,
+    "row": 2,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n90",
+    "col": 0,
+    "row": 4,
+    "w": 7,
+    "h": 2
+   },
+   {
+    "id": "n74",
+    "col": 1,
+    "row": 6,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n82",
+    "col": 0,
+    "row": 9,
+    "w": 10,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "name": "random step 264: move",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "deviation": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "thread": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 5,
+    "row": 0
+   },
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 12,
+    "h": 2,
+    "col": 0,
+    "row": 2
+   },
+   {
+    "id": "n49",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 6,
+    "row": 4
+   },
+   {
+    "id": "n96",
+    "form": "deviation",
+    "w": 8,
+    "h": 4,
+    "col": 0,
+    "row": 6
+   },
+   {
+    "id": "n97",
+    "form": "thread",
+    "w": 12,
+    "h": 4,
+    "col": 0,
+    "row": 10
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n49",
+   "col": 9,
+   "row": -1
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 276: insert",
+  "forms": {
+   "deviation": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 8,
+    "h": 4,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n96",
+    "form": "deviation",
+    "w": 8,
+    "h": 4,
+    "col": 0,
+    "row": 4
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 1,
+    "row": 8
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n104",
+   "form": "line",
+   "col": 3,
+   "row": 7,
+   "w": 4,
+   "h": 5
+  },
+  "want": [
+   {
+    "id": "n90",
+    "col": 0,
+    "row": 0,
+    "w": 8,
+    "h": 4
+   },
+   {
+    "id": "n104",
+    "col": 3,
+    "row": 4,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n96",
+    "col": 0,
+    "row": 8,
+    "w": 8,
+    "h": 4
+   },
+   {
+    "id": "n77",
+    "col": 1,
+    "row": 12,
+    "w": 4,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "name": "random step 288: resize",
+  "forms": {
+   "calendar": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n105",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 2
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 1,
+    "row": 5
+   },
+   {
+    "id": "n106",
+    "form": "flow",
+    "w": 6,
+    "h": 4,
+    "col": 5,
+    "row": 5
+   },
+   {
+    "id": "n107",
+    "form": "calendar",
+    "w": 6,
+    "h": 2,
+    "col": 0,
+    "row": 9
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n77",
+   "w": 1,
+   "h": 0
+  },
+  "want": [
+   {
+    "id": "n90",
+    "col": 0,
+    "row": 0,
+    "w": 8,
+    "h": 2
+   },
+   {
+    "id": "n105",
+    "col": 3,
+    "row": 2,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n77",
+    "col": 1,
+    "row": 5,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n106",
+    "col": 5,
+    "row": 5,
+    "w": 6,
+    "h": 4
+   },
+   {
+    "id": "n107",
+    "col": 0,
+    "row": 9,
+    "w": 6,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "name": "random step 300: insert",
+  "forms": {
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "horizon": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "indicator": {
+    "min": {
+     "w": 2,
+     "h": 1
+    },
+    "max": {
+     "w": 4,
+     "h": 2
+    },
+    "default": {
+     "w": 3,
+     "h": 1
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n105",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 0
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 0
+   },
+   {
+    "id": "n112",
+    "form": "indicator",
+    "w": 4,
+    "h": 1,
+    "col": 4,
+    "row": 3
+   },
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 8,
+    "h": 2,
+    "col": 1,
+    "row": 4
+   },
+   {
+    "id": "n106",
+    "form": "flow",
+    "w": 7,
+    "h": 4,
+    "col": 5,
+    "row": 6
+   },
+   {
+    "id": "n113",
+    "form": "heat",
+    "w": 6,
+    "h": 4,
+    "col": 0,
+    "row": 10
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n115",
+   "form": "horizon",
+   "col": 5,
+   "row": 4,
+   "w": 14,
+   "h": 7
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 312: move",
+  "forms": {
+   "flow": {
+    "min": {
+     "w": 6,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 4
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n105",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 0
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 0
+   },
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 8,
+    "h": 2,
+    "col": 1,
+    "row": 3
+   },
+   {
+    "id": "n106",
+    "form": "flow",
+    "w": 7,
+    "h": 4,
+    "col": 5,
+    "row": 5
+   },
+   {
+    "id": "n113",
+    "form": "heat",
+    "w": 12,
+    "h": 5,
+    "col": 0,
+    "row": 9
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n90",
+   "col": 2,
+   "row": 8
+  },
+  "want": [
+   {
+    "id": "n105",
+    "col": 3,
+    "row": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n77",
+    "col": 8,
+    "row": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n106",
+    "col": 5,
+    "row": 3,
+    "w": 7,
+    "h": 4
+   },
+   {
+    "id": "n90",
+    "col": 2,
+    "row": 7,
+    "w": 8,
+    "h": 2
+   },
+   {
+    "id": "n113",
+    "col": 0,
+    "row": 9,
+    "w": 12,
+    "h": 5
+   }
+  ]
+ },
+ {
+  "name": "random step 324: insert",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "heat": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "partitions": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "ranking": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n90",
+    "form": "line",
+    "w": 4,
+    "h": 2,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n77",
+    "form": "partitions",
+    "w": 4,
+    "h": 2,
+    "col": 8,
+    "row": 0
+   },
+   {
+    "id": "n113",
+    "form": "heat",
+    "w": 12,
+    "h": 4,
+    "col": 0,
+    "row": 2
+   },
+   {
+    "id": "n121",
+    "form": "ranking",
+    "w": 8,
+    "h": 4,
+    "col": 1,
+    "row": 6
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n123",
+   "form": "beforeafter",
+   "w": 11,
+   "h": 2
+  },
+  "want": [
+   {
+    "id": "n90",
+    "col": 0,
+    "row": 0,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n77",
+    "col": 8,
+    "row": 0,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "id": "n113",
+    "col": 0,
+    "row": 2,
+    "w": 12,
+    "h": 4
+   },
+   {
+    "id": "n121",
+    "col": 1,
+    "row": 6,
+    "w": 8,
+    "h": 4
+   },
+   {
+    "id": "n123",
+    "col": 0,
+    "row": 10,
+    "w": 11,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "name": "random step 336: remove",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "ranking": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n121",
+    "form": "ranking",
+    "w": 8,
+    "h": 3,
+    "col": 1,
+    "row": 0
+   },
+   {
+    "id": "n123",
+    "form": "beforeafter",
+    "w": 7,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n124",
+    "form": "matrix",
+    "w": 6,
+    "h": 4,
+    "col": 0,
+    "row": 6
+   }
+  ],
+  "gesture": {
+   "op": "remove",
+   "id": "n123"
+  },
+  "want": [
+   {
+    "id": "n121",
+    "col": 1,
+    "row": 0,
+    "w": 8,
+    "h": 3
+   },
+   {
+    "id": "n124",
+    "col": 0,
+    "row": 3,
+    "w": 6,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 348: insert",
+  "forms": {
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 12,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n133",
+   "form": "treemap",
+   "col": 8,
+   "row": 7,
+   "w": 4,
+   "h": 5
+  },
+  "want": [
+   {
+    "id": "n131",
+    "col": 0,
+    "row": 0,
+    "w": 12,
+    "h": 3
+   },
+   {
+    "id": "n133",
+    "col": 8,
+    "row": 3,
+    "w": 4,
     "h": 5
    }
   ]
@@ -8091,444 +7222,6 @@
      "h": 3
     }
    },
-   "events": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
-    "h": 4,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n137",
-    "form": "events",
-    "w": 6,
-    "h": 4,
-    "col": 5,
-    "row": 0
-   },
-   {
-    "id": "n138",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n135",
-   "col": 4,
-   "row": 15
-  },
-  "want": [
-   {
-    "id": "n137",
-    "col": 5,
-    "row": 0,
-    "w": 6,
-    "h": 4
-   },
-   {
-    "id": "n138",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n135",
-    "col": 4,
-    "row": 7,
-    "w": 4,
-    "h": 4
-   }
-  ]
- },
- {
-  "name": "random step 372: resize",
-  "forms": {
-   "calendar": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "events": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n139",
-    "form": "thread",
-    "w": 6,
-    "h": 3,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n144",
-    "form": "multiples",
-    "w": 4,
-    "h": 4,
-    "col": 7,
-    "row": 0
-   },
-   {
-    "id": "n137",
-    "form": "events",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 3
-   },
-   {
-    "id": "n140",
-    "form": "matrix",
-    "w": 4,
-    "h": 3,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 6
-   },
-   {
-    "id": "n141",
-    "form": "matrix",
-    "w": 8,
-    "h": 3,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n143",
-    "form": "calendar",
-    "w": 12,
-    "h": 4,
-    "col": 0,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n135",
-   "w": 5,
-   "h": 5
-  },
-  "refuse": "rows"
- },
- {
-  "name": "random step 384: move",
-  "forms": {
-   "calendar": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "events": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "matrix": {
-    "min": {
-     "w": 4,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n137",
-    "form": "events",
-    "w": 7,
-    "h": 2,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n140",
-    "form": "matrix",
-    "w": 4,
-    "h": 3,
-    "col": 0,
-    "row": 2
-   },
-   {
-    "id": "n144",
-    "form": "multiples",
-    "w": 5,
-    "h": 2,
-    "col": 7,
-    "row": 2
-   },
-   {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 4
-   },
-   {
-    "id": "n141",
-    "form": "matrix",
-    "w": 8,
-    "h": 3,
-    "col": 0,
-    "row": 6
-   },
-   {
-    "id": "n139",
-    "form": "thread",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n143",
-    "form": "calendar",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 12
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n139",
-   "col": 8,
-   "row": 3
-  },
-  "refuse": "grid"
- },
- {
-  "name": "random step 396: insert",
-  "forms": {
-   "calendar": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "cluster_state": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
-     "h": 3
-    },
-    "default": {
-     "w": 4,
-     "h": 3
-    }
-   },
-   "events": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
    "flow": {
     "min": {
      "w": 6,
@@ -8557,7 +7250,140 @@
      "h": 3
     }
    },
-   "multiples": {
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 4,
+    "h": 4,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 0
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 6,
+    "h": 5,
+    "col": 4,
+    "row": 3
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 3,
+    "h": 3,
+    "col": 0,
+    "row": 4
+   },
+   {
+    "id": "n138",
+    "form": "flow",
+    "w": 9,
+    "h": 4,
+    "col": 3,
+    "row": 8
+   },
+   {
+    "id": "n135",
+    "form": "cluster_state",
+    "w": 4,
+    "h": 3,
+    "col": 4,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n133",
+   "col": 3,
+   "row": 5
+  },
+  "want": [
+   {
+    "id": "n131",
+    "col": 0,
+    "row": 0,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n137",
+    "col": 4,
+    "row": 0,
+    "w": 6,
+    "h": 5
+   },
+   {
+    "id": "n134",
+    "col": 0,
+    "row": 4,
+    "w": 3,
+    "h": 3
+   },
+   {
+    "id": "n133",
+    "col": 3,
+    "row": 5,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n138",
+    "col": 3,
+    "row": 8,
+    "w": 9,
+    "h": 4
+   },
+   {
+    "id": "n135",
+    "col": 4,
+    "row": 12,
+    "w": 4,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "name": "random step 372: move",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "line": {
     "min": {
      "w": 4,
      "h": 2
@@ -8571,10 +7397,158 @@
      "h": 3
     }
    },
-   "partitions": {
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 6,
+    "h": 4,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 4
+   },
+   {
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 4,
+    "col": 8,
+    "row": 4
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 3,
+    "h": 2,
+    "col": 0,
+    "row": 7
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 7
+   },
+   {
+    "id": "n135",
+    "form": "cluster_state",
+    "w": 5,
+    "h": 3,
+    "col": 4,
+    "row": 10
+   },
+   {
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 13
+   }
+  ],
+  "gesture": {
+   "op": "move",
+   "id": "n141",
+   "col": 9,
+   "row": 8
+  },
+  "refuse": "grid"
+ },
+ {
+  "name": "random step 384: insert",
+  "forms": {
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "line": {
     "min": {
      "w": 4,
      "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
     },
     "max": {
      "w": 12,
@@ -8599,9 +7573,222 @@
      "h": 3
     }
    },
-   "thread": {
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 3
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 6,
+    "h": 4,
+    "col": 4,
+    "row": 6
+   },
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 10
+   },
+   {
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 4,
+    "col": 8,
+    "row": 10
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 3,
+    "h": 2,
+    "col": 0,
+    "row": 13
+   },
+   {
+    "id": "n135",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 14
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n148",
+   "form": "saturation",
+   "w": 11,
+   "h": 6
+  },
+  "want": [
+   {
+    "id": "n131",
+    "col": 0,
+    "row": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n143",
+    "col": 4,
+    "row": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "id": "n148",
+    "col": 0,
+    "row": 3,
+    "w": 8,
+    "h": 3
+   },
+   {
+    "id": "n133",
+    "col": 8,
+    "row": 3,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n137",
+    "col": 4,
+    "row": 6,
+    "w": 6,
+    "h": 4
+   },
+   {
+    "id": "n141",
+    "col": 0,
+    "row": 10,
+    "w": 8,
+    "h": 3
+   },
+   {
+    "id": "n144",
+    "col": 8,
+    "row": 10,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n134",
+    "col": 0,
+    "row": 13,
+    "w": 3,
+    "h": 2
+   },
+   {
+    "id": "n135",
+    "col": 4,
+    "row": 14,
+    "w": 6,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "name": "random step 391: insert",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "horizon": {
     "min": {
      "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
      "h": 2
     },
     "max": {
@@ -8609,87 +7796,390 @@
      "h": 4
     },
     "default": {
-     "w": 8,
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
      "h": 3
     }
    }
   },
   "blocks": [
    {
-    "id": "n137",
-    "form": "events",
-    "w": 7,
-    "h": 2,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n140",
+    "id": "n131",
     "form": "matrix",
     "w": 4,
     "h": 3,
     "col": 0,
-    "row": 2
+    "row": 0
    },
    {
-    "id": "n144",
-    "form": "multiples",
-    "w": 4,
-    "h": 2,
-    "col": 7,
-    "row": 2
-   },
-   {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
     "h": 2,
     "col": 4,
-    "row": 4
+    "row": 0
    },
    {
-    "id": "n150",
-    "form": "matrix",
+    "id": "n133",
+    "form": "treemap",
     "w": 4,
     "h": 3,
     "col": 8,
-    "row": 4
+    "row": 2
    },
    {
-    "id": "n141",
-    "form": "matrix",
+    "id": "n148",
+    "form": "saturation",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n151",
+    "form": "beforeafter",
     "w": 4,
-    "h": 4,
+    "h": 3,
     "col": 0,
     "row": 5
    },
    {
-    "id": "n148",
-    "form": "cluster_state",
+    "id": "n137",
+    "form": "treemap",
     "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 7
+    "h": 3,
+    "col": 4,
+    "row": 5
    },
    {
-    "id": "n139",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
     "col": 0,
-    "row": 9
+    "row": 8
    },
    {
-    "id": "n143",
-    "form": "calendar",
-    "w": 12,
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 8
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 3,
     "h": 2,
     "col": 0,
     "row": 11
    },
    {
+    "id": "n135",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 11
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 13
+   },
+   {
+    "id": "n152",
+    "form": "saturation",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 13
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n153",
+   "form": "matrix",
+   "col": 3,
+   "row": 4,
+   "w": 13,
+   "h": 4
+  },
+  "refuse": "blocks"
+ },
+ {
+  "name": "random step 395: insert",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "horizon": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "ranking": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 2
+   },
+   {
+    "id": "n148",
+    "form": "saturation",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
     "id": "n151",
-    "form": "flow",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 5
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 6,
+    "h": 3,
+    "col": 4,
+    "row": 5
+   },
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 8
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 3,
+    "h": 2,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n135",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 11
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
     "w": 8,
     "h": 3,
     "col": 0,
@@ -8707,21 +8197,21 @@
   "gesture": {
    "op": "insert",
    "id": "n154",
-   "form": "partitions",
+   "form": "ranking",
    "col": 1,
    "row": 6,
    "w": 9,
    "h": 5
   },
-  "refuse": "rows"
+  "refuse": "blocks"
  },
  {
-  "name": "random step 408: move",
+  "name": "random step 396: move",
   "forms": {
-   "calendar": {
+   "beforeafter": {
     "min": {
      "w": 4,
-     "h": 2
+     "h": 3
     },
     "max": {
      "w": 12,
@@ -8746,24 +8236,10 @@
      "h": 3
     }
    },
-   "events": {
+   "horizon": {
     "min": {
      "w": 6,
      "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "flow": {
-    "min": {
-     "w": 6,
-     "h": 3
     },
     "max": {
      "w": 12,
@@ -8771,41 +8247,27 @@
     },
     "default": {
      "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
      "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
     }
    },
    "matrix": {
     "min": {
      "w": 4,
      "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
     },
     "max": {
      "w": 12,
@@ -8830,105 +8292,119 @@
      "h": 3
     }
    },
-   "thread": {
+   "topology": {
     "min": {
-     "w": 6,
-     "h": 2
+     "w": 4,
+     "h": 3
     },
     "max": {
      "w": 12,
      "h": 4
     },
     "default": {
-     "w": 8,
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
      "h": 3
     }
    }
   },
   "blocks": [
    {
-    "id": "n141",
+    "id": "n131",
     "form": "matrix",
     "w": 4,
-    "h": 4,
+    "h": 3,
     "col": 0,
     "row": 0
    },
    {
-    "id": "n144",
-    "form": "multiples",
-    "w": 5,
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
     "h": 2,
-    "col": 7,
+    "col": 4,
     "row": 0
    },
    {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 2
-   },
-   {
-    "id": "n150",
-    "form": "matrix",
+    "id": "n133",
+    "form": "treemap",
     "w": 4,
     "h": 3,
     "col": 8,
     "row": 2
    },
    {
-    "id": "n155",
-    "form": "thread",
-    "w": 6,
-    "h": 3,
+    "id": "n148",
+    "form": "saturation",
+    "w": 8,
+    "h": 2,
     "col": 0,
-    "row": 4
+    "row": 3
    },
    {
-    "id": "n148",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 6,
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 0,
     "row": 5
    },
    {
     "id": "n137",
-    "form": "events",
-    "w": 7,
-    "h": 2,
-    "col": 2,
-    "row": 7
+    "form": "treemap",
+    "w": 6,
+    "h": 3,
+    "col": 4,
+    "row": 5
    },
    {
-    "id": "n139",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
     "col": 0,
-    "row": 9
+    "row": 8
    },
    {
-    "id": "n156",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 9
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 8
    },
    {
-    "id": "n143",
-    "form": "calendar",
-    "w": 12,
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 3,
     "h": 2,
     "col": 0,
     "row": 11
    },
    {
-    "id": "n151",
-    "form": "flow",
+    "id": "n135",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 11
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
     "w": 8,
     "h": 3,
     "col": 0,
@@ -8945,19 +8421,19 @@
   ],
   "gesture": {
    "op": "move",
-   "id": "n141",
-   "col": 9,
-   "row": 0
+   "id": "n143",
+   "col": 2,
+   "row": 9
   },
-  "refuse": "grid"
+  "refuse": "rows"
  },
  {
-  "name": "random step 420: insert",
+  "name": "random step 408: insert",
   "forms": {
-   "calendar": {
+   "beforeafter": {
     "min": {
      "w": 4,
-     "h": 2
+     "h": 3
     },
     "max": {
      "w": 12,
@@ -8982,24 +8458,10 @@
      "h": 3
     }
    },
-   "events": {
+   "horizon": {
     "min": {
      "w": 6,
      "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "flow": {
-    "min": {
-     "w": 6,
-     "h": 3
     },
     "max": {
      "w": 12,
@@ -9007,41 +8469,27 @@
     },
     "default": {
      "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
      "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
     }
    },
    "matrix": {
     "min": {
      "w": 4,
      "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "multiples": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "partitions": {
-    "min": {
-     "w": 4,
-     "h": 2
     },
     "max": {
      "w": 12,
@@ -9066,133 +8514,590 @@
      "h": 3
     }
    },
-   "thread": {
+   "topology": {
     "min": {
-     "w": 6,
-     "h": 2
+     "w": 4,
+     "h": 3
     },
     "max": {
      "w": 12,
      "h": 4
     },
     "default": {
-     "w": 8,
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
      "h": 3
     }
    }
   },
   "blocks": [
    {
-    "id": "n141",
+    "id": "n131",
     "form": "matrix",
     "w": 4,
-    "h": 4,
+    "h": 3,
     "col": 0,
     "row": 0
    },
    {
-    "id": "n144",
-    "form": "multiples",
-    "w": 5,
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
     "h": 2,
-    "col": 7,
+    "col": 4,
     "row": 0
    },
    {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 2
-   },
-   {
-    "id": "n150",
-    "form": "matrix",
+    "id": "n133",
+    "form": "treemap",
     "w": 4,
     "h": 3,
     "col": 8,
     "row": 2
    },
    {
-    "id": "n155",
-    "form": "thread",
-    "w": 6,
-    "h": 3,
+    "id": "n148",
+    "form": "saturation",
+    "w": 8,
+    "h": 2,
     "col": 0,
-    "row": 4
+    "row": 3
    },
    {
-    "id": "n148",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 6,
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 0,
     "row": 5
    },
    {
     "id": "n137",
-    "form": "events",
-    "w": 7,
-    "h": 2,
-    "col": 2,
-    "row": 7
-   },
-   {
-    "id": "n139",
-    "form": "thread",
+    "form": "treemap",
     "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 9
+    "h": 3,
+    "col": 4,
+    "row": 5
    },
    {
-    "id": "n156",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 9
-   },
-   {
-    "id": "n143",
-    "form": "calendar",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 11
-   },
-   {
-    "id": "n151",
-    "form": "flow",
+    "id": "n141",
+    "form": "topology",
     "w": 8,
     "h": 3,
     "col": 0,
-    "row": 13
+    "row": 8
+   },
+   {
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 2,
+    "col": 8,
+    "row": 8
    },
    {
     "id": "n152",
     "form": "saturation",
     "w": 4,
-    "h": 3,
+    "h": 2,
     "col": 8,
-    "row": 13
+    "row": 10
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n156",
+    "form": "line",
+    "w": 4,
+    "h": 4,
+    "col": 8,
+    "row": 12
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 14
    }
   ],
   "gesture": {
    "op": "insert",
-   "id": "n163",
-   "form": "multiples",
-   "col": 0,
-   "row": 14,
-   "w": 10,
-   "h": 4
+   "id": "n158",
+   "form": "beforeafter",
+   "col": 6,
+   "row": 7,
+   "w": 4,
+   "h": 3
   },
   "refuse": "blocks"
  },
  {
-  "name": "random step 432: insert",
+  "name": "random step 420: insert",
   "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "horizon": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "ranking": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "saturation": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 2
+   },
+   {
+    "id": "n148",
+    "form": "saturation",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 5
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 4,
+    "row": 5
+   },
+   {
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 2,
+    "col": 8,
+    "row": 5
+   },
+   {
+    "id": "n152",
+    "form": "saturation",
+    "w": 4,
+    "h": 2,
+    "col": 8,
+    "row": 7
+   },
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 8
+   },
+   {
+    "id": "n156",
+    "form": "line",
+    "w": 4,
+    "h": 4,
+    "col": 8,
+    "row": 9
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 11
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 14
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n164",
+   "form": "ranking",
+   "w": 1,
+   "h": 6
+  },
+  "refuse": "blocks"
+ },
+ {
+  "name": "random step 432: resize",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "cluster_state": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 3
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "horizon": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
+    }
+   },
+   "line": {
+    "min": {
+     "w": 4,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "matrix": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n131",
+    "form": "matrix",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n143",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 2,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 4,
+    "row": 2
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 2
+   },
+   {
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n144",
+    "form": "line",
+    "w": 4,
+    "h": 2,
+    "col": 8,
+    "row": 5
+   },
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 6
+   },
+   {
+    "id": "n156",
+    "form": "line",
+    "w": 4,
+    "h": 4,
+    "col": 8,
+    "row": 7
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 9
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 12
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n151",
+   "w": 11,
+   "h": 7
+  },
+  "refuse": "rows"
+ },
+ {
+  "name": "random step 444: insert",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
    "calendar": {
     "min": {
      "w": 4,
@@ -9221,24 +9126,10 @@
      "h": 3
     }
    },
-   "events": {
+   "horizon": {
     "min": {
      "w": 6,
      "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "flow": {
-    "min": {
-     "w": 6,
-     "h": 3
     },
     "max": {
      "w": 12,
@@ -9246,10 +9137,10 @@
     },
     "default": {
      "w": 8,
-     "h": 4
+     "h": 3
     }
    },
-   "matrix": {
+   "ranking": {
     "min": {
      "w": 4,
      "h": 3
@@ -9263,7 +9154,122 @@
      "h": 3
     }
    },
-   "multiples": {
+   "topology": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "treemap": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n137",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 4,
+    "row": 0
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 5,
+    "col": 8,
+    "row": 0
+   },
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 8,
+    "h": 3,
+    "col": 0,
+    "row": 3
+   },
+   {
+    "id": "n134",
+    "form": "cluster_state",
+    "w": 6,
+    "h": 3,
+    "col": 0,
+    "row": 6
+   },
+   {
+    "id": "n150",
+    "form": "horizon",
+    "w": 8,
+    "h": 2,
+    "col": 0,
+    "row": 9
+   },
+   {
+    "id": "n172",
+    "form": "calendar",
+    "w": 12,
+    "h": 2,
+    "col": 0,
+    "row": 11
+   }
+  ],
+  "gesture": {
+   "op": "insert",
+   "id": "n175",
+   "form": "ranking",
+   "col": 1,
+   "row": 11,
+   "w": 8,
+   "h": 5
+  },
+  "refuse": "rows"
+ },
+ {
+  "name": "random step 456: remove",
+  "forms": {
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "calendar": {
     "min": {
      "w": 4,
      "h": 2
@@ -9277,24 +9283,10 @@
      "h": 3
     }
    },
-   "partitions": {
+   "topology": {
     "min": {
      "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
      "h": 3
-    }
-   },
-   "saturation": {
-    "min": {
-     "w": 3,
-     "h": 2
     },
     "max": {
      "w": 12,
@@ -9302,20 +9294,6 @@
     },
     "default": {
      "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
      "h": 3
     }
    },
@@ -9337,100 +9315,97 @@
   "blocks": [
    {
     "id": "n141",
-    "form": "matrix",
-    "w": 4,
+    "form": "topology",
+    "w": 6,
     "h": 4,
     "col": 0,
     "row": 0
    },
    {
-    "id": "n144",
-    "form": "multiples",
-    "w": 5,
-    "h": 2,
-    "col": 7,
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 4,
+    "col": 8,
     "row": 0
    },
    {
-    "id": "n135",
-    "form": "partitions",
+    "id": "n151",
+    "form": "beforeafter",
     "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 2
-   },
-   {
-    "id": "n155",
-    "form": "thread",
-    "w": 6,
     "h": 3,
-    "col": 0,
+    "col": 3,
     "row": 4
    },
    {
-    "id": "n148",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 2,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n137",
-    "form": "events",
-    "w": 7,
-    "h": 2,
-    "col": 2,
-    "row": 7
-   },
-   {
-    "id": "n139",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n143",
+    "id": "n172",
     "form": "calendar",
     "w": 12,
     "h": 2,
     "col": 0,
-    "row": 11
-   },
-   {
-    "id": "n151",
-    "form": "flow",
-    "w": 8,
-    "h": 3,
-    "col": 0,
-    "row": 13
-   },
-   {
-    "id": "n152",
-    "form": "saturation",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 13
+    "row": 7
    }
   ],
   "gesture": {
-   "op": "insert",
-   "id": "n171",
-   "form": "treemap",
-   "col": 2,
-   "row": 11,
-   "w": 3,
-   "h": 7
+   "op": "remove",
+   "id": "n172"
   },
-  "refuse": "rows"
+  "want": [
+   {
+    "id": "n141",
+    "col": 0,
+    "row": 0,
+    "w": 6,
+    "h": 4
+   },
+   {
+    "id": "n133",
+    "col": 8,
+    "row": 0,
+    "w": 4,
+    "h": 4
+   },
+   {
+    "id": "n151",
+    "col": 3,
+    "row": 4,
+    "w": 4,
+    "h": 3
+   }
+  ]
  },
  {
-  "name": "random step 444: remove",
+  "name": "random step 468: resize",
   "forms": {
-   "calendar": {
+   "bars": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 5
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "line": {
     "min": {
      "w": 4,
      "h": 2
@@ -9444,23 +9419,23 @@
      "h": 3
     }
    },
-   "cluster_state": {
+   "topology": {
     "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 6,
+     "w": 4,
      "h": 3
     },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
     "default": {
-     "w": 4,
+     "w": 6,
      "h": 3
     }
    },
-   "flow": {
+   "treemap": {
     "min": {
-     "w": 6,
+     "w": 4,
      "h": 3
     },
     "max": {
@@ -9468,8 +9443,140 @@
      "h": 5
     },
     "default": {
-     "w": 8,
+     "w": 6,
+     "h": 3
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "n141",
+    "form": "topology",
+    "w": 12,
+    "h": 3,
+    "col": 0,
+    "row": 0
+   },
+   {
+    "id": "n179",
+    "form": "bars",
+    "w": 6,
+    "h": 2,
+    "col": 1,
+    "row": 3
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 5,
+    "col": 8,
+    "row": 3
+   },
+   {
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 5
+   },
+   {
+    "id": "n180",
+    "form": "line",
+    "w": 5,
+    "h": 4,
+    "col": 1,
+    "row": 8
+   }
+  ],
+  "gesture": {
+   "op": "resize",
+   "id": "n151",
+   "w": 2,
+   "h": 2
+  },
+  "want": [
+   {
+    "id": "n141",
+    "col": 0,
+    "row": 0,
+    "w": 12,
+    "h": 3
+   },
+   {
+    "id": "n179",
+    "col": 1,
+    "row": 3,
+    "w": 6,
+    "h": 2
+   },
+   {
+    "id": "n133",
+    "col": 8,
+    "row": 3,
+    "w": 4,
+    "h": 5
+   },
+   {
+    "id": "n151",
+    "col": 3,
+    "row": 5,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "id": "n180",
+    "col": 1,
+    "row": 8,
+    "w": 5,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "name": "random step 480: move",
+  "forms": {
+   "bars": {
+    "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 5
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
      "h": 4
+    },
+    "default": {
+     "w": 6,
+     "h": 3
+    }
+   },
+   "deviation": {
+    "min": {
+     "w": 6,
+     "h": 2
+    },
+    "max": {
+     "w": 12,
+     "h": 5
+    },
+    "default": {
+     "w": 8,
+     "h": 3
     }
    },
    "line": {
@@ -9500,10 +9607,10 @@
      "h": 3
     }
    },
-   "saturation": {
+   "topology": {
     "min": {
-     "w": 3,
-     "h": 2
+     "w": 4,
+     "h": 3
     },
     "max": {
      "w": 12,
@@ -9514,149 +9621,9 @@
      "h": 3
     }
    },
-   "thread": {
+   "treemap": {
     "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n172",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 2,
-    "row": 0
-   },
-   {
-    "id": "n135",
-    "form": "partitions",
-    "w": 4,
-    "h": 2,
-    "col": 4,
-    "row": 2
-   },
-   {
-    "id": "n155",
-    "form": "thread",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 4
-   },
-   {
-    "id": "n148",
-    "form": "cluster_state",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 4
-   },
-   {
-    "id": "n139",
-    "form": "thread",
-    "w": 6,
-    "h": 2,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n143",
-    "form": "calendar",
-    "w": 12,
-    "h": 2,
-    "col": 0,
-    "row": 9
-   },
-   {
-    "id": "n151",
-    "form": "flow",
-    "w": 8,
-    "h": 3,
-    "col": 0,
-    "row": 11
-   },
-   {
-    "id": "n152",
-    "form": "saturation",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 11
-   }
-  ],
-  "gesture": {
-   "op": "remove",
-   "id": "n139"
-  },
-  "want": [
-   {
-    "id": "n172",
-    "col": 2,
-    "row": 0,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n135",
-    "col": 4,
-    "row": 2,
-    "w": 4,
-    "h": 2
-   },
-   {
-    "id": "n155",
-    "col": 0,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n148",
-    "col": 6,
-    "row": 4,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n143",
-    "col": 0,
-    "row": 7,
-    "w": 12,
-    "h": 2
-   },
-   {
-    "id": "n151",
-    "col": 0,
-    "row": 9,
-    "w": 8,
-    "h": 3
-   },
-   {
-    "id": "n152",
-    "col": 8,
-    "row": 9,
-    "w": 4,
-    "h": 3
-   }
-  ]
- },
- {
-  "name": "random step 456: resize",
-  "forms": {
-   "flow": {
-    "min": {
-     "w": 6,
+     "w": 4,
      "h": 3
     },
     "max": {
@@ -9664,171 +9631,11 @@
      "h": 5
     },
     "default": {
-     "w": 8,
-     "h": 4
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
      "w": 6,
      "h": 3
     }
    },
-   "saturation": {
-    "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "thread": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n155",
-    "form": "thread",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 0
-   },
-   {
-    "id": "n175",
-    "form": "line",
-    "w": 8,
-    "h": 4,
-    "col": 1,
-    "row": 3
-   },
-   {
-    "id": "n172",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 1,
-    "row": 7
-   },
-   {
-    "id": "n152",
-    "form": "saturation",
-    "w": 4,
-    "h": 3,
-    "col": 8,
-    "row": 7
-   },
-   {
-    "id": "n151",
-    "form": "flow",
-    "w": 8,
-    "h": 3,
-    "col": 0,
-    "row": 9
-   }
-  ],
-  "gesture": {
-   "op": "resize",
-   "id": "n151",
-   "w": 6,
-   "h": 6
-  },
-  "want": [
-   {
-    "id": "n155",
-    "col": 0,
-    "row": 0,
-    "w": 6,
-    "h": 3
-   },
-   {
-    "id": "n175",
-    "col": 1,
-    "row": 3,
-    "w": 8,
-    "h": 4
-   },
-   {
-    "id": "n172",
-    "col": 1,
-    "row": 7,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n152",
-    "col": 8,
-    "row": 7,
-    "w": 4,
-    "h": 3
-   },
-   {
-    "id": "n151",
-    "col": 0,
-    "row": 9,
-    "w": 6,
-    "h": 5
-   }
-  ]
- },
- {
-  "name": "random step 468: resize",
-  "forms": {
-   "flow": {
-    "min": {
-     "w": 6,
-     "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 5
-    },
-    "default": {
-     "w": 8,
-     "h": 4
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "matrix": {
+   "waterfall": {
     "min": {
      "w": 4,
      "h": 3
@@ -9845,97 +9652,113 @@
   },
   "blocks": [
    {
-    "id": "n175",
-    "form": "line",
-    "w": 8,
+    "id": "n141",
+    "form": "topology",
+    "w": 12,
     "h": 3,
-    "col": 1,
+    "col": 0,
     "row": 0
    },
    {
     "id": "n179",
-    "form": "flow",
-    "w": 9,
-    "h": 3,
+    "form": "bars",
+    "w": 6,
+    "h": 2,
     "col": 1,
     "row": 3
    },
    {
-    "id": "n172",
-    "form": "line",
-    "w": 6,
-    "h": 2,
-    "col": 1,
-    "row": 6
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
+    "row": 3
    },
    {
     "id": "n151",
-    "form": "flow",
-    "w": 6,
-    "h": 4,
-    "col": 0,
+    "form": "beforeafter",
+    "w": 4,
+    "h": 3,
+    "col": 3,
+    "row": 5
+   },
+   {
+    "id": "n183",
+    "form": "waterfall",
+    "w": 4,
+    "h": 3,
+    "col": 7,
+    "row": 6
+   },
+   {
+    "id": "n180",
+    "form": "line",
+    "w": 5,
+    "h": 2,
+    "col": 1,
     "row": 8
    },
    {
-    "id": "n178",
-    "form": "matrix",
-    "w": 5,
+    "id": "n181",
+    "form": "deviation",
+    "w": 6,
+    "h": 2,
+    "col": 2,
+    "row": 10
+   },
+   {
+    "id": "n185",
+    "form": "partitions",
+    "w": 8,
     "h": 4,
     "col": 0,
     "row": 12
    }
   ],
   "gesture": {
-   "op": "resize",
-   "id": "n175",
-   "w": 12,
-   "h": 0
+   "op": "move",
+   "id": "n151",
+   "col": 5,
+   "row": 8
   },
-  "want": [
-   {
-    "id": "n175",
-    "col": 1,
-    "row": 0,
-    "w": 11,
-    "h": 2
-   },
-   {
-    "id": "n179",
-    "col": 1,
-    "row": 2,
-    "w": 9,
-    "h": 3
-   },
-   {
-    "id": "n172",
-    "col": 1,
-    "row": 5,
-    "w": 6,
-    "h": 2
-   },
-   {
-    "id": "n151",
-    "col": 0,
-    "row": 7,
-    "w": 6,
-    "h": 4
-   },
-   {
-    "id": "n178",
-    "col": 0,
-    "row": 11,
-    "w": 5,
-    "h": 4
-   }
-  ]
+  "refuse": "rows"
  },
  {
-  "name": "random step 480: move",
+  "name": "random step 492: move",
   "forms": {
-   "flow": {
+   "bars": {
     "min": {
+     "w": 3,
+     "h": 2
+    },
+    "max": {
+     "w": 6,
+     "h": 5
+    },
+    "default": {
+     "w": 4,
+     "h": 3
+    }
+   },
+   "beforeafter": {
+    "min": {
+     "w": 4,
+     "h": 3
+    },
+    "max": {
+     "w": 12,
+     "h": 4
+    },
+    "default": {
      "w": 6,
      "h": 3
+    }
+   },
+   "deviation": {
+    "min": {
+     "w": 6,
+     "h": 2
     },
     "max": {
      "w": 12,
@@ -9943,7 +9766,7 @@
     },
     "default": {
      "w": 8,
-     "h": 4
+     "h": 3
     }
    },
    "heat": {
@@ -9974,7 +9797,7 @@
      "h": 3
     }
    },
-   "matrix": {
+   "topology": {
     "min": {
      "w": 4,
      "h": 3
@@ -9988,115 +9811,9 @@
      "h": 3
     }
    },
-   "saturation": {
+   "treemap": {
     "min": {
-     "w": 3,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   }
-  },
-  "blocks": [
-   {
-    "id": "n175",
-    "form": "line",
-    "w": 11,
-    "h": 2,
-    "col": 1,
-    "row": 0
-   },
-   {
-    "id": "n179",
-    "form": "flow",
-    "w": 9,
-    "h": 3,
-    "col": 1,
-    "row": 2
-   },
-   {
-    "id": "n172",
-    "form": "line",
-    "w": 10,
-    "h": 2,
-    "col": 1,
-    "row": 5
-   },
-   {
-    "id": "n151",
-    "form": "flow",
-    "w": 6,
-    "h": 3,
-    "col": 0,
-    "row": 7
-   },
-   {
-    "id": "n183",
-    "form": "flow",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 7
-   },
-   {
-    "id": "n178",
-    "form": "matrix",
-    "w": 5,
-    "h": 4,
-    "col": 0,
-    "row": 10
-   },
-   {
-    "id": "n181",
-    "form": "saturation",
-    "w": 3,
-    "h": 4,
-    "col": 5,
-    "row": 10
-   },
-   {
-    "id": "n185",
-    "form": "heat",
-    "w": 8,
-    "h": 2,
-    "col": 0,
-    "row": 14
-   }
-  ],
-  "gesture": {
-   "op": "move",
-   "id": "n181",
-   "col": 2,
-   "row": 12
-  },
-  "refuse": "rows"
- },
- {
-  "name": "random step 492: insert",
-  "forms": {
-   "events": {
-    "min": {
-     "w": 6,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 8,
-     "h": 3
-    }
-   },
-   "flow": {
-    "min": {
-     "w": 6,
+     "w": 4,
      "h": 3
     },
     "max": {
@@ -10104,42 +9821,14 @@
      "h": 5
     },
     "default": {
-     "w": 8,
-     "h": 4
-    }
-   },
-   "line": {
-    "min": {
-     "w": 4,
-     "h": 2
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
      "w": 6,
      "h": 3
     }
    },
-   "matrix": {
+   "waterfall": {
     "min": {
      "w": 4,
      "h": 3
-    },
-    "max": {
-     "w": 12,
-     "h": 4
-    },
-    "default": {
-     "w": 6,
-     "h": 3
-    }
-   },
-   "saturation": {
-    "min": {
-     "w": 3,
-     "h": 2
     },
     "max": {
      "w": 12,
@@ -10153,64 +9842,64 @@
   },
   "blocks": [
    {
-    "id": "n175",
-    "form": "line",
-    "w": 11,
-    "h": 2,
-    "col": 1,
+    "id": "n181",
+    "form": "deviation",
+    "w": 7,
+    "h": 3,
+    "col": 5,
     "row": 0
    },
    {
-    "id": "n179",
-    "form": "flow",
-    "w": 9,
-    "h": 3,
-    "col": 1,
-    "row": 2
-   },
-   {
-    "id": "n172",
-    "form": "line",
-    "w": 10,
-    "h": 2,
-    "col": 1,
-    "row": 5
-   },
-   {
-    "id": "n151",
-    "form": "flow",
-    "w": 6,
+    "id": "n141",
+    "form": "topology",
+    "w": 12,
     "h": 3,
     "col": 0,
-    "row": 7
+    "row": 3
+   },
+   {
+    "id": "n179",
+    "form": "bars",
+    "w": 6,
+    "h": 2,
+    "col": 1,
+    "row": 6
    },
    {
     "id": "n183",
-    "form": "flow",
-    "w": 6,
-    "h": 3,
-    "col": 6,
-    "row": 7
-   },
-   {
-    "id": "n178",
-    "form": "matrix",
+    "form": "waterfall",
     "w": 5,
+    "h": 4,
+    "col": 7,
+    "row": 6
+   },
+   {
+    "id": "n151",
+    "form": "beforeafter",
+    "w": 4,
     "h": 3,
-    "col": 0,
+    "col": 3,
+    "row": 8
+   },
+   {
+    "id": "n133",
+    "form": "treemap",
+    "w": 4,
+    "h": 3,
+    "col": 8,
     "row": 10
    },
    {
-    "id": "n181",
-    "form": "saturation",
-    "w": 3,
-    "h": 3,
-    "col": 5,
-    "row": 10
+    "id": "n180",
+    "form": "line",
+    "w": 5,
+    "h": 2,
+    "col": 1,
+    "row": 11
    },
    {
     "id": "n188",
-    "form": "events",
+    "form": "heat",
     "w": 12,
     "h": 2,
     "col": 0,
@@ -10218,14 +9907,11 @@
    }
   ],
   "gesture": {
-   "op": "insert",
-   "id": "n189",
-   "form": "line",
-   "col": 11,
-   "row": 13,
-   "w": 8,
-   "h": 3
+   "op": "move",
+   "id": "n180",
+   "col": 5,
+   "row": 14
   },
-  "refuse": "grid"
+  "refuse": "rows"
  }
 ]

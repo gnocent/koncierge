@@ -106,6 +106,25 @@ func Weakenings(prev, next string) ([]Weakening, error) {
 	if err != nil {
 		return nil, err
 	}
+	return weakeningsOf(a, b), nil
+}
+
+// AddClusterWeakenings lists what saving the cluster c into the document prev would weaken: the
+// document with c added (or replacing the cluster of the same id), compared with prev. The assistant
+// "Add a cluster" asks it to know whether its check may send a secret where the settings do not.
+func AddClusterWeakenings(prev string, c Cluster) ([]Weakening, error) {
+	a, err := decodeConfig(prev)
+	if err != nil {
+		return nil, err
+	}
+	b := *a
+	b.Clusters = slices.DeleteFunc(slices.Clone(a.Clusters), func(o Cluster) bool { return o.ID == c.ID })
+	b.Clusters = append(b.Clusters, c)
+	return weakeningsOf(a, &b), nil
+}
+
+// weakeningsOf is Weakenings on two documents that were read.
+func weakeningsOf(a, b *Config) []Weakening {
 	var out []Weakening
 	add := func(kind, section, detail string) {
 		out = append(out, Weakening{Kind: kind, Section: section, Detail: detail})
@@ -178,7 +197,7 @@ func Weakenings(prev, next string) ([]Weakening, error) {
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // plainDirectory says whether a directory is reached without TLS: ldap:// and no start_tls. An empty

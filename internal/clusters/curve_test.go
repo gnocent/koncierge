@@ -62,6 +62,7 @@ func TestCurveRoute(t *testing.T) {
 	for kind, key := range map[string]string{
 		collector.KindBrokerReplicas: "1", collector.KindBrokerLeaders: "1", collector.KindBrokerOutOfISR: "1", collector.KindBrokerDisk: "1",
 		collector.KindTopicBytes: "orders", collector.KindGroupTotal: "analytics", collector.KindGroupBehind: "analytics",
+		collector.KindGroupPairBehind: "analytics|orders",
 	} {
 		out.Points = nil
 		if status := r.get(fmt.Sprintf(path, kind, key, from, to), &out); status != 200 || out.Speed || len(out.Points) < 3 {

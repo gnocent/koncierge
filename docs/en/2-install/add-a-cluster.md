@@ -2,6 +2,38 @@
 
 This page answers: how do I point Koncierge at my own Kafka?
 
+## The assistant
+
+For super administrators only. With no cluster at all, the home offers two doors: **Try with a simulated cluster** (one click, nothing to
+install) or **Connect my cluster** (5 steps, about 5 minutes). Afterwards, **+ Add** in Settings › Clusters opens the same assistant. Each
+step checks from the Koncierge server, element by element, and gives the cause when something fails.
+
+1. **Addresses**: one or two broker addresses (`host:port`, the ones your applications use); **Test** says for each whether it answers. One
+   reachable address is enough to go on.
+2. **Security**: None, TLS, TLS + certificate (mTLS) or SASL. You give the paths of the files (authority, certificate, key, password);
+   Koncierge reads them, shows their validity, then connects and lists the brokers joined, with their rack.
+3. **Rights**: what Koncierge can read (topics, groups and lag, settings, ACLs, sizes on disk). Read-only is enough; a missing right turns off
+   one screen, and **How to grant this right** gives the command.
+4. **Metrics**: optional. JMX (jmx_exporter) or Jolokia, with the port of the agents; without them, the broker load screens stay empty.
+   **Skip** to come back later.
+5. **Name**: the name of the cluster; the identifier is drawn from it (no accents, unique).
+
+**Add the cluster** writes the configuration then restarts Koncierge; the page comes back by itself (checked every 2 s, for 60 s) and
+collection starts. The restart is refused while a move or a replay is running. On Windows, Koncierge cannot restart by itself: restart it by
+hand, the cluster is already saved.
+
+### The secrets folder
+
+Koncierge only reads secret files from `server.secrets_dir`, by default `<data folder>/secrets`, created with mode 0700. Put your
+certificates and your Kafka password there before the assistant: a file outside this folder is refused, and no secret is ever pasted into the
+screen. When the cluster names a new secret file, the summary asks for your current Koncierge password (used once, never stored).
+
+The assistant is also reachable through MCP: see [`add_cluster`](../reference/mcp-tools.md).
+
+## With the YAML file
+
+To change or remove a cluster, or to work without the interface, here is the manual equivalent.
+
 Copy `koncierge.example.yaml` to `koncierge.yaml`, remove the `sim:` cluster, and write yours:
 
 ```yaml
@@ -34,7 +66,7 @@ The same block can declare, when you have them: `hosts` (how brokers map to mach
 koncierge check -config koncierge.yaml
 ```
 
-Then `koncierge serve`. A cluster added later goes through the Settings screen (Clusters, "Add a cluster"), and is read at the next restart
-([yaml and database](../3-configure/yaml-and-database.md)).
+Then `koncierge serve`. In Settings › Clusters, **Edit** changes a cluster and the YAML editor changes several; these saves are read at the next
+restart ([yaml and database](../3-configure/yaml-and-database.md)).
 
 See also: [connect](connect.md), [check](check.md), [requirements](requirements.md).

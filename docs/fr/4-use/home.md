@@ -2,6 +2,8 @@
 
 Cette page répond à : lequel de mes clusters a besoin de moi en premier, et que faire ensuite ?
 
+Sans aucun cluster, l'accueil montre à un super administrateur les deux portes de l'[assistant](../2-install/add-a-cluster.md) : le cluster simulé ou le sien.
+
 ## Ce qu'elle montre
 
 ![Le parc des clusters : le bandeau de synthèse, la santé sur 24 heures, une tuile par cluster et les points d'attention](../../assets/home-fr.png)

@@ -66,6 +66,15 @@ func usualIsRate(kind, key string) (rate, ok bool) {
 		return true, true
 	case collector.KindGroupLag, collector.KindGroupTotal:
 		return false, true
+	case collector.KindGroupBehind:
+		// the delay of a group, in seconds: a gauge
+		return false, true
+	case collector.KindBrokerEst:
+		// what a broker takes in or gives out, estimated: a counter, its usual is the rate per second
+		return true, true
+	case collector.KindGroupPairBehind:
+		// the delay of a pair group × topic, in seconds: a gauge
+		return false, true
 	case collector.KindBrokerMetric:
 		_, name, found := strings.Cut(key, "|")
 		return false, found && usualMetrics[name]

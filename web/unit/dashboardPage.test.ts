@@ -27,7 +27,7 @@ test('placement reads layout, 0-based to CSS lines', () => {
   assert.equal(placeStyle(view, 2), '');
 });
 
-import { objectHref, objectPath } from '../src/lib/dashboardPage.ts';
+import { objectHref, objectLabel, objectPath } from '../src/lib/dashboardPage.ts';
 import type { DashboardBlock } from '../src/lib/api/dashboard.ts';
 
 test('object link: one named object has its page, otherwise the cluster', () => {
@@ -76,4 +76,13 @@ test('object link of the forms thread, events and saturation', () => {
   assert.equal(objectHref(b('saturation', 'host', 'names', ['m 1']), 'p'), '/c/p/m/m%201');
   assert.equal(objectHref(b('saturation', 'host', 'all', []), 'p'), '/c/p');
   assert.equal(objectPath('p', 'host', 'vm-a'), '/c/p/m/vm-a');
+});
+
+test('a pair group|topic: labelled topic · group, opens its group', () => {
+  assert.equal(objectLabel('billing|orders.v2'), 'orders.v2 · billing');
+  assert.equal(objectLabel('orders.v2'), 'orders.v2');
+  assert.equal(objectLabel('a|b|orders'), 'orders · a|b'); // the cut is at the last "|"
+  assert.equal(objectPath('k', 'group', 'billing|orders.v2'), '/c/k/g/billing');
+  assert.equal(objectPath('k', 'group', 'billing'), '/c/k/g/billing');
+  assert.equal(objectPath('k', 'topic', 'orders.v2'), '/c/k/t/orders.v2');
 });

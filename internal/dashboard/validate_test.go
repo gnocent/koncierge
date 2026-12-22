@@ -278,7 +278,7 @@ func TestAllSelectionAndNewForms(t *testing.T) {
 		b    Block
 		want string
 	}{
-		{"all on bars", func() Block { b := okBars(); b.Object, b.Measure, b.Select = ObjBroker, "broker_disk", all; return b }(), "for multiples, topology and saturation"},
+		{"all on bars", func() Block { b := okBars(); b.Object, b.Measure, b.Select = ObjBroker, "broker_disk", all; return b }(), "for multiples, topology, saturation and balance"},
 		{"all on topics", func() Block { b := mult; b.Object, b.Measure = ObjTopic, "topic_size"; return b }(), "every broker, rack or host"},
 		{"topology by names", func() Block { b := topo; b.Select = names("1"); return b }(), "use the selection all"},
 		{"topology of racks", func() Block { b := topo; b.Object, b.Measure = ObjRack, "rack_disk"; return b }(), "takes brokers"},
@@ -299,6 +299,7 @@ func TestAllSelectionAndNewForms(t *testing.T) {
 		{"thread of two", Block{ID: "t", Form: "thread", Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a", "b"), Window: "24h"}, "exactly one name"},
 		{"events on a topic", Block{ID: "e", Form: "events", Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a"), Window: "24h"}, "events takes the cluster"},
 		{"saturation top", Block{ID: "s", Form: "saturation", Clusters: []string{"prod"}, Object: ObjBroker, Select: Selection{Mode: "top", N: 3, By: "broker_disk"}, Window: "now"}, "saturation takes the selection"},
+		{"saturation of groups on all", Block{ID: "s", Form: "saturation", Clusters: []string{"prod"}, Object: ObjGroup, Select: all, Window: "now"}, "every broker, rack or host"},
 		{"unknown scale", func() Block { b := mult; b.Scale = "big"; return b }(), "unknown scale"},
 	}
 	for _, tc := range cases {
@@ -311,6 +312,10 @@ func TestAllSelectionAndNewForms(t *testing.T) {
 		{ID: "e", Form: "events", Clusters: []string{"prod"}, Object: ObjCluster, Window: "15d"},
 		{ID: "s1", Form: "saturation", Clusters: []string{"prod"}, Object: ObjBroker, Select: all, Window: "now"},
 		{ID: "s2", Form: "saturation", Clusters: []string{"prod"}, Object: ObjRack, Select: names("r1"), Window: "now"},
+		{ID: "s4", Form: "saturation", Clusters: []string{"prod"}, Object: ObjGroup, Select: names("g"), Window: "now"},
+		{ID: "s5", Form: "saturation", Clusters: []string{"prod"}, Object: ObjHost, Select: all, Measure: "host_memory_used_ratio", Window: "now"},
+		{ID: "p1", Form: "partitions", Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a"), Measure: "topic_size", Window: "7d"},
+		{ID: "m1", Form: "matrix", Clusters: []string{"prod"}, Object: ObjGroup, Select: names("g"), Measure: "group_topic_delay", Window: "now"},
 		{ID: "s3", Form: "saturation", Clusters: []string{"prod"}, Object: ObjBroker, Select: Selection{Mode: "pattern", Pattern: "1*"}, Window: "now"},
 	} {
 		c := okCheck()
@@ -411,5 +416,56 @@ func TestUsualRoundTrip(t *testing.T) {
 	}
 	if off, _ := json.Marshal(Block{ID: "a"}); strings.Contains(string(off), "usual") {
 		t.Errorf("usual written when false: %s", off)
+	}
+}
+
+func TestQuadrantAxes(t *testing.T) {
+	quad := func(f func(b *Block)) Block {
+		b := Block{ID: "q", Form: "quadrant", Clusters: []string{"prod"}, Object: ObjTopic, Select: Selection{Mode: "top", N: 10, By: "topic_size"},
+			Measure: "topic_size", MeasureY: "topic_rate", Window: "now"}
+		f(&b)
+		return b
+	}
+	for name, b := range map[string]Block{
+		"two axes":  quad(func(b *Block) {}),
+		"with size": quad(func(b *Block) { b.MeasureSize = "topic_readers" }),
+	} {
+		if _, err := okCheck().Block(b, nil); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		b    Block
+		want string
+	}{
+		{"no vertical axis", quad(func(b *Block) { b.MeasureY = "" }), "needs measure_y"},
+		{"same axes", quad(func(b *Block) { b.MeasureY = b.Measure }), "must differ"},
+		{"size as an axis", quad(func(b *Block) { b.MeasureSize = "topic_rate" }), "third measure"},
+		{"growth as an axis", quad(func(b *Block) { b.MeasureY = TopicGrowth }), "topic_growth"},
+		{"axis of another object", quad(func(b *Block) { b.MeasureY = "group_lag" }), "belongs to group"},
+		{"size of another object", quad(func(b *Block) { b.MeasureSize = "group_lag" }), "belongs to group"},
+		{"axis on a bars", func() Block { b := okBars(); b.MeasureY = "topic_rate"; return b }(), "quadrant only"},
+		{"size on a bars", func() Block { b := okBars(); b.MeasureSize = "topic_rate"; return b }(), "quadrant only"},
+	} {
+		_, err := okCheck().Block(tc.b, nil)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+	}
+	if _, err := okCheck().Block(quad(func(b *Block) { b.MeasureY = "" }), nil); CodeOf(err).Code != CodeMeasure {
+		t.Errorf("code: %v", err)
+	}
+}
+
+func TestBalanceTakesAll(t *testing.T) {
+	b := Block{ID: "b", Form: "balance", Clusters: []string{"prod"}, Object: ObjBroker, Select: Selection{Mode: "all"},
+		Measure: "broker_in", Window: "now"}
+	if _, err := okCheck().Block(b, nil); err != nil {
+		t.Errorf("balance of all the brokers: %v", err)
+	}
+	b.Form, b.Measure = "bars", "broker_in"
+	if _, err := okCheck().Block(b, nil); err == nil || !strings.Contains(err.Error(), "selection all") {
+		t.Errorf("bars of all the brokers: want a refusal of the selection all, got %v", err)
 	}
 }

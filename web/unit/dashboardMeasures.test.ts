@@ -16,8 +16,8 @@ const dicts: Record<string, Record<string, string>> = { fr, en };
 // A count has no format of its own: the unit comes back as the server wrote it (a plural noun, no "per", no number unit).
 const isCount = (unit: string) => /^[A-Za-z ]+$/.test(unit) && !/ per |^bytes|^percent|^milliseconds/.test(unit);
 
-test('the catalogue has its 53 measures', () => {
-  assert.equal(rows.length, 53);
+test('the catalogue has its 54 measures', () => {
+  assert.equal(rows.length, 54);
 });
 
 // The 19 measures of before the 0.56 are worded by their label when they have no "by" (dashboardDescribe.ts).

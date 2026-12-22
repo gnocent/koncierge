@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -106,7 +107,7 @@ func New(api Caller) *Catalogue {
 		t.prepares = true
 		c.add(t)
 	}
-	for _, t := range dashboardTools() {
+	for _, t := range slices.Concat(dashboardTools(), clusterWriteTools()) {
 		c.add(t)
 	}
 	return c
@@ -203,11 +204,15 @@ func (x *exec) get(path string, q url.Values, v any) error {
 }
 
 func (x *exec) call(method, path string, q url.Values, body, v any) error {
+	return x.send(x.c.api.Call, method, path, q, body, v)
+}
+
+func (x *exec) send(call func(context.Context, auth.User, string, string, any) (int, []byte, error), method, path string, q url.Values, body, v any) error {
 	target := "/api/v1" + path
 	if len(q) > 0 {
 		target += "?" + q.Encode()
 	}
-	code, b, err := x.c.api.Call(x.ctx, x.env.User, method, target, body)
+	code, b, err := call(x.ctx, x.env.User, method, target, body)
 	if err != nil {
 		return err
 	}

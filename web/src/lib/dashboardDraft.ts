@@ -13,6 +13,8 @@ export interface Choices {
   reduce: DashboardBlock['reduce'];
   scale?: 'shared' | 'own';
   usual?: boolean;
+  measureY?: string;
+  measureSize?: string;
   title: string;
   w: number;
   h: number;
@@ -34,6 +36,10 @@ export function blockOf(c: Choices): DashboardBlock {
   };
   if (c.scale) b.scale = c.scale;
   if (c.usual) b.usual = true;
+  if (c.form === 'quadrant') {
+    if (c.measureY) b.measure_y = c.measureY;
+    if (c.measureSize) b.measure_size = c.measureSize;
+  }
   return b;
 }
 
@@ -51,6 +57,10 @@ export function choicesOf(b: DashboardBlock): Choices {
   };
   if (b.scale) c.scale = b.scale;
   if (b.usual) c.usual = true;
+  if (b.form === 'quadrant') {
+    if (b.measure_y) c.measureY = b.measure_y;
+    if (b.measure_size) c.measureSize = b.measure_size;
+  }
   return c;
 }
 
@@ -81,7 +91,7 @@ export function startChoices(cluster: string | undefined, cat: DashboardCatalogu
 
 /** Another object: the selection and the measure go back to their defaults and the usual band is dropped. */
 export function withObject(c: Choices, object: string, cat: DashboardCatalogue): Choices {
-  const { usual: _u, ...rest } = c;
+  const { usual: _u, measureY: _y, measureSize: _s, ...rest } = c;
   return { ...rest, object: object as Choices['object'], ...defaults(object, cat) };
 }
 
@@ -93,11 +103,15 @@ export function withMeasure(c: Choices, measure: string): Choices {
 
 /** Another form: the current reduction stays if the verdict admits it, else the first admitted; `usual` only for the line, `scale` only for multiples. */
 export function withForm(c: Choices, form: string, verdict?: DraftVerdict): Choices {
-  const { usual, scale, ...rest } = c;
+  const { usual, scale, measureY, measureSize, ...rest } = c;
   const out: Choices = { ...rest, form };
   if (verdict && verdict.reduces.length && !verdict.reduces.includes(c.reduce)) out.reduce = verdict.reduces[0] as Choices['reduce'];
   if (usual && form === 'line') out.usual = usual;
   if (scale && form === 'multiples') out.scale = scale;
+  if (form === 'quadrant') {
+    if (measureY) out.measureY = measureY;
+    if (measureSize) out.measureSize = measureSize;
+  }
   return out;
 }
 
@@ -121,19 +135,44 @@ export function measureGroups(cat: DashboardCatalogue, object: string): { groups
   return { groups, hidden };
 }
 
+/** The measures of an object by family, those in `exclude` left out (the other axes of the quadrant); an empty family is left out. */
+export function measuresWithout(cat: DashboardCatalogue, object: string, exclude: string[]): { family: string; measures: { name: string; agent: boolean }[] }[] {
+  return measureGroups(cat, object).groups
+    .map((g) => ({ family: g.family, measures: g.measures.filter((m) => !exclude.includes(m.name)) }))
+    .filter((g) => g.measures.length);
+}
+
+/** The quadrant takes its vertical axis: the one kept if still offered, else the first measure that is not the horizontal one. */
+export function withQuadrantAxes(c: Choices, cat: DashboardCatalogue): Choices {
+  if (c.form !== 'quadrant') return c;
+  const out = { ...c };
+  const ys = measuresWithout(cat, c.object, [c.measure]).flatMap((g) => g.measures.map((m) => m.name));
+  if (!out.measureY || !ys.includes(out.measureY)) out.measureY = ys[0];
+  if (out.measureY === undefined) delete out.measureY;
+  if (out.measureSize && (out.measureSize === c.measure || out.measureSize === out.measureY)) delete out.measureSize;
+  return out;
+}
+
 /** The forms in the order of the catalogue: admitted, or refused with the key and parameters of the reason. */
-export function formChoices(cat: DashboardCatalogue, verdicts: DraftVerdict[]): { form: string; ok: boolean; why?: { key: string; params: Record<string, string | number> } }[] {
+export function formChoices(cat: DashboardCatalogue, verdicts: DraftVerdict[]): { form: string; group: string; ok: boolean; why?: { key: string; params: Record<string, string | number> } }[] {
   return cat.forms.map((f) => {
     const v = verdicts.find((x) => x.form === f.name);
-    if (!v || v.ok) return { form: f.name, ok: true };
+    if (!v || v.ok) return { form: f.name, group: f.group, ok: true };
     let why: { key: string; params: Record<string, string | number> };
     if (v.code === 'object') why = { key: 'dashboard.menu.why.object', params: { objects: f.objects.join(', ') } };
     else if (v.code === 'window') why = { key: 'dashboard.menu.why.window', params: { windows: f.windows.join(', ') } };
     else if (v.code === 'objects' && v.n !== undefined && v.max !== undefined && v.n > v.max) why = { key: 'dashboard.menu.why.atMost', params: { max: v.max } };
     else if (v.code === 'objects' && v.n !== undefined && v.min !== undefined && v.n < v.min) why = { key: 'dashboard.menu.why.atLeast', params: { min: v.min } };
     else why = { key: `dashboard.refusal.${v.code ?? 'other'}`, params: { min: v.min ?? 0, max: v.max ?? 0, n: v.n ?? 0 } };
-    return { form: f.name, ok: false, why };
+    return { form: f.name, group: f.group, ok: false, why };
   });
+}
+
+export const FORM_GROUPS = ['now', 'time', 'compare', 'structure'] as const;
+
+/** The choices gathered by family, in the order now, time, compare, structure (the order of the catalogue inside); an empty family is left out. */
+export function groupForms<T extends { group?: string }>(choices: T[]): { group: string; items: T[] }[] {
+  return FORM_GROUPS.map((g) => ({ group: g, items: choices.filter((c) => c.group === g) })).filter((x) => x.items.length > 0);
 }
 
 /** The sizes the − / + steps walk through, from the minimum to the maximum of the form: the width by 2 columns, the height interpolated. */

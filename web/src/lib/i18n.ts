@@ -21,6 +21,7 @@ import * as security from './i18n/security';
 import * as flow from './i18n/flow';
 import * as platform from './i18n/platform';
 import * as settings from './i18n/settings';
+import * as wizard from './i18n/wizard';
 import * as operations from './i18n/operations';
 import * as remedies from './i18n/remedies';
 import * as refusals from './i18n/refusals';
@@ -54,6 +55,7 @@ const fr = {
   ...flow.fr,
   ...platform.fr,
   ...settings.fr,
+  ...wizard.fr,
   ...operations.fr,
   ...remedies.fr,
   ...refusals.fr,
@@ -94,6 +96,7 @@ const en: Record<Key, string> = {
   ...flow.en,
   ...platform.en,
   ...settings.en,
+  ...wizard.en,
   ...operations.en,
   ...remedies.en,
   ...refusals.en,

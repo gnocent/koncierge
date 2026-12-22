@@ -26,6 +26,21 @@ type saturationAnswer struct {
 	Days     int    `json:"days"`
 	Followed int    `json:"followed"`
 	Calm     int    `json:"calm"`
+	// Limit is what the block watches: disk, retention, fd or memory.
+	Limit string `json:"limit"`
+}
+
+// saturationLimit is the limit a block of the form saturation watches, from its measure and its object.
+func saturationLimit(b dashboard.Block) string {
+	switch {
+	case b.Measure == "broker_fd_used_ratio":
+		return "fd"
+	case b.Measure == "host_memory_used_ratio":
+		return "memory"
+	case b.Object == dashboard.ObjGroup:
+		return "retention"
+	}
+	return "disk"
 }
 
 // saturationData answers a block of the form saturation. A row is a disk of the selection that fills, nearest date of full
@@ -33,12 +48,12 @@ type saturationAnswer struct {
 // objects answer with no object.
 func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.Block, see bool, out blockData) (blockData, error) {
 	days := int(c.satDays.Load())
-	out.Saturation = &saturationAnswer{State: "off", Days: days}
+	out.Saturation = &saturationAnswer{State: "off", Days: days, Limit: saturationLimit(b)}
 	if days > 0 {
 		out.Saturation.State = "on" // off is the projection cut (alerts.saturation_days = 0), not a cluster with nothing to read
 	}
 	out.Objects = []dataObject{}
-	if c.coll == nil || (b.Object != dashboard.ObjBroker && b.Object != dashboard.ObjHost && b.Object != dashboard.ObjRack) {
+	if c.coll == nil || (b.Object != dashboard.ObjBroker && b.Object != dashboard.ObjHost && b.Object != dashboard.ObjRack && b.Object != dashboard.ObjGroup) {
 		return out, nil
 	}
 	snap := c.coll.Latest()
@@ -52,6 +67,12 @@ func (h *handlers) saturationData(ctx context.Context, c *Cluster, b dashboard.B
 	want := map[string]bool{}
 	for _, n := range names {
 		want[n] = true
+	}
+	switch {
+	case b.Object == dashboard.ObjGroup:
+		return h.saturationGroups(ctx, c, snap, b, want, out)
+	case out.Saturation.Limit == "fd" || out.Saturation.Limit == "memory":
+		return h.saturationRatios(ctx, c, b, names, out)
 	}
 	if b.Object == dashboard.ObjHost {
 		return h.saturationHosts(ctx, c, want, out)
@@ -183,6 +204,129 @@ func (h *handlers) saturationHosts(ctx context.Context, c *Cluster, want map[str
 	out.Saturation.Calm = max(0, len(followed)-len(listed))
 	out.Objects = append(out.Objects, listed...)
 	return out, nil
+}
+
+// saturationGroups answers the object group: a row per group of the selection whose retention reaches what it has not read,
+// the ones already lost first, then the least time left. A group with nothing waiting, a compacted topic or one that is kept
+// for ever has no row and is calm; a retention whose age is not known yet is insufficient_history. The selection is never "all".
+func (h *handlers) saturationGroups(ctx context.Context, c *Cluster, snap collector.Snapshot, b dashboard.Block, want map[string]bool, out blockData) (blockData, error) {
+	if b.Select.Mode == "all" {
+		return out, nil
+	}
+	in, err := c.input(ctx, &view{Live: true, At: snap.Topology.At, Topology: snap.Topology, Snapshot: snap})
+	if err != nil {
+		return out, err
+	}
+	lags := map[string][]diag.GroupLag{}
+	for _, l := range in.Lags {
+		if want[l.Group] {
+			lags[l.Group] = append(lags[l.Group], l)
+		}
+	}
+	nowMs := h.reg.clk.Now().UnixMilli()
+	followed := 0
+	var rows []dataObject
+	for i := range snap.Topology.Groups {
+		g := snap.Topology.Groups[i].Name
+		if !want[g] {
+			continue
+		}
+		followed++
+		left := diag.RetentionLeft(lags[g])
+		switch {
+		case left == nil:
+		case left.Lost:
+			rows = append(rows, dataObject{Name: g, Of: left.Topic, Status: saturationLost})
+		case left.Ms != nil:
+			days := float64(*left.Ms) / 86400000
+			rows = append(rows, dataObject{Name: g, Of: left.Topic, Status: diag.StateFull, DaysLeft: &days, FullAt: nowMs + *left.Ms})
+		case left.Reason == diag.RetentionAgeUnknown:
+			rows = append(rows, dataObject{Name: g, Of: left.Topic, Status: diag.StateTooShort})
+		}
+	}
+	sortSaturation(rows)
+	moveFirst(rows, saturationLost)
+	out.Saturation.Followed = followed
+	out.Saturation.Calm = max(0, followed-len(rows))
+	out.Objects = append(out.Objects, rows...)
+	return out, nil
+}
+
+// Statuses of a row of the form saturation besides those of the projection of a disk.
+const (
+	saturationLost   = "lost"   // the retention has already deleted what the group had not read
+	saturationStable = "stable" // the use does not climb
+)
+
+// saturationRatios answers the limits that are a share of 0 to 1 read as a series (the file descriptors of a broker, the
+// memory of a machine): the line of least squares through the last days, followed to 1. A row per object that has a series,
+// the nearest date first, those that do not climb last.
+func (h *handlers) saturationRatios(ctx context.Context, c *Cluster, b dashboard.Block, names []string, out blockData) (blockData, error) {
+	m, ok := dashboard.MeasureByName(b.Measure)
+	if !ok {
+		return out, nil
+	}
+	kind, keys := memberKeys(c, m, names)
+	reduce := objectReduce(m)
+	end := h.reg.clk.Now().Unix()
+	from := end - int64(saturationCurveSpan/time.Second)
+	var rows []dataObject
+	calm := 0
+	for _, n := range names {
+		if len(keys[n]) == 0 {
+			continue
+		}
+		got, err := h.blockSeriesRaw(ctx, c, kind, keys[n], reduce, from, end, false)
+		if err != nil {
+			return out, err
+		}
+		pts := got[reduce]
+		if len(pts) == 0 {
+			continue
+		}
+		samples := make([]diag.Sample, len(pts))
+		for i, p := range pts {
+			samples[i] = diag.Sample{T: p.T, V: p.V}
+		}
+		o := dataObject{Name: n}
+		o.setShare(pts[len(pts)-1].V)
+		switch p := diag.Project(samples, end); p.State {
+		case diag.StateFull:
+			o.Status, o.DaysLeft, o.FullAt = diag.StateFull, &p.Days, p.FullAt
+		case diag.StateFlat:
+			o.Status = saturationStable
+			calm++
+		default:
+			o.Status = diag.StateTooShort
+		}
+		rows = append(rows, o)
+	}
+	sortSaturation(rows)
+	moveLast(rows, saturationStable)
+	out.Saturation.Followed, out.Saturation.Calm = len(rows), calm
+	out.Objects = append(out.Objects, rows...)
+	return out, nil
+}
+
+// moveFirst puts the rows of that status first, the order of the others kept.
+func moveFirst(rows []dataObject, status string) {
+	slices.SortStableFunc(rows, func(a, b dataObject) int {
+		return cmp.Compare(btoi(b.Status == status), btoi(a.Status == status))
+	})
+}
+
+// moveLast puts the rows of that status last, the order of the others kept.
+func moveLast(rows []dataObject, status string) {
+	slices.SortStableFunc(rows, func(a, b dataObject) int {
+		return cmp.Compare(btoi(a.Status == status), btoi(b.Status == status))
+	})
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // nearerFull says that o is nearer to full than best (nil: any is): the fewest days left, and for disks with no date yet the highest share.

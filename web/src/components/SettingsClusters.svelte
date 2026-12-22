@@ -8,6 +8,7 @@
   import { CLUSTER_KNOWN, validateClusters } from '../lib/clusterForm';
   import type { SettingsSection } from '../lib/settings';
   import { formOf, itemPath } from '../lib/settingsForm.svelte';
+  import { router } from '../lib/router.svelte';
 
   let {
     info,
@@ -29,9 +30,9 @@
   let opened = $state<number | null>(null);
   const at = $derived(opened !== null && opened < form.list('').length ? itemPath('', opened) : null);
 
+  // "+ Add" opens the assistant; "Edit" keeps this editor.
   function add() {
-    form.insert('', { id: '' });
-    opened = form.list('').length - 1;
+    router.go('/clusters/new');
   }
 
   function remove() {

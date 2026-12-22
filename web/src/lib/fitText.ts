@@ -74,3 +74,11 @@ export function fitEnd(text: string, avail: number, font: string): string {
   }
   return best;
 }
+
+/** The width of a text in its own font (measured on a canvas), or an estimate of the monospaced face where none exists. */
+export function textWidth(text: string, font: string): number {
+  ctx ??= typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
+  if (!ctx) return text.length * 7.5;
+  ctx.font = font;
+  return ctx.measureText(text).width;
+}

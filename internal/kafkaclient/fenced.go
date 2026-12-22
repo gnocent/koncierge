@@ -2,10 +2,16 @@ package kafkaclient
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -31,31 +37,85 @@ const probeTimeout = 3 * time.Second
 // a stale view in which it still stands). Another cluster at that address, or another broker (an address
 // taken again after a removal), is not reached.
 func (c *Client) Reach(ctx context.Context, addr string) bool {
+	return c.ReachCause(ctx, addr) == nil
+}
+
+// Kinds of the failure of a probe.
+const (
+	ReachTimeout = "timeout" // nothing answered in time
+	ReachRefused = "refused" // the connection was refused
+	ReachTLS     = "tls"     // the handshake or the certificate
+	ReachSASL    = "sasl"    // the authentication
+	ReachOther   = "other"   // anything else, another cluster or broker included
+)
+
+// ReachFailure says why a broker was not reached: Kind is one of the Reach constants, Detail the raw cause.
+type ReachFailure struct {
+	Kind   string
+	Detail string
+}
+
+func (f *ReachFailure) Error() string { return f.Kind + ": " + f.Detail }
+
+// ReachCause is Reach with the cause: nil when the broker answered (and is the one looked for).
+func (c *Client) ReachCause(ctx context.Context, addr string) *ReachFailure {
 	opts, err := options(c.cfg, heardTimeout)
 	if err != nil {
-		return false
+		return reachFailure(err)
 	}
 	cl, err := kgo.NewClient(append(opts, kgo.SeedBrokers(addr))...)
 	if err != nil {
-		return false
+		return reachFailure(err)
 	}
 	defer cl.Close()
 	seeds := cl.SeedBrokers()
 	if len(seeds) != 1 {
-		return false
+		return &ReachFailure{ReachOther, "the address does not name one broker"}
 	}
 	rctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	req := kmsg.NewPtrApiVersionsRequest()
 	req.ClientSoftwareName, req.ClientSoftwareVersion = "koncierge", "unknown"
 	if _, err = seeds[0].Request(rctx, req); err != nil {
-		return false
+		return reachFailure(err)
 	}
 	want, ok := identityOf(ctx)
 	if !ok {
-		return true
+		return nil
 	}
-	return answersAs(rctx, seeds[0], addr, want)
+	if !answersAs(rctx, seeds[0], addr, want) {
+		return &ReachFailure{ReachOther, "the broker is not the one looked for"}
+	}
+	return nil
+}
+
+// reachFailure sorts an error of the connection: the handshake first (a plain server answered a TLS
+// client, a certificate that is not trusted), then the authentication, the refusal, the delay.
+func reachFailure(err error) *ReachFailure {
+	var rec tls.RecordHeaderError
+	var unknown x509.UnknownAuthorityError
+	var host x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var verify *tls.CertificateVerificationError
+	low := strings.ToLower(err.Error())
+	kind := ReachOther
+	switch {
+	case errors.As(err, &rec) || errors.As(err, &unknown) || errors.As(err, &host) || errors.As(err, &invalid) || errors.As(err, &verify) ||
+		strings.Contains(low, "tls:") || strings.Contains(low, "x509:"):
+		kind = ReachTLS
+	case errors.Is(err, kerr.SaslAuthenticationFailed) || errors.Is(err, kerr.UnsupportedSaslMechanism) || strings.Contains(low, "sasl"):
+		kind = ReachSASL
+	case errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(low, "connection refused"):
+		kind = ReachRefused
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || isTimeout(err):
+		kind = ReachTimeout
+	}
+	return &ReachFailure{kind, err.Error()}
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // Identity is who a probe expects to find at an address.

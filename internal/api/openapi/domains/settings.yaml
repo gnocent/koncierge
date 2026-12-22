@@ -796,6 +796,40 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/clusters/check:
+    post:
+      summary: Check one step of a cluster that is not saved yet
+      description: >-
+        For the assistant "Add a cluster". Takes the `step` (`addresses`, `security`, `rights`,
+        `metrics`) and the `cluster` as an object with the keys of the configuration; 400 for an unknown
+        step or a cluster that does not read. The step runs on that candidate with `server.secrets_dir`
+        of the current configuration, 30 s at most: a file out of that folder (or any file when it is not
+        set) is in the state `outside_secrets_dir` with `expected_dir`, and nothing is connected. `metrics`
+        reads the agents of the brokers that `security` finds. Super administrators only. Nothing is written.
+      tags: [settings]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [step, cluster]
+              properties:
+                step: {type: string, enum: [addresses, security, rights, metrics]}
+                cluster: {type: object, additionalProperties: true}
+      responses:
+        "200":
+          description: "The lines of the step: a list for `addresses`, `rights` and `metrics`, an object `files`, `connection`, `brokers` for `security`."
+          content:
+            application/json:
+              schema: {}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+
 components:
   schemas:
     SettingsSection:

@@ -102,6 +102,9 @@ func TestTheLagOfAShareGroupIsTheLagOfTheBroker(t *testing.T) {
 		if _, _, ok := m.coll.aggGroupBehind.Last("share-g"); ok {
 			t.Errorf("members %v: a delay in seconds, with no position", members)
 		}
+		if _, _, ok := m.coll.aggGroupPairBehind.Last("share-g|orders"); ok {
+			t.Errorf("members %v: a pair delay in seconds, with no position", members)
+		}
 		if got := m.coll.Latest().Offsets.Commits["share-g"]; len(got) != 0 {
 			t.Errorf("members %v: commits of a share group: %v", members, got)
 		}

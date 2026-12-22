@@ -765,3 +765,67 @@ func TestOIDCSecretFile(t *testing.T) {
 		t.Errorf("secret = %q", cfg.Auth.OIDC.ClientSecret)
 	}
 }
+
+func TestSecretsDirDefault(t *testing.T) {
+	t.Run("empty takes the folder of the data folder, created 0700 by the start", func(t *testing.T) {
+		data := filepath.Join(t.TempDir(), "d")
+		cfg, err := Parse([]byte("server:\n  data_dir: " + data + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(data, "secrets")
+		if _, err := os.Stat(want); err == nil {
+			t.Fatal("parsing created the folder")
+		}
+		if err := cfg.EnsureSecretsDir(); err != nil {
+			t.Fatal(err)
+		}
+		fi, serr := os.Stat(want)
+		if cfg.Server.SecretsDir != want || serr != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("%q %v %v", cfg.Server.SecretsDir, serr, fi)
+		}
+	})
+	t.Run("a value in the file is kept", func(t *testing.T) {
+		own := t.TempDir()
+		data := filepath.Join(t.TempDir(), "d")
+		cfg, err := Parse([]byte("server:\n  data_dir: " + data + "\n  secrets_dir: " + own + "\n"))
+		if err != nil || cfg.Server.SecretsDir != own || cfg.EnsureSecretsDir() != nil {
+			t.Fatalf("%q %v", cfg.Server.SecretsDir, err)
+		}
+		if _, err := os.Stat(filepath.Join(data, "secrets")); err == nil {
+			t.Fatal("the default folder was created")
+		}
+	})
+	t.Run("a data folder that cannot be written is a clear error", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes anywhere")
+		}
+		ro := t.TempDir()
+		if err := os.Chmod(ro, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(ro, 0o700) })
+		cfg, err := Parse([]byte("server:\n  data_dir: " + ro + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.EnsureSecretsDir(); err == nil || !strings.Contains(err.Error(), "server.secrets_dir") {
+			t.Fatalf("%v", err)
+		}
+	})
+	t.Run("a save is checked against the default folder", func(t *testing.T) {
+		data := t.TempDir()
+		secrets := filepath.Join(data, "secrets")
+		if err := os.Mkdir(secrets, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := "server:\n  data_dir: " + data + "\n"
+		ok := "clusters:\n  - {id: b, bootstrap: ['b:1'], sasl: {mechanism: PLAIN, username: u, password_file: " + secrets + "/b.pw}}\n"
+		if err := Validate(file, ok, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := Validate(file, strings.Replace(ok, secrets, "/etc", 1), ""); err == nil {
+			t.Fatal("a file out of the default folder was taken")
+		}
+	})
+}

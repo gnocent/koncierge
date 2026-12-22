@@ -163,7 +163,8 @@ func TestACallInProcessIsNeverSuper(t *testing.T) {
 	}
 }
 
-// Mode none has no super administrator: the route is 404 for everybody, and the session says no.
+// Mode none on an address that is not local has no super administrator: the route is 404 for
+// everybody, and the session says no.
 func TestModeNoneHasNoSettingsRoute(t *testing.T) {
 	e := newEnv(t, authConfig(auth.ModeNone), Options{})
 	if rec := e.do(call{method: "GET", path: whoami}); rec.Code != 404 {
@@ -179,6 +180,22 @@ func TestModeNoneHasNoSettingsRoute(t *testing.T) {
 	bare := &env{t: t, srv: New(Options{})}
 	if rec := bare.do(call{method: "GET", path: whoami}); rec.Code != 404 {
 		t.Errorf("no authentication service: %d", rec.Code)
+	}
+}
+
+// Mode none on a loopback address: the visitor is a super administrator, the route is served.
+func TestModeNoneOnALocalAddressServesTheSettingsRoute(t *testing.T) {
+	e := newEnv(t, authConfig(auth.ModeNone), Options{})
+	e.srv.auth.SetLocalListen(true)
+	if rec := e.do(call{method: "GET", path: whoami}); rec.Code != 200 {
+		t.Errorf("mode none, local: %d", rec.Code)
+	}
+	if info := e.session(nil); !info.Super || info.Role != auth.RoleOperator {
+		t.Errorf("session in mode none, local: %+v", info)
+	}
+	// The tools of the assistant and the MCP server never speak with the flag.
+	if code, _, _ := e.srv.Call(context.Background(), auth.Anonymous(), "GET", whoami, nil); code != 404 {
+		t.Errorf("call in process, mode none, local: %d", code)
 	}
 }
 

@@ -1,6 +1,7 @@
 // The drawing of a block of the form matrix (one bubble per group x topic pair), from what the server answers and the size of
 // the body of the block. Pure: no DOM, no clock, no catalogue (the texts of "+ n groups" are made by the component from the counts).
 import type { DashboardMatrix } from './api/dashboard';
+import { thinLabels } from './dashboardLabels.ts';
 
 const LABEL_W = 96; // the room of the group names, left of the grid
 const HEAD_H = 64; // the room of the tilted topic names, above the grid
@@ -36,6 +37,8 @@ export type MatrixLabel = {
   /** The anchor: the centre of the row (groups) or the foot of the column (topics). */
   x: number;
   y: number;
+  /** False when the name is left out of the drawing (rows closer than a text), the tooltip keeping it. */
+  shown?: boolean;
 };
 
 export type MatrixLayout = {
@@ -83,11 +86,12 @@ export function layoutMatrix(data: DashboardMatrix | undefined, size: MatrixSize
   });
   const nameChars = Math.floor((LABEL_W - PAD) / CHAR_W);
   // a name tilted by 45 degrees runs over HEAD_H / sin 45 of its own length, and the next name is one column further
-  const topicChars = Math.floor(HEAD_H / SIN45 / CHAR_W);
+  const topicChars = Math.floor((HEAD_H - PAD - 12) / SIN45 / CHAR_W); // minus the height of the letters themselves (12 px)
+  const shown = thinLabels(groups.map((_, i) => y0 + (i + 0.5) * rowH), 12);
   return {
     ...base,
     bubbles,
-    groups: groups.map((g, i) => ({ text: cutName(g.name, nameChars), full: g.name, state: g.state, x: x0 - PAD, y: y0 + (i + 0.5) * rowH })),
+    groups: groups.map((g, i) => ({ text: cutName(g.name, nameChars), full: g.name, state: g.state, x: x0 - PAD, y: y0 + (i + 0.5) * rowH, shown: shown[i] })),
     topics: topics.map((t, i) => {
       const x = x0 + (i + 0.5) * colW;
       // a tilted name also runs right by its length x sin 45: it must end inside the drawing

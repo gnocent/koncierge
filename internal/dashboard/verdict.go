@@ -9,7 +9,7 @@ type Verdict struct {
 	Min     int      `json:"min,omitempty"`
 	Max     int      `json:"max,omitempty"`
 	Bare    bool     `json:"bare,omitempty"` // admitted only without a measure: the block is kept with none
-	N       int      `json:"n,omitempty"` // Min, Max and N: set when the refusal is about the number of objects
+	N       int      `json:"n,omitempty"`    // Min, Max and N: set when the refusal is about the number of objects
 }
 
 // Verdicts replays the whole validation (Check.Block) for each form of the catalogue, with the object, the measure,
@@ -37,8 +37,9 @@ func Verdicts(c Check, b Block) []Verdict {
 	out := make([]Verdict, 0, len(Forms))
 	for _, f := range Forms {
 		v := Verdict{Form: f.Name, Reduces: []string{}}
+		axes := formAxes(f.Name, b)
 		for _, r := range Reduces {
-			x := b
+			x := axes
 			x.Form, x.Reduce = f.Name, r
 			_, err := c.Block(x, nil)
 			if err == nil {
@@ -57,7 +58,7 @@ func Verdicts(c Check, b Block) []Verdict {
 		if !v.OK && v.Code == CodeMeasure && b.Measure != "" {
 			var bare Refusal
 			for _, r := range Reduces {
-				x := b
+				x := axes
 				x.Form, x.Reduce, x.Measure = f.Name, r, ""
 				_, err := c.Block(x, nil)
 				if err == nil {
@@ -79,4 +80,24 @@ func Verdicts(c Check, b Block) []Verdict {
 		out = append(out, v)
 	}
 	return out
+}
+
+// formAxes gives b as form would be judged: the other axes of a quadrant belong to it alone, so another form is judged
+// without them; and a quadrant not yet given its vertical axis is judged with the first measure it could take there,
+// the one the menu proposes, so that it is not refused for a choice the writer has not been asked yet.
+func formAxes(form string, b Block) Block {
+	if form != "quadrant" {
+		b.MeasureY, b.MeasureSize = "", ""
+		return b
+	}
+	if b.MeasureY != "" || b.Measure == "" {
+		return b
+	}
+	for _, m := range Measures {
+		if m.Name != b.Measure && m.Object == b.Object && Allowed("quadrant", b.Object, m.Name, b.Window) == nil {
+			b.MeasureY = m.Name
+			break
+		}
+	}
+	return b
 }

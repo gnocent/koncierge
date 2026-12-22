@@ -21,6 +21,67 @@ paths:
                       $ref: "#/components/schemas/ClusterSummary"
         "401":
           $ref: "#/components/responses/Error"
+    post:
+      summary: Add a cluster to the settings (the assistant "Add a cluster")
+      description: >-
+        Takes the `cluster` as an object with the keys of the configuration and `dry_run`. With `dry_run: true`
+        nothing is written. Without it the cluster is saved in the section clusters, through the write of the
+        settings (`current_password`, `confirm_weaker` with `confirmed`, as a save of the section; the same
+        refusals, among them 422 `current_password_required`), and the answer is 202 with the `id` and
+        `restart`: true when the server restarts itself to put it in force, false when Koncierge must be
+        started again by hand. The id is drawn from the name (lowercase letters and digits, the
+        rest a dash, `-2`, `-3`... when taken). Answers the `id`, the `weaker` entries that the add would
+        weaken and `needs_password` (a secret file is new or moved). 409 `from_yaml`, `repair_mode`, or
+        `operation_running` (a move or a replay runs on a cluster); 422 `kept_in_file`. Super administrators
+        only.
+      tags: [settings]
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cluster]
+              properties:
+                cluster: {type: object, additionalProperties: true}
+                dry_run: {type: boolean}
+                current_password: {type: string}
+                confirm_weaker: {type: boolean}
+                confirmed: {type: array, items: {type: object, additionalProperties: true}}
+      responses:
+        "202":
+          description: The cluster is saved; the restart that puts it in force is asked (`restart`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, restart]
+                properties:
+                  id: {type: string}
+                  restart: {type: boolean}
+        "200":
+          description: What the add would do.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, weaker, needs_password]
+                properties:
+                  id: {type: string}
+                  weaker: {type: array, items: {type: object, additionalProperties: true}}
+                  needs_password: {type: boolean}
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/clusters/{id}/brokers/bytes-in-grid:
     get:
       summary: The bytes in of each broker, hour by hour over 72 hours

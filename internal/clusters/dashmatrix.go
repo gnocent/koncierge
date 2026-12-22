@@ -43,8 +43,34 @@ func (h *handlers) matrixData(ctx context.Context, c *Cluster, b dashboard.Block
 	}
 	m := matrixShape(kept, states, lags)
 	m.MoreGroups += more
+	if b.Measure == groupTopicDelay {
+		dm, ok := dashboard.MeasureByName(b.Measure)
+		if !ok {
+			return out, api.BadRequest("unknown measure " + b.Measure)
+		}
+		keys := make([]string, 0, len(m.Pairs))
+		for _, p := range m.Pairs {
+			keys = append(keys, m.Groups[p.G].Name+"|"+m.Topics[p.T])
+		}
+		vals, err := h.latestOf(ctx, c, dm, keys)
+		if err != nil {
+			return out, err
+		}
+		matrixDelays(m, vals, b.Measure)
+	}
 	out.Matrix = m
 	return out, nil
+}
+
+// matrixDelays sets the measure of the matrix and the delay of each pair from the last value of its group|topic series
+// (seconds); a pair with no value keeps no delay.
+func matrixDelays(m *matrixData, vals map[string]float64, measure string) {
+	m.Measure = measure
+	for i, p := range m.Pairs {
+		if v, ok := vals[m.Groups[p.G].Name+"|"+m.Topics[p.T]]; ok {
+			m.Pairs[i].Delay = &v
+		}
+	}
 }
 
 // matrixShape builds the matrix of the groups `names` from their positions. A pair whose lag was not read (Unreadable) is

@@ -12,7 +12,7 @@ Deux fichiers montrent la configuration, à la racine du dépôt :
 
 | Section | Ce qu'elle contient |
 |---|---|
-| `server` | adresse d'écoute, TLS du serveur, `data_dir`, `secrets_dir`, `metrics_token_file` (fichier du jeton exigé par `/metrics`, qui y ajoute alors l'état de Kafka) |
+| `server` | adresse d'écoute, TLS du serveur, `data_dir`, `secrets_dir` (le seul dossier où peuvent se trouver les fichiers de secrets ; vide, c'est `<data_dir>/secrets`, créé en 0700 au démarrage), `metrics_token_file` (fichier du jeton exigé par `/metrics`, qui y ajoute alors l'état de Kafka) |
 | `auth` | mode (`none`, `local`, `ldap`, `oidc`), sessions, `super_admins`, l'annuaire (`ldap`), le fournisseur d'identité (`oidc` : `issuer`, `client_id`, `client_secret_file`, `redirect_url`, `ca_file`, `scopes`, `username_claim`, `groups_claim`, `operator_groups`, `reader_groups` ; voir [Connexion OIDC](../3-configure/oidc-sign-in.md)) |
 | `alerts` | durée minimale, jours de saturation, cible de disque, topics silencieux, canaux de notification, certificats, vos propres règles, procédures |
 | `teams` | propriétaires de topics, de groupes et de principals, par nom |

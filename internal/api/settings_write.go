@@ -159,6 +159,11 @@ type write struct {
 	extra map[string]any
 	// proof is what a change of auth.ldap carries: see settings_ldap.go.
 	proof ldapProof
+	// done, when set, shapes the answer of a write that was saved: the status and body to write, and what to
+	// run once the answer is written.
+	done func(saved store.SettingVersion) (status int, body any, after func())
+	// guard, when set, is run under the lock of the settings just before the write: a problem stops it, nothing is written.
+	guard func() *settingsProblem
 }
 
 // staged is a write that was worked out and checked.
@@ -295,6 +300,16 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, wr write) {
 		out["ldap_test"] = test
 		weaker = append(slices.Clone(st.weaker), extra...)
 	}
+	if wr.guard != nil {
+		if p := wr.guard(); p != nil {
+			status := http.StatusConflict
+			if p.Code == "internal" {
+				status = http.StatusInternalServerError
+			}
+			writeProblem(w, status, *p)
+			return
+		}
+	}
 	saved, err := s.store.SaveSetting(context.WithoutCancel(r.Context()), store.SettingWrite{YAML: wr.text, Actor: s.User(r).Name, Source: wr.source,
 		BaseVersion: wr.base, Parent: wr.parent, Comment: wr.comment, Sections: st.changed, Weakened: confirmedKinds(weaker)})
 	var conflict *store.SettingConflict
@@ -370,6 +385,14 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, wr write) {
 			notice = prev + "; " + notice
 		}
 		out["notice"] = notice
+	}
+	if wr.done != nil {
+		status, body, after := wr.done(saved)
+		WriteJSON(w, status, body)
+		if after != nil {
+			after()
+		}
+		return
 	}
 	WriteJSON(w, http.StatusOK, out)
 }

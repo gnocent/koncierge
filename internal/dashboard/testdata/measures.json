@@ -152,6 +152,14 @@
   "agent": ""
  },
  {
+  "name": "group_topic_delay",
+  "object": "group",
+  "unit": "seconds",
+  "series": true,
+  "family": "lag",
+  "agent": ""
+ },
+ {
   "name": "group_parts",
   "object": "group",
   "unit": "partitions",

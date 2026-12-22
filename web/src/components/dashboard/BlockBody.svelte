@@ -6,6 +6,7 @@
   import { blockChart, chartUnit, VALUE_UNITS } from '../../lib/dashboardChart';
   import { compactNumber, fitRows, heatLabelRem as heatLabelRemOf, heatValueRem, titleNames, trendSense } from '../../lib/dashboardFit';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
+  import { objectLabel } from '../../lib/dashboardPage';
   import { locale } from '../../lib/format';
   import { titleOf } from '../../lib/dashboardDescribe';
   import { t } from '../../lib/i18n';
@@ -23,6 +24,13 @@
   import BlockPartitions from './BlockPartitions.svelte';
   import BlockMatrix from './BlockMatrix.svelte';
   import BlockCalendar from './BlockCalendar.svelte';
+  import BlockQuadrant from './BlockQuadrant.svelte';
+  import BlockRanking from './BlockRanking.svelte';
+  import BlockBeforeAfter from './BlockBeforeAfter.svelte';
+  import BlockWaterfall from './BlockWaterfall.svelte';
+  import BlockDeviation from './BlockDeviation.svelte';
+  import BlockBalance from './BlockBalance.svelte';
+  import BlockHorizon from './BlockHorizon.svelte';
   import Indicators, { type Indicateur } from '../frame/Indicators.svelte';
 
   let { block, data }: { block: DashboardBlock; data: DashboardBlockData } = $props();
@@ -77,7 +85,7 @@
   });
   const heat = $derived(block.form === 'heat' ? data.heat : undefined);
   // The forms multiples, treemap, topology, thread, events and saturation say their own empty state.
-  const own = $derived(block.form === 'multiples' || block.form === 'treemap' || block.form === 'topology' || block.form === 'thread' || block.form === 'events' || block.form === 'saturation' || block.form === 'partitions' || block.form === 'matrix' || block.form === 'calendar');
+  const own = $derived(block.form === 'multiples' || block.form === 'treemap' || block.form === 'topology' || block.form === 'thread' || block.form === 'events' || block.form === 'saturation' || block.form === 'partitions' || block.form === 'matrix' || block.form === 'calendar' || block.form === 'quadrant' || block.form === 'ranking' || block.form === 'beforeafter' || block.form === 'waterfall' || block.form === 'deviation' || block.form === 'balance' || block.form === 'horizon');
   const empty = $derived(
     own
       ? false
@@ -103,15 +111,15 @@
   const LEGEND_PX = 20;
   const legendLine = $derived(!!heat && heat.hours >= 8 && heatH - AXIS_PX >= LEGEND_PX + 2 * HEAT_MIN);
   const heatFit = $derived(heat ? fitRows(heatH - AXIS_PX - (legendLine ? LEGEND_PX : 0), heat.rows.length, HEAT_MIN, data.more) : undefined);
-  const heatPrefix = $derived(heat ? commonPrefix(heat.rows.map((r) => r.name), titleOf(block, tr)) : '');
-  const heatRows = $derived(heat && heatFit ? heat.rows.slice(0, heatFit.shown).map((r) => ({ ...r, label: shortName(r.name, heatPrefix) })) : []);
+  const heatPrefix = $derived(heat ? commonPrefix(heat.rows.map((r) => objectLabel(r.name)), titleOf(block, tr)) : '');
+  const heatRows = $derived(heat && heatFit ? heat.rows.slice(0, heatFit.shown).map((r) => ({ ...r, label: shortName(objectLabel(r.name), heatPrefix) })) : []);
   // The column of the names fits the longest name shown (9 px monospace, 5.4 px a character), 2.6 rem at least, 40 % of the block at most;
   // beyond, the name is cut at its end and the whole name is in its bubble (the title of the row).
   const heatLabelRem = $derived(heatLabelRemOf(heatW, Math.max(0, ...heatRows.map((r) => r.label.length))));
   const heatValueW = $derived(heatValueRem(Math.max(0, ...heatRows.map((r) => (lastValue(r.cells) === undefined ? 0 : figure(lastValue(r.cells) as number, heatUnit).length)))));
   const heatBlocks = $derived<HeatBlock[]>(
     heat
-      ? [{ key: 'all', rows: heatRows.map((r): HeatRow => ({ key: r.name, label: r.label, title: r.name, cells: r.cells, scale: rowScale(r.cells), value: lastValue(r.cells) === undefined ? undefined : figure(lastValue(r.cells) as number, heatUnit), sub: r.gone ? t('dashboard.gone.nodate', { name: r.name }) : undefined })) }]
+      ? [{ key: 'all', rows: heatRows.map((r): HeatRow => ({ key: r.name, label: r.label, title: objectLabel(r.name), cells: r.cells, scale: rowScale(r.cells), value: lastValue(r.cells) === undefined ? undefined : figure(lastValue(r.cells) as number, heatUnit), sub: r.gone ? t('dashboard.gone.nodate', { name: objectLabel(r.name) }) : undefined })) }]
       : [],
   );
   const heatScale = $derived(heat ? cruiseScale(heat.median, figure(heat.median, heatUnit)) : undefined);
@@ -140,6 +148,20 @@
     <BlockMatrix {block} {data} />
   {:else if block.form === 'calendar'}
     <BlockCalendar {block} {data} />
+  {:else if block.form === 'quadrant'}
+    <BlockQuadrant {block} {data} />
+  {:else if block.form === 'ranking'}
+    <BlockRanking {block} {data} />
+  {:else if block.form === 'beforeafter'}
+    <BlockBeforeAfter {block} {data} />
+  {:else if block.form === 'waterfall'}
+    <BlockWaterfall {block} {data} />
+  {:else if block.form === 'deviation'}
+    <BlockDeviation {block} {data} />
+  {:else if block.form === 'balance'}
+    <BlockBalance {block} {data} />
+  {:else if block.form === 'horizon'}
+    <BlockHorizon {block} {data} />
   {:else if block.form === 'indicator'}
     <Indicators {items} testid="dashboard-indicators" compact />
   {:else if block.form === 'cluster_state' && data.clusters}

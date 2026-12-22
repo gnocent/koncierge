@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"koncierge/internal/auth"
+	"koncierge/internal/dashboard"
 	"koncierge/internal/store"
 )
 
@@ -84,7 +85,7 @@ func TestDraftAnswersWithoutWritingAnything(t *testing.T) {
 	if ok, c := a.verdict("bars"); !ok || c != "" {
 		t.Errorf("bars: %v %q", ok, c)
 	}
-	if ok, c := a.verdict("treemap"); ok || c == "" || len(a.Verdicts) != 15 {
+	if ok, c := a.verdict("treemap"); ok || c == "" || len(a.Verdicts) != len(dashboard.Forms) {
 		t.Errorf("treemap: %v %q (%d verdicts)", ok, c, len(a.Verdicts))
 	}
 	r.nothingStored()
@@ -97,7 +98,7 @@ func TestDraftRefusedBlockKeepsItsVerdicts(t *testing.T) {
 	b["id"] = "n1"
 	b["form"] = "topology" // an object it does not take
 	code, a, raw := r.draft(dashAlice, dashPath, b)
-	if code != 200 || a.Error == nil || a.Error.Code == "" || a.Count == 0 || a.Block != nil || a.Cells != nil || a.Data != nil || len(a.Verdicts) != 15 {
+	if code != 200 || a.Error == nil || a.Error.Code == "" || a.Count == 0 || a.Block != nil || a.Cells != nil || a.Data != nil || len(a.Verdicts) != len(dashboard.Forms) {
 		t.Fatalf("%d %s", code, raw)
 	}
 	if ok, _ := a.verdict("bars"); !ok {

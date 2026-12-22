@@ -127,3 +127,18 @@ func TestVerdictsBareSaysTheOtherRefusal(t *testing.T) {
 		t.Errorf("matrix on all the groups: the selection refuses it, not the measure: %+v", v)
 	}
 }
+
+// The quadrant is offered before its vertical axis is chosen, and the other forms stay offered once it is.
+func TestVerdictsOfferTheQuadrantBeforeItsVerticalAxisAndTheOthersAfter(t *testing.T) {
+	b := Block{Clusters: []string{"prod"}, Object: ObjTopic, Select: names("a", "b", "c"), Measure: "topic_rate", Window: "now"}
+	if v := verdictOf(t, Verdicts(verdictCheck(3, 15*24*time.Hour), b), "quadrant"); !v.OK {
+		t.Errorf("quadrant without measure_y: %+v", v)
+	}
+	b.Form, b.MeasureY, b.MeasureSize = "quadrant", "topic_size", "topic_readers_lag"
+	vs := Verdicts(verdictCheck(3, 15*24*time.Hour), b)
+	for _, f := range []string{"quadrant", "bars", "indicator"} {
+		if v := verdictOf(t, vs, f); !v.OK {
+			t.Errorf("%s with the axes of a quadrant: %+v", f, v)
+		}
+	}
+}

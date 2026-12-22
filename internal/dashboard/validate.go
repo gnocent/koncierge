@@ -98,6 +98,9 @@ func (c Check) Block(b Block, others []Block) (Block, error) {
 	if err := checkScale(b); err != nil {
 		return b, err
 	}
+	if err := checkAxes(b); err != nil {
+		return b, err
+	}
 	if b.Object != ObjCluster {
 		if err := checkSelection(b.Select, b.Object, b.Measure); err != nil {
 			return b, err
@@ -264,12 +267,39 @@ func checkScale(b Block) error {
 	return nil
 }
 
+// checkAxes holds the two other axes of the quadrant: they belong to it alone, the vertical one is required, and each
+// one is a measure the quadrant can place, different from the others.
+func checkAxes(b Block) error {
+	if b.Form != "quadrant" {
+		if b.MeasureY != "" || b.MeasureSize != "" {
+			return refuse(CodeMeasure, "%s has one measure: measure_y and measure_size belong to quadrant only", b.Form)
+		}
+		return nil
+	}
+	if b.MeasureY == "" {
+		return refuse(CodeMeasure, "quadrant needs measure_y, the measure of the vertical axis, besides measure for the horizontal one")
+	}
+	if b.MeasureY == b.Measure {
+		return refuse(CodeMeasure, "measure_y must differ from measure: the quadrant crosses two measures")
+	}
+	if err := Allowed("quadrant", b.Object, b.MeasureY, b.Window); err != nil {
+		return err
+	}
+	if b.MeasureSize == "" {
+		return nil
+	}
+	if b.MeasureSize == b.Measure || b.MeasureSize == b.MeasureY {
+		return refuse(CodeMeasure, "measure_size must differ from measure and measure_y: the size of the points is a third measure")
+	}
+	return Allowed("quadrant", b.Object, b.MeasureSize, b.Window)
+}
+
 // checkAll holds the selection all (every broker or rack of the cluster) to the forms and objects that take it, and the
 // topology to that selection.
 func checkAll(b Block) error {
 	if b.Select.Mode == "all" {
-		if b.Form != "multiples" && b.Form != "topology" && b.Form != "saturation" {
-			return refuse(CodeSelection, "the selection all is for multiples, topology and saturation, not %s", b.Form)
+		if b.Form != "multiples" && b.Form != "topology" && b.Form != "saturation" && b.Form != "balance" {
+			return refuse(CodeSelection, "the selection all is for multiples, topology, saturation and balance, not %s", b.Form)
 		}
 		if b.Object != ObjBroker && b.Object != ObjRack && b.Object != ObjHost {
 			return refuse(CodeObject, "the selection all takes every broker, rack or host, not %s objects", b.Object)

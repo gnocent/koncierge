@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,6 +38,8 @@ type Config struct {
 	Settings SettingsOrigin `yaml:"-" json:"-"`
 	// noDirectory lets auth.mode ldap pass without a directory: see ParseWithoutDirectory.
 	noDirectory bool
+	// secretsDefault says that server.secrets_dir was empty and took the default folder.
+	secretsDefault bool
 }
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -70,7 +73,7 @@ func Load(path string) (*Config, error) {
 }
 
 // Parse is Load on bytes already read.
-func Parse(data []byte) (*Config, error) { return parse(data, true) }
+func Parse(data []byte) (*Config, error) { return parseWith(data, true, false) }
 
 // ParseWithoutDirectory is Parse that does not ask a directory of auth.mode ldap: the file may
 // have no auth.ldap, or one that does not hold. It is for the start that has nothing better to
@@ -81,7 +84,9 @@ func ParseWithoutDirectory(data []byte) (*Config, error) {
 }
 
 // parse is Parse, reading the files of the secrets or not.
-func parse(data []byte, readFiles bool) (*Config, error) { return parseWith(data, readFiles, false) }
+func parse(data []byte, readFiles bool) (*Config, error) {
+	return parseWith(data, readFiles, false)
+}
 
 func parseWith(data []byte, readFiles, noDirectory bool) (*Config, error) {
 	var cfg Config
@@ -92,6 +97,9 @@ func parseWith(data []byte, readFiles, noDirectory bool) (*Config, error) {
 		return nil, err
 	}
 	cfg.defaults()
+	if err := cfg.defaultSecretsDir(); err != nil {
+		return nil, err
+	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
@@ -109,6 +117,35 @@ func errEOF(err error) error {
 		return err
 	}
 	return errors.New("not EOF")
+}
+
+// defaultSecretsDir gives an empty server.secrets_dir the folder "secrets" of the data folder (made
+// absolute), so that the settings kept in the database can name files of secrets without the file
+// having to say where. A value in the file is kept as it is. Parsing creates nothing: the start
+// calls EnsureSecretsDir once it writes in the data folder.
+func (c *Config) defaultSecretsDir() error {
+	if c.Server.SecretsDir != "" {
+		return nil
+	}
+	dir, err := filepath.Abs(filepath.Join(c.Server.DataDir, "secrets"))
+	if err != nil {
+		return fmt.Errorf("server.secrets_dir: %w", err)
+	}
+	c.Server.SecretsDir, c.secretsDefault = dir, true
+	return nil
+}
+
+// EnsureSecretsDir creates the folder of secrets that the default named (mode 0700) when it is
+// missing; it does nothing for a folder that the file set. A data folder that cannot be written is
+// an error that says what to do.
+func (c *Config) EnsureSecretsDir() error {
+	if !c.secretsDefault {
+		return nil
+	}
+	if err := os.MkdirAll(c.Server.SecretsDir, 0o700); err != nil {
+		return fmt.Errorf("server.secrets_dir is empty, so it is %s, which cannot be created (set server.secrets_dir, or make server.data_dir writable): %w", c.Server.SecretsDir, err)
+	}
+	return nil
 }
 
 func (c *Config) defaults() {

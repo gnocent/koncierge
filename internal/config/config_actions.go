@@ -198,7 +198,7 @@ func (c *Config) validateBootstrapKeys() error {
 	if len(seen) > 0 && c.Auth.Mode == "none" {
 		return errors.New("auth.super_admins: needs auth.mode local or ldap (with none nobody is identified)")
 	}
-	if d := c.Server.SecretsDir; d != "" {
+	if d := c.Server.SecretsDir; d != "" && !c.secretsDefault {
 		if !filepath.IsAbs(d) {
 			return fmt.Errorf("server.secrets_dir %q: expected an absolute path", d)
 		}

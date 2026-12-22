@@ -2,12 +2,14 @@ package clusters
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
 	"koncierge/internal/dashboard"
+	"koncierge/internal/sim"
 )
 
 func selBlock(object string, sel dashboard.Selection) dashboard.Block {
@@ -161,5 +163,45 @@ func TestResolveHostsAreTheNamesOfTheAgents(t *testing.T) {
 	}
 	if names, gone, _, err := h.resolveRender(r.ctx, selBlock("host", dashboard.Selection{Mode: "names", Names: []string{"nowhere"}})); err != nil || len(names) != 1 || !gone["nowhere"] {
 		t.Errorf("gone host: %v %v %v", names, gone, err)
+	}
+}
+
+func TestResolveRenderUnfoldsGroupDelayIntoWorstPairs(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "second", Partitions: 1, RF: 3, RateMsgsPerSec: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "multi", Topics: []string{"clickstream", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	h := &handlers{s: r.server, reg: r.reg}
+	b := dashboard.Block{Clusters: []string{"demo"}, Object: dashboard.ObjGroup, Measure: "group_topic_delay", Form: "line",
+		Select: dashboard.Selection{Mode: "names", Names: []string{"multi"}}}
+	m := measureOf(t, "group_topic_delay")
+	vals, err := h.latestOf(r.ctx, r.c, m, []string{"multi|clickstream", "multi|second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"multi|clickstream", "multi|second"}
+	sort.Slice(want, func(i, j int) bool {
+		if vals[want[i]] != vals[want[j]] {
+			return vals[want[i]] > vals[want[j]]
+		}
+		return want[i] < want[j]
+	})
+	names, _, _, err := h.resolveRender(r.ctx, b)
+	if err != nil || !slices.Equal(names, want) {
+		t.Errorf("line: %v, %v, want %v", names, err, want)
+	}
+	b.Form = "matrix"
+	names, _, _, _ = h.resolveRender(r.ctx, b)
+	if !slices.Equal(names, []string{"multi"}) {
+		t.Errorf("matrix keeps the groups: %v", names)
+	}
+	b.Form = "line"
+	names, _, _ = h.resolveBlock(r.ctx, b)
+	if !slices.Equal(names, []string{"multi"}) {
+		t.Errorf("resolveBlock keeps the groups: %v", names)
 	}
 }

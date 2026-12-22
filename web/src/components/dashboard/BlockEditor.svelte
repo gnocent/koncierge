@@ -6,7 +6,7 @@
   import Blocks, { type Choice } from '../Blocks.svelte';
   import { api, dashboardBase, getDashboardCatalogue, postDashboardDraft, type DashboardBlock, type DashboardCatalogue, type DashboardDraft, type DashboardView } from '../../lib/api';
   import { NARROW_PX } from '../../lib/dashboardPage';
-  import { blockOf, savedBlockOf, choicesOf, fillMeasure, formChoices, measureGroups, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withMeasure, withObject, type Choices } from '../../lib/dashboardDraft';
+  import { blockOf, savedBlockOf, choicesOf, fillMeasure, formChoices, measureGroups, measuresWithout, withQuadrantAxes, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withMeasure, withObject, type Choices } from '../../lib/dashboardDraft';
   import NameChips from './NameChips.svelte';
   import FormGallery from './FormGallery.svelte';
   import PlaceMap from './PlaceMap.svelte';
@@ -207,6 +207,27 @@
   }
   const byChoices = $derived<Choice<string>[]>((cat?.measures ?? []).filter((m) => m.object === choices?.object && m.available).map((m) => ({ value: m.name, text: t(`dashboard.measure.${m.name}` as never) })));
 
+  // The forms whose measure is a small fixed choice of their own (the server judges it: the page only poses `measure`).
+  const SATURATION_FD = 'broker_fd_used_ratio';
+  const SATURATION_MEMORY = 'host_memory_used_ratio';
+  const limitChoices = $derived<Choice<string>[]>(
+    choices?.object === 'group'
+      ? [{ value: '', key: 'retention', text: t('dashboard.menu.limit.retention') }]
+      : [
+          { value: '', key: 'disk', text: t('dashboard.menu.limit.disk') },
+          ...(choices?.object === 'broker' ? [{ value: SATURATION_FD, text: t('dashboard.menu.limit.fd') }] : []),
+          ...(choices?.object === 'host' ? [{ value: SATURATION_MEMORY, text: t('dashboard.menu.limit.memory') }] : []),
+        ],
+  );
+  const partMeasureChoices = $derived<Choice<string>[]>((['topic_rate', 'topic_size', 'topic_readers'] as const).map((m) => ({ value: m, text: t(`dashboard.menu.partmeasure.${m}` as never) })));
+  const matrixMeasureChoices = $derived<Choice<string>[]>([
+    { value: '', key: 'none', text: t('dashboard.menu.matrixmeasure.none') },
+    { value: 'group_topic_delay', text: t('dashboard.menu.matrixmeasure.delay') },
+  ]);
+  /** The measure shown as chosen among `list` (a measure left over from another form is none of them: the empty one). */
+  const pickedOf = (list: Choice<string>[]) => (list.some((c) => c.value === choices?.measure) ? choices!.measure : '');
+  const setMeasure = (m: string) => (choices = withMeasure(choices!, m));
+
   // Which measure.
   const mgroups = $derived(cat && choices ? measureGroups(cat, choices.object) : { groups: [], hidden: 0 });
   const measureInfo = $derived(cat?.measures.find((m) => m.name === choices?.measure && m.object === choices?.object));
@@ -214,7 +235,7 @@
   // In which form: the verdicts of the blank block (none before the first answer: everything admitted).
   const gallery = $derived(
     cat
-      ? formChoices(cat, draft?.verdicts ?? []).map((f) => ({ form: f.form, label: t(`dashboard.form.${f.form}` as never), ok: f.ok, why: f.why ? t(f.why.key as never, whyWords(f.why.params)) : undefined }))
+      ? formChoices(cat, draft?.verdicts ?? []).map((f) => ({ form: f.form, group: f.group, label: t(`dashboard.form.${f.form}` as never), ok: f.ok, why: f.why ? t(f.why.key as never, whyWords(f.why.params)) : undefined }))
       : [],
   );
   // The reductions the form chosen admits (the verdict's `reduces`); all of them before the first verdict.
@@ -370,16 +391,31 @@
           {/if}
         </section>
 
-        {#if mgroups.groups.length}
-          <section data-testid="editor-measure">
+        {#if choices.form === 'saturation'}
+          <section data-testid="editor-limit">
+            <h3>{t('dashboard.menu.q.limit')}</h3>
+            <Blocks label={t('dashboard.menu.q.limit')} bare name="editor-limit-pick" choices={limitChoices} value={pickedOf(limitChoices)} onchange={setMeasure} />
+          </section>
+        {:else if choices.form === 'partitions' && choices.window !== 'now'}
+          <section data-testid="editor-partmeasure">
             <h3>{t('dashboard.menu.q.measure')}</h3>
+            <Blocks label={t('dashboard.menu.q.measure')} bare name="editor-partmeasure-pick" choices={partMeasureChoices} value={choices.measure} onchange={setMeasure} />
+          </section>
+        {:else if choices.form === 'matrix'}
+          <section data-testid="editor-matrixmeasure">
+            <h3>{t('dashboard.menu.q.measure')}</h3>
+            <Blocks label={t('dashboard.menu.q.measure')} bare name="editor-matrixmeasure-pick" choices={matrixMeasureChoices} value={pickedOf(matrixMeasureChoices)} onchange={setMeasure} />
+          </section>
+        {:else if mgroups.groups.length}
+          <section data-testid="editor-measure">
+            <h3>{t(choices.form === 'quadrant' ? 'dashboard.quadrant.x' : 'dashboard.menu.q.measure')}</h3>
             {#each mgroups.groups as g (g.family)}
               <Blocks
                 label={t(`dashboard.family.${g.family}` as never)}
                 name={`editor-measure-${g.family}`}
                 choices={g.measures.map((m) => ({ value: m.name, text: t(`dashboard.measure.${m.name}` as never), mark: m.agent, testid: `editor-measure-pick-${m.name}` }))}
                 value={choices.measure}
-                onchange={(m) => (choices = withMeasure(choices!, m))}
+                onchange={(m) => (choices = withQuadrantAxes(withMeasure(choices!, m), cat!))}
               />
             {/each}
             {#if mgroups.hidden > 0}<p class="note" data-testid="editor-measure-hidden">{t('dashboard.menu.noAgent', { n: mgroups.hidden, cluster: target ?? '' })}</p>{/if}
@@ -393,9 +429,34 @@
 
         <section data-testid="editor-form">
           <h3>{t('dashboard.menu.q.form')}</h3>
-          <FormGallery label={t('dashboard.menu.q.form')} choices={gallery} value={choices.form} onchange={(f) => (choices = withForm(choices!, f, draft?.verdicts.find((v) => v.form === f)))} />
+          <FormGallery label={t('dashboard.menu.q.form')} choices={gallery} value={choices.form} onchange={(f) => (choices = withQuadrantAxes(withForm(choices!, f, draft?.verdicts.find((v) => v.form === f)), cat!))} />
+          {#if choices.form === 'quadrant'}
+            <div class="options" data-testid="editor-quadrant">
+              <h4>{t('dashboard.quadrant.y')}</h4>
+              {#each measuresWithout(cat, choices.object, [choices.measure]) as g (g.family)}
+                <Blocks
+                  label={t(`dashboard.family.${g.family}` as never)}
+                  name={`editor-measure-y-${g.family}`}
+                  choices={g.measures.map((m) => ({ value: m.name, text: t(`dashboard.measure.${m.name}` as never), mark: m.agent, testid: `editor-measure-y-pick-${m.name}` }))}
+                  value={choices.measureY ?? ''}
+                  onchange={(m) => (choices = { ...choices!, measureY: m })}
+                />
+              {/each}
+              <h4>{t('dashboard.quadrant.size')}</h4>
+              <Blocks label={t('dashboard.quadrant.size')} bare name="editor-size-none" choices={[{ value: '', text: t('dashboard.quadrant.none'), testid: 'editor-measure-size-none' }]} value={choices.measureSize ?? ''} onchange={() => { const { measureSize: _s, ...rest } = choices!; choices = rest; }} />
+              {#each measuresWithout(cat, choices.object, [choices.measure, choices.measureY ?? '']) as g (g.family)}
+                <Blocks
+                  label={t(`dashboard.family.${g.family}` as never)}
+                  name={`editor-measure-size-${g.family}`}
+                  choices={g.measures.map((m) => ({ value: m.name, text: t(`dashboard.measure.${m.name}` as never), mark: m.agent, testid: `editor-measure-size-pick-${m.name}` }))}
+                  value={choices.measureSize ?? ''}
+                  onchange={(m) => (choices = { ...choices!, measureSize: m })}
+                />
+              {/each}
+            </div>
+          {/if}
           <div class="options" data-testid="editor-options">
-            <Blocks label={t('dashboard.menu.reduce')} name="editor-reduce" choices={reduceChoices} value={choices.reduce} onchange={(r) => (choices = { ...choices!, reduce: r as Choices['reduce'] })} />
+            {#if choices.form !== 'quadrant'}<Blocks label={t('dashboard.menu.reduce')} name="editor-reduce" choices={reduceChoices} value={choices.reduce} onchange={(r) => (choices = { ...choices!, reduce: r as Choices['reduce'] })} />{/if}
             {#if choices.form === 'multiples'}
               <Blocks label={t('dashboard.menu.scale')} name="editor-scale" choices={scaleChoices} value={choices.scale ?? 'shared'} onchange={(v) => (choices = { ...choices!, scale: v as 'shared' | 'own' })} />
             {/if}

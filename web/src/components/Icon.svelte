@@ -48,6 +48,45 @@
     out: '<path d="M4 4.5v15M8.5 12H21M16.5 7.5 21 12l-4.5 4.5"/>',
   };
 
+  // Illustrated pictograms in their own colours (the assistant "Add a cluster"): a 32 × 32 grid, filled, no currentColor.
+  const pictures: Record<string, string> = {
+    adr: '<path d="M16 29s-9-9-9-16a9 9 0 0 1 18 0c0 7-9 16-9 16z" fill="url(#G:or2)"/><circle cx="16" cy="13" r="4" fill="#fff"/>',
+    secu: '<path d="M10 14V10a6 6 0 0 1 12 0v4" fill="none" stroke="#8793a6" stroke-width="3"/><rect x="6" y="14" width="20" height="15" rx="3" fill="url(#G:or)"/><circle cx="16" cy="20.5" r="2.4" fill="#8f5508"/><path d="M16 22v3.5" stroke="#8f5508" stroke-width="2"/>',
+    droits: '<path d="M16 3l11 4v8c0 7-5 12-11 14C10 27 5 22 5 15V7z" fill="url(#G:vert)"/><path d="M9 16s3-5 7-5 7 5 7 5-3 5-7 5-7-5-7-5z" fill="#fff"/><circle cx="16" cy="16" r="2.4" fill="#1c7a52"/>',
+    metr: '<path d="M4 22a12 12 0 0 1 24 0" fill="none" style="stroke:var(--ok)" stroke-width="4" stroke-dasharray="13 40"/><path d="M4 22a12 12 0 0 1 24 0" fill="none" style="stroke:var(--warn)" stroke-width="4" stroke-dasharray="0 14 11 40"/><path d="M4 22a12 12 0 0 1 24 0" fill="none" style="stroke:var(--bad)" stroke-width="4" stroke-dasharray="0 26 12 40"/><path d="M16 22l6-8" stroke="#2a3358" stroke-width="2.5" stroke-linecap="round"/><circle cx="16" cy="22" r="2.5" fill="#2a3358"/>',
+    nom: '<path d="M4 6h12l12 12-10 10L6 16z" fill="url(#G:viol)"/><circle cx="10.5" cy="11.5" r="2.5" fill="#fff"/>',
+    demo: '<path d="M12 3h8M13.5 3v11L6 25a3 3 0 0 0 2.5 4.5h15A3 3 0 0 0 26 25l-7.5-11V3" fill="#fff" stroke="#2a3358" stroke-width="1.5" stroke-linejoin="round"/><path d="M9.5 20h13l3 5.5a2 2 0 0 1-1.7 3h-15.6a2 2 0 0 1-1.7-3z" fill="url(#G:liq)"/><circle cx="13.5" cy="23.5" r="1.5" fill="#fff" opacity=".8"/><path d="M24 5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="#f5b041"/>',
+    kafka: '<path d="M16 7L7 23M16 7l9 16M7 23h18" stroke="#9aa3b2" stroke-width="1.5" fill="none"/><circle cx="16" cy="7" r="4.5" fill="url(#G:bleu)"/><circle cx="7" cy="23" r="4.5" fill="#0ea5c6"/><circle cx="25" cy="23" r="4.5" fill="#8b5cf6"/><circle cx="16" cy="7" r="1.8" fill="#fff"/><circle cx="7" cy="23" r="1.8" fill="#fff"/><circle cx="25" cy="23" r="1.8" fill="#fff"/>',
+    lock0: '<path d="M10 14V10a6 6 0 0 1 11-3" fill="none" stroke="#9aa3b2" stroke-width="3"/><rect x="6" y="14" width="20" height="15" rx="3" fill="url(#G:gris)"/>',
+    mtls: '<path d="M10 14V10a6 6 0 0 1 12 0v4" fill="none" stroke="#8793a6" stroke-width="3"/><rect x="6" y="14" width="20" height="15" rx="3" fill="url(#G:or)"/><circle cx="16" cy="20.5" r="2.4" fill="#8f5508"/><path d="M16 22v3.5" stroke="#8f5508" stroke-width="2"/><rect x="17" y="2" width="13" height="10" rx="2" fill="#fff" stroke="#4655d4" stroke-width="1.6"/><path d="M19.5 5.5h8M19.5 8.5h5" stroke="#4655d4" stroke-width="1.4"/>',
+    sasl: '<circle cx="11" cy="16" r="7" fill="none" stroke="url(#G:or)" stroke-width="3.5"/><path d="M18 16h12M26 16v5M22 16v4" fill="none" stroke="#e59a1c" stroke-width="3.5" stroke-linecap="round"/>',
+    topic: '<rect x="4" y="7" width="24" height="5" rx="2" fill="url(#G:bleu)"/><rect x="4" y="14" width="18" height="5" rx="2" fill="#54b3fd"/><rect x="4" y="21" width="21" height="5" rx="2" fill="url(#G:viol)"/>',
+    groupe: '<circle cx="11" cy="11" r="5" fill="url(#G:liq)"/><circle cx="22" cy="11" r="5" fill="url(#G:viol)"/><path d="M3 27c0-5 4-8 8-8s8 3 8 8zM14 27c0-5 4-8 8-8s8 3 8 8z" fill="#9fb3d9"/>',
+    conf: '<path d="M6 9h20M6 16h20M6 23h20" fill="none" stroke="#9aa3b2" stroke-width="2.5"/><circle cx="12" cy="9" r="3.5" fill="url(#G:or2)"/><circle cx="21" cy="16" r="3.5" fill="url(#G:bleu)"/><circle cx="14" cy="23" r="3.5" fill="url(#G:vert)"/>',
+    acl: '<rect x="5" y="5" width="22" height="22" rx="4" fill="url(#G:gris)" stroke="#9aa3b2" stroke-width="2"/><path d="M10 12l3 3 5-6M10 21h12" stroke="#23855c" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+    quota: '<path d="M6 26V14M13 26V8M20 26V17M27 26V11" stroke="#54b3fd" stroke-width="4" stroke-linecap="round"/><path d="M3 10h27" style="stroke:var(--bad)" stroke-width="2" stroke-dasharray="3 2"/>',
+    jolo: '<circle cx="16" cy="16" r="12" fill="url(#G:or)"/><path d="M10 16h12M16 10v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/>',
+    jmx: '<rect x="4" y="6" width="24" height="18" rx="3" fill="url(#G:bleu)"/><path d="M8 19l4-5 4 3 4-6 4 3" fill="none" stroke="#5fd0a0" stroke-width="2.2" stroke-linecap="round"/><path d="M12 28h8" stroke="#5a6478" stroke-width="3" stroke-linecap="round"/>',
+    prod: '<circle cx="16" cy="16" r="12" fill="url(#G:rouge)"/><circle cx="16" cy="16" r="5" fill="#fff"/>',
+    preprod: '<circle cx="16" cy="16" r="12" fill="url(#G:or2)"/><circle cx="16" cy="16" r="5" fill="#fff"/>',
+    recette: '<circle cx="16" cy="16" r="12" fill="url(#G:or)"/><circle cx="16" cy="16" r="5" fill="#fff"/>',
+    dev: '<circle cx="16" cy="16" r="12" fill="url(#G:vert)"/><circle cx="16" cy="16" r="5" fill="#fff"/>',
+    tard: '<circle cx="16" cy="16" r="12" fill="#eef1f7" stroke="#9aa3b2" stroke-width="2"/><path d="M16 9v7l5 3" stroke="#5a6478" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+  };
+
+  // Gradients of the pictograms (never a flat fill): the ids carry the instance, so that the picture still draws
+  // when the first instance sits in a hidden parent.
+  const gradients: Record<string, [string, string, number]> = {
+    or: ['#ffd36b', '#e59a1c', 0],
+    or2: ['#ff9a52', '#d9480f', 0],
+    vert: ['#5fd0a0', '#23855c', 0],
+    bleu: ['#6f7cf0', '#3442b8', 0],
+    liq: ['#22c3d6', '#8b5cf6', 1],
+    viol: ['#d8b4fe', '#9d5ce6', 0],
+    gris: ['#eef1f7', '#c3cad6', 0],
+    rouge: ['#ff8a8a', '#c22b2b', 0],
+  };
+
   // What each place of the application shows → its shape.
   const alias: Record<string, string> = {
     cluster: 'topology',
@@ -61,9 +100,21 @@
 <script lang="ts">
   let { name, size = 16 }: { name: string; size?: number } = $props();
   const shape = $derived(shapes[alias[name] ?? name]);
+  const picture = $derived(name.startsWith('pic-') ? pictures[name.slice(4)] : undefined);
+  const uid = $props.id();
+  const drawn = $derived(
+    picture
+      ? Object.entries(gradients).reduce((acc, [k, [a, b, diag]]) => {
+          if (!acc.svg.includes(`#G:${k})`)) return acc;
+          const defs = `<linearGradient id="${uid}-${k}" x1="0" y1="0" x2="${diag}" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+          return { svg: acc.svg.replaceAll(`#G:${k})`, `#${uid}-${k})`), defs: acc.defs + defs };
+        }, { svg: picture, defs: '' })
+      : undefined,
+  );
 </script>
 
-{#if shape}<svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">{@html shape}</svg>{/if}
+{#if drawn}<svg class="pic" viewBox="0 0 32 32" width={size} height={size} aria-hidden="true"><defs>{@html drawn.defs}</defs>{@html drawn.svg}</svg>
+{:else if shape}<svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">{@html shape}</svg>{/if}
 
 <style>
   svg {
@@ -75,5 +126,10 @@
     vertical-align: -0.16em;
     flex: none;
     opacity: 0.85;
+  }
+  svg.pic {
+    stroke: none;
+    stroke-width: 1;
+    opacity: 1;
   }
 </style>

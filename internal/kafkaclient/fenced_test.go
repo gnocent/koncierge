@@ -379,3 +379,74 @@ func TestAReturningBrokerThatDoesNotListItselfYetIsStillItself(t *testing.T) {
 		t.Errorf("broker %d, that does not list itself yet, was not reached", back)
 	}
 }
+
+// The cause of a broker that is not reached is typed: refused, timeout, tls.
+func TestReachCauseKinds(t *testing.T) {
+	t.Parallel()
+	fc, cl := featuresClient(t, kversion.V4_4_0())
+	if f := cl.ReachCause(context.Background(), fc.ListenAddrs()[0]); f != nil {
+		t.Errorf("a running broker: %v", f)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := ln.Addr().String()
+	ln.Close()
+	if f := cl.ReachCause(context.Background(), closed); f == nil || f.Kind != ReachRefused || f.Detail == "" {
+		t.Errorf("closed port: %v", f)
+	}
+
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	var held []net.Conn
+	var mu sync.Mutex
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	}()
+	go func() {
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, c)
+			mu.Unlock()
+		}
+	}()
+	if f := cl.ReachCause(context.Background(), silent.Addr().String()); f == nil || f.Kind != ReachTimeout {
+		t.Errorf("a server that says nothing: %v", f)
+	}
+
+	// A plain server (here, one that answers text) met by a client that speaks TLS.
+	plain, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	go func() {
+		for {
+			c, err := plain.Accept()
+			if err != nil {
+				return
+			}
+			c.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
+			c.Close()
+		}
+	}()
+	tlsCfg := cl.cfg
+	tlsCfg.TLS.Enabled = true
+	tc := &Client{cfg: tlsCfg}
+	if f := tc.ReachCause(context.Background(), plain.Addr().String()); f == nil || f.Kind != ReachTLS {
+		t.Errorf("tls against a plain server: %v", f)
+	}
+}

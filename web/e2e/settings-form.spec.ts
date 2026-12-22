@@ -266,14 +266,10 @@ test('an item added to a list stays when its identifier is typed then erased (te
   await expect(page.getByTestId('settings-form-errors')).toBeVisible();
   await page.getByRole('button', { name: 'Annuler les modifications' }).click();
 
+  // The clusters: « + Ajouter » no longer adds an empty item to the editor, it opens the assistant « Ajouter un cluster » (nothing is drafted).
   await open(page, '?section=clusters');
-  const c = (await (await call(page, 'GET', '/settings/sections/clusters')).json()).value.length as number;
   await page.getByTestId('settings-cluster-add').click();
-  const id = page.getByTestId(`settings-field:[${c}].id`);
-  await id.fill('x');
-  await id.fill('');
-  await expect(page.getByTestId(`settings-cluster:[${c}]`)).toBeVisible();
-  await expect(page.getByTestId('settings-form-errors')).toBeVisible();
-  await page.getByRole('button', { name: 'Annuler les modifications' }).click();
+  await expect(page).toHaveURL(/\/clusters\/new$/);
+  await expect(page.getByTestId('wizard-page')).toBeVisible();
   expect((await overview(page)).saved).toBe(before);
 });

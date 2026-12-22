@@ -303,7 +303,7 @@ func journalArgs(a args) args {
 		if s, ok := v.(string); ok {
 			v = clip(s, maxJournalArg)
 		}
-		out[k] = v
+		out[k] = config.MaskSecrets(v) // a secret written inline in an argument (a refused call) is not kept
 	}
 	return out
 }

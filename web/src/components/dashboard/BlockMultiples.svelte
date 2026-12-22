@@ -6,7 +6,7 @@
   import { chartUnit } from '../../lib/dashboardChart';
   import { commonPrefix, shortName } from '../../lib/dashboardNames';
   import { FRAME_PAD, FRAME_TITLE_H, LEGEND_H, TILE_GAP, FRAME_GAP, layout, scaleOf, type TileGrid } from '../../lib/dashboardMultiples';
-  import { objectPath } from '../../lib/dashboardPage';
+  import { objectLabel, objectPath } from '../../lib/dashboardPage';
   import { measureWord, nearest } from '../../lib/dashboardRead';
   import { timeOfDay } from '../../lib/format';
   import { hideTip, showTip } from '../../lib/tip';
@@ -45,7 +45,7 @@
     return out;
   });
   const lay = $derived(layout(w, h, groups.map((g) => g.n), block.w, data.more));
-  const prefix = $derived(block.object === 'broker' ? '' : commonPrefix(objects.map((o) => o.name), block.title ?? ''));
+  const prefix = $derived(block.object === 'broker' ? '' : commonPrefix(objects.map((o) => objectLabel(o.name)), block.title ?? ''));
   const win = $derived(t(`dashboard.window.${block.window === 'now' ? '1h' : block.window}` as never));
   const legend = $derived(
     sc.shared ? `${t('dashboard.multiples.shared')} · 0 – ${figure(sc.max, unit)} · ${win}` : `${t('dashboard.multiples.own')} · ${win}`,
@@ -86,9 +86,9 @@
   }
   // The room of the curve in a tile (shared by the drawing and the reading of the pointer).
   const room = (tl: Tile) => ({ x: tl.x + 4, y: tl.y + 20, w: tl.w - 8, h: Math.max(4, tl.h - 20 - 4) });
-  const label = (o: DashboardObject) => (block.object === 'broker' ? o.name : shortName(o.name, prefix));
+  const label = (o: DashboardObject) => (block.object === 'broker' ? o.name : shortName(objectLabel(o.name), prefix));
   // Who a bubble speaks of: a bare number gets its kind ("broker 2"), as under the figure of an indicator.
-  const who = (o: DashboardObject) => (/^\d+$/.test(o.name) ? `${block.object} ${o.name}` : o.name);
+  const who = (o: DashboardObject) => (/^\d+$/.test(o.name) ? `${block.object} ${o.name}` : objectLabel(o.name));
   const word = $derived(measureWord(t(`dashboard.measure.${block.measure}` as never)));
   // What a tile says: its name, then the measure and its value; with a point read on the curve, the value of that point and its time.
   const exact = (o: DashboardObject, pt?: { t: number; v: number }) =>

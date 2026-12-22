@@ -11,6 +11,7 @@
   import Cluster from './pages/Cluster.svelte';
   import Login from './pages/Login.svelte';
   import Settings from './pages/Settings.svelte';
+  import NewCluster from './pages/NewCluster.svelte';
   import Audit from './pages/Audit.svelte';
   import DashboardPage from './components/dashboard/DashboardPage.svelte';
   import Compose from './pages/Compose.svelte';
@@ -36,7 +37,7 @@
   });
 
   // The standalone views: they have their own Screen, the generic one does not wrap them.
-  const ownScreen = new Set(['bricks', 'settings', 'courriers', 'home', 'login', 'konciergeHealth', 'konciergeRights', 'audit', 'dashboardGlobal']);
+  const ownScreen = new Set(['bricks', 'settings', 'newCluster', 'courriers', 'home', 'login', 'konciergeHealth', 'konciergeRights', 'audit', 'dashboardGlobal']);
   const clusterViews = new Set(['cluster', 'rack', 'machine', 'broker', 'dashboard', 'flow', 'org', 'topic', 'group', 'journal', 'events', 'compare', 'alerts', 'moves', 'operations', 'versions', 'spread', 'replays', 'messages', 'cleanup', 'approvals', 'checks', 'security', 'schemas', 'connect', 'connector', 'streams', 'stream']);
   const signedIn = $derived(session.loaded && !session.needsLogin);
   const r = $derived(router.route);
@@ -123,6 +124,8 @@
       />
     {:else if r.name === 'settings'}
       <Settings />
+    {:else if r.name === 'newCluster'}
+      <NewCluster />
     {:else if r.name === 'audit'}
       <Audit screenId={screenOf('audit', router.query, r.params)?.id ?? ''} />
     {:else if r.name === 'dashboardGlobal'}

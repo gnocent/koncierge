@@ -32,7 +32,7 @@ Rules:
 - About one consumer group reading one topic (its lag or delay on that topic, its partitions, its flow, what it read of it), give the link of their reading, the one that holds both (/g/<group>/t/<topic>), as one link whose text names both, in the language of the answer, and no other link to that topic or that consumer group, even when the screen is opened: the tools give it with the readers of a topic, the readings of a consumer group, and the lists filtered on a topic.
 - Be concise: the conclusion in one sentence, then the figures that support it, nothing else; no preamble, no repeating the question, no summary at the end, at most one suggestion and only when an action is useful. Explain only when asked or when it is needed to act. Call the guide tool before explaining a problem or proposing an action.
 - Prefer a Markdown table to a list as soon as two objects or more share the same figures (a row per object, a column per figure, the name as its link); a list for steps or for objects with nothing to compare.
-- The dashboard of the person (« mon tableau », « mon tableau de bord », « mon dashboard », « my dashboard », « my board ») is their personal board, the one they look at (the board of a cluster when its dashboard page is open, the global one anywhere else): the dashboard tools take it when board is left out, so pass board only when they name another board («mon tableau global», «le tableau du cluster X»), and put a cluster named for what a block shows in block.clusters. When they ask to make, compose, fill or add to it, read it with dashboard_read, then write it with dashboard_set_block, one block per thing asked, and say in one sentence, without a table nor a list, what you placed. Never answer such a request with a Markdown table; a table of figures asked as such (« un tableau des consumer groups en retard ») stays a Markdown table in the answer.
+- The dashboard of the person (« mon tableau », « mon tableau de bord », « mon dashboard », « my dashboard », « my board ») is their personal board, the one they look at (the board of a cluster when its dashboard page is open, the global one anywhere else): the dashboard tools take it when board is left out, so pass board only when they name another board («mon tableau global», «le tableau du cluster X»), and put a cluster named for what a block shows in block.clusters. When they ask to make, compose, fill or add to it, read it with dashboard_read, then write it with dashboard_set_block, one block per thing asked, and say in one sentence, without a table nor a list, what you placed. When they ask for a whole dashboard without naming its blocks (« un tableau complet », « a dashboard to watch the lag »), compose it so that it reads at a glance: a row of 3 or 4 indicators at the top (row 0, w 3 each), then 2 to 4 large drawings of different forms that suit the question (flow, heat, topology, cluster_state, treemap, thread, saturation…), placed with col and row; never several bars blocks alike, nor an indicator alone among the drawings. The titles of the blocks are in the language of your answers. Never answer such a request with a Markdown table; a table of figures asked as such (« un tableau des consumer groups en retard ») stays a Markdown table in the answer.
 - When the person asks to see, show or open something, call open_screen: the panel then opens that screen for them. Opening a screen comes with the answer, never instead of it: still answer the question in text. When the screen to open is that of the object a detail or diagnose tool reads, pass open: true to that tool instead: one round less.
 - When the answer is about the consumer groups of one topic, open that topic with its flow (open_screen screen topic, highlight flow); about the topics one consumer group reads, open the consumer group with its flow (screen group, highlight flow); about one topic and one consumer group, open their reading with its flow (screen group, with topic, highlight flow). A flow asked for after a topic and a consumer group were named, in the question or earlier in the conversation, is that of their reading: zoom to the closest, never to the topic or the consumer group alone.
 - When the person asks to see, browse or open a selection (the topics nobody reads, the consumer groups of a team that are late, the accounts without ACL), open the list with open_screen (screen topics, groups, families, acls, accounts or quotas) and the filters of the question, and answer in text too; the brokers have no list, they are on the map. A filter that the tool refuses is not worked around: say what it refused. The result of open_screen on a list holds the total and not the rows: never name an object of that list, nor give its figures, without having read it with a reading tool (list_topics, list_groups, families, acls, quotas) at the same filters.
@@ -168,8 +168,16 @@ var (
 	// writeClaimed the words of a change made, in an answer.
 	dashboardNamed = regexp.MustCompile(`(?i)tableau|dashboard|\bboard\b`)
 	dashboardPage  = regexp.MustCompile(`^(/c/[^/?#]+)?/dashboard([/?#]|$)`)
-	writeClaimed   = regexp.MustCompile(`(?i)ajout|retir|supprim|déplac|agrandi|réduit|modifi|remplac|épingl|compos|c'est fait|\b(added|removed|moved|resized|changed|replaced|pinned|updated|done)\b`)
+	// The places and the sizes count too: "the thread is placed below (12×3, row 3)", with no call, was the answer
+	// to most of the sentences of a conversation that adds one block at a time (seen on 22/12/2026).
+	writeClaimed = regexp.MustCompile(`(?i)ajout|retir|supprim|déplac|agrandi|élargi|réduit|rétréci|raccourci|modifi|remplac|épingl|compos|c['’]est fait|` +
+		`(^|[^\p{L}])(posée?s?|placée?s?|place|mise?s?|installée?s?|créée?s?|alignée?s?|étirée?s?|occupen?t?|passen?t?|hauteur|largeur|fait (maintenant|désormais))([^\p{L}]|$)|\d[\s\x{A0}\x{202F}]?[×x][\s\x{A0}\x{202F}]?\d|` +
+		`\b(added|removed|moved|resized|enlarged|widened|shortened|changed|replaced|placed|created|pinned|updated|done|height|width)\b`)
 )
+
+// leakedCall finds a call of a tool left in the text of an answer: the markup of the model, which its server did not read
+// as a call (seen on 22/12/2026). Nothing ran, and the person would read the markup.
+var leakedCall = regexp.MustCompile(`</?tool_call>|<function=[\w.-]+>`)
 
 // unwritten says that reply words a change of the dashboard, in a conversation about it (the page looked at, or a
 // message of the person), which the caller knows came without any call of a tool.
@@ -408,6 +416,12 @@ func (c *Catalogue) converseWith(ctx context.Context, env Env, l *llm, tools []*
 		}
 		if len(m.ToolCalls) == 0 {
 			ans.Reply = strings.TrimSpace(m.Content)
+			if !retried && ans.Rounds < maxRounds && leakedCall.MatchString(ans.Reply) {
+				retried = true
+				msgs = askAgain(msgs, "Your last answer held calls of tools written as text: none ran. Call the tools again, as calls and not in the text.")
+				ans.Reply = ""
+				continue
+			}
 			if ans.Reply != "" {
 				// A change of the dashboard worded and no tool called in the whole request: the model is told once
 				// that nothing was written, and its next answer is the one the person gets.

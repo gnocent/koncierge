@@ -133,7 +133,8 @@ func TestAPersonalTokenIsNeverASuperAdministrator(t *testing.T) {
 	}
 }
 
-// Mode none has no super administrator, whatever the configuration holds: nobody is told apart.
+// Mode none on an address that is not local has no super administrator, whatever the configuration
+// holds: nobody is told apart. On a local address the visitor is one (see the next test).
 func TestModeNoneHasNoSuperAdministrator(t *testing.T) {
 	cfg := authConfig(ModeNone)
 	cfg.SuperAdmins = []string{"anonymous"} // refused by the configuration; belt and braces
@@ -153,6 +154,23 @@ func TestModeNoneHasNoSuperAdministrator(t *testing.T) {
 	// The configuration itself refuses the pair.
 	if _, err := config.Parse([]byte("auth:\n  mode: none\n  super_admins: [root]\n")); err == nil {
 		t.Error("auth.super_admins accepted with mode none")
+	}
+}
+
+// Mode none on a loopback address: the visitor is a super administrator in a session, never with a token.
+func TestModeNoneOnALocalAddressHasASuperAdministrator(t *testing.T) {
+	svc, _, _ := newTestService(t, authConfig(ModeNone))
+	svc.SetLocalListen(true)
+	u, err := svc.Resolve(context.Background(), httptest.NewRequest("GET", "/", nil))
+	if err != nil || !u.Super || u.Role != RoleOperator {
+		t.Errorf("mode none, local: %+v %v", u, err)
+	}
+	if tu, err := svc.ResolveToken(context.Background(), httptest.NewRequest("GET", "/", nil)); err != nil || tu.Super {
+		t.Errorf("mode none, local, token: %+v %v", tu, err)
+	}
+	svc.SetLocalListen(false)
+	if u, err := svc.Resolve(context.Background(), httptest.NewRequest("GET", "/", nil)); err != nil || u.Super {
+		t.Errorf("mode none, not local: %+v %v", u, err)
 	}
 }
 

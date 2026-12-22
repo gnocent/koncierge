@@ -130,6 +130,66 @@ export interface PlatformAccess {
   last_used_ms: number;
 }
 
+/** One bootstrap address as the check of the assistant "Add a cluster" found it (internal/clustercheck). */
+export interface AddressLine {
+  address: string;
+  state: 'ok' | 'unknown_host' | 'refused' | 'timeout' | 'invalid';
+  cause?: string;
+}
+
+/** One file of the security settings as the check found it (internal/clustercheck). */
+export interface FileLine {
+  role: string;
+  path: string;
+  state: 'ok' | 'unreadable' | 'invalid' | 'expired' | 'outside_secrets_dir';
+  cause?: string;
+  expires?: string;
+  subject?: string;
+  expected_dir?: string;
+}
+export interface BrokerLine {
+  id: number;
+  address: string;
+  rack?: string;
+  state: 'ok' | 'unreachable';
+  kind?: 'timeout' | 'refused' | 'tls' | 'sasl' | 'other';
+  cause?: string;
+  duration_ms: number;
+}
+export interface SecurityCheck {
+  files: FileLine[];
+  connection?: { state: 'ok' | 'failed'; kind?: string; cause?: string; cluster_id?: string };
+  brokers?: BrokerLine[];
+}
+/** One thing Koncierge reads: missing carries the kafka-acls command that grants it, unknown says it could not be proved. */
+export interface RightTile {
+  code: 'topics' | 'groups' | 'broker_configs' | 'topic_configs' | 'acls' | 'log_dirs';
+  state: 'ok' | 'missing' | 'unknown';
+  cause?: string;
+  command?: string;
+}
+
+/** One agent of metrics as the check read it (internal/clustercheck/metrics.go); null when the cluster has no metrics section. */
+export interface AgentLine {
+  id: number;
+  address: string;
+  state: 'ok' | 'http_error' | 'unreachable' | 'no_metrics';
+  cause?: string;
+  metrics?: number;
+}
+/** What the add of a cluster would weaken (config.Weakening). */
+export interface Weakening {
+  kind: string;
+  section: string;
+  detail: string;
+  needs_password?: boolean;
+}
+export interface AddPlan {
+  id: string;
+  weaker: Weakening[];
+  needs_password: boolean;
+}
+
 export const platformApi = {
   list: () => get<PlatformAccess[]>('/platform-accesses'),
   /** The secret is in this answer and nowhere else. */
@@ -350,6 +410,22 @@ export interface KonciergeRights {
 }
 
 export const platformBaseApi = {
+  /** Checks the addresses of a cluster that is not saved yet; nothing is written. */
+  checkClusterAddresses: (bootstrap: string[]) => post<AddressLine[]>('/clusters/check', { step: 'addresses', cluster: { bootstrap } }),
+  /** Checks the files, the connection and each broker of a cluster that is not saved yet; the password is that of the caller. */
+  checkClusterSecurity: (cluster: Record<string, unknown>, current_password: string) =>
+    post<SecurityCheck>('/clusters/check', { step: 'security', cluster, current_password: current_password || undefined }),
+  /** What the account of the client may read, tile by tile. */
+  checkClusterRights: (cluster: Record<string, unknown>, current_password: string) =>
+    post<RightTile[]>('/clusters/check', { step: 'rights', cluster, current_password: current_password || undefined }),
+  /** What each broker's agent of metrics answers (null without a metrics section). */
+  checkClusterMetrics: (cluster: Record<string, unknown>, current_password: string) =>
+    post<AgentLine[] | null>('/clusters/check', { step: 'metrics', cluster, current_password: current_password || undefined }),
+  /** What the add would do (the id drawn, what it weakens); nothing is written. */
+  planCluster: (cluster: Record<string, unknown>) => post<AddPlan>('/clusters', { cluster, dry_run: true }),
+  /** Adds a cluster to the settings: 202 with its id, and whether Koncierge restarts by itself to take it in. */
+  addCluster: (cluster: Record<string, unknown>, proof: { confirmed?: Weakening[]; current_password?: string } = {}) =>
+    post<{ id: string; restart: boolean }>('/clusters', { cluster, ...(proof.confirmed?.length ? { confirm_weaker: true, confirmed: proof.confirmed } : {}), current_password: proof.current_password || undefined }),
   /** A plan that the assistant prepared, for the form of its page. */
   assistantPlan: (id: string) => get<{ cluster: string; kind: string; body: ActionBody }>(`/assistant/plans/${encodeURIComponent(id)}`),
   /** The journal of a cluster, the latest first, older than the entry `before`. */

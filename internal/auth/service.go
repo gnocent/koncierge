@@ -145,15 +145,21 @@ func (u User) Operates() bool {
 // Anonymous is the caller of an instance without authentication.
 func Anonymous() User { return User{Name: "anonymous", Role: RoleOperator, NoAuth: true} }
 
+// SetLocalListen tells the service whether the server listens on a loopback address only. In mode
+// none the visitor of such a server is a super administrator (the simplest trial shows the settings
+// and the assistant that adds a cluster); on any other address nobody is. Call it before serving.
+func (s *Service) SetLocalListen(local bool) { s.localNone.Store(local) }
+
 // Service authenticates web requests.
 type Service struct {
-	cfg     config.Auth
-	st      *store.Store
-	clock   clock.Clock
-	log     *slog.Logger
-	secure  bool     // HTTPS listener: Secure cookies
-	limiter *Limiter // per user and client address, and per client address
-	global  *Limiter // per user, whatever the address
+	localNone atomic.Bool // mode none on a loopback address: the visitor is a super administrator
+	cfg       config.Auth
+	st        *store.Store
+	clock     clock.Clock
+	log       *slog.Logger
+	secure    bool     // HTTPS listener: Secure cookies
+	limiter   *Limiter // per user and client address, and per client address
+	global    *Limiter // per user, whatever the address
 	// access holds the groups of the clusters that have their own.
 	access map[string]config.Access
 	// exempt names who is exempted from the masking (masking.exempt): replaced while the server runs
@@ -974,7 +980,9 @@ func (s *Service) Check(ctx context.Context, r *http.Request) (User, error) {
 
 func (s *Service) resolve(ctx context.Context, r *http.Request, touch bool) (User, error) {
 	if s.cfg.Mode == ModeNone {
-		return Anonymous(), nil
+		u := Anonymous()
+		u.Super = s.localNone.Load()
+		return u, nil
 	}
 	h := SessionHash(r)
 	if h == "" {

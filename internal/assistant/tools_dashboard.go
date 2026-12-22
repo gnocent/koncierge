@@ -166,7 +166,7 @@ func setBody(a args, fresh bool) (string, map[string]any, error) {
 		id = hex.EncodeToString(raw)
 	}
 	delete(body, "id")
-	if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" || f == "saturation" || f == "partitions" || f == "matrix" {
+	if f, _ := body["form"].(string); f == "flow" || f == "cluster_state" || f == "thread" || f == "events" {
 		delete(body, "measure") // these forms have none: a model that gives one anyway is not refused for it
 	}
 	if f, _ := body["form"].(string); f == "events" && body["selection"] == nil {
@@ -347,14 +347,21 @@ func dashboardSetDescription() string {
 		"topology is every broker of the cluster by rack: selection all, one broker measure; " +
 		"thread is the production and the reading of one topic or one group (selection names with exactly one name, window 1h, 6h, 24h, 72h or 7d, no measure); " +
 		"events is the chronicle of the cluster in five lanes (object cluster, window 6h, 24h, 72h, 7d or 15d, no measure, the selection is ignored); " +
-		"saturation is the time left before the disks are full (object broker, rack or host, a machine admitted for this form only; selection all, names or pattern; window now, no measure); " +
-		"partitions is one bar per partition of one topic (selection names with exactly one name, window now, no measure); " +
-		"matrix is the lag of consumer groups on the topics they read (object group, selection top, names or pattern, window now, no measure); " +
+		"saturation is the time left before a limit is reached (object broker, rack or host, a machine admitted for this form only, or group for the retention; selection all, names or pattern; window now; measure left out = the disks, or the retention for a group, broker_fd_used_ratio for the file descriptors of a broker, host_memory_used_ratio for the memory of a machine); " +
+		"partitions is one bar per partition of one topic (selection names with exactly one name; measure and window left out = now, else topic_rate over 6h to 72h, topic_size over 24h to 15d or topic_readers over 6h to 15d, one curve per partition); " +
+		"matrix is the lag of consumer groups on the topics they read (object group, selection top, names or pattern, window now; measure left out = the lag in messages, group_topic_delay = the lag in time); " +
+		"quadrant puts 3 to 30 topics, groups, brokers or machines of one object kind on two measures, measure horizontal and measure_y vertical (required, another measure of the same object), measure_size the size of the points (optional, a third one), window now, no reduce sum or max; " +
+		"ranking is the rank of 3 to 10 objects over time, one line each (any measure that keeps a series, window 6h to 15d); " +
+		"beforeafter is the change of 2 to 30 objects between the first and the last hour of the window (any measure that keeps a series, window 24h, 72h or 7d); " +
+		"waterfall is how one parent (selection names with exactly one name) is made of its children, fixed by the parent measure: cluster_rate gives brokers, cluster_size topics, cluster_lag groups, rack_in, rack_out and rack_disk brokers, group_lag the topics of the group, topic_readers_lag the groups of the topic (window 1h to 15d); " +
+		"deviation is each object against the usual range of its hour, over 24h, 72h or 7d (measure topic_rate, group_lag, group_delay, group_topic_delay, broker_process_cpu, broker_in or broker_out); " +
+		"balance is every broker of the cluster by rack against the mean (selection all, 2 brokers at least, one broker measure, window now); " +
+		"horizon is 2 to 30 objects as folded bands, one row each, drawn from zero to its own peak (any measure that keeps a series, window 6h to 15d); " +
 		"calendar is one measure by hour over 7d or 15d, one row per day (one object, a measure that keeps a series); " +
 		"usual: true on a line draws the usual range of the hour behind the curve (24h or 7d, one series read as it is, only for a measure marked takes usual, never with reduce sum or max). " +
 		"dry_run: true checks the block without writing anything and answers verdicts (for each form, ok, the reductions that admit it and the code of the refusal), count (the objects the selection finds), placed, shortened and refuse (blocks or rows when the place cannot be made), or error when the block itself is refused: use it to try a form before setting it. " +
 		"a block is about one cluster, except cluster_state. " +
-		"The selection all is only for multiples, topology and saturation; bars, line and heat take names, top or pattern; treemap, like multiples, never takes the window now. " +
+		"The selection all is only for multiples, topology, saturation and balance; bars, line and heat take names, top or pattern; treemap, like multiples, never takes the window now. " +
 		"Size: without w and h, a new block takes its default size, or the largest that fits down to its smallest; on a full dashboard (12 columns, 16 rows) the other blocks are shortened, down to their smallest height, to make room; a refusal \"no room\" means that was not enough: remove a block or make one narrower. Give w and h only when the person asks for a size: it is kept when shortening the other blocks makes room for it, else the block takes the largest smaller size that fits; say so to the person when placed is smaller than asked. The answer gives placed (col, row, w, h) and shortened (the blocks shortened, with their new h). " +
 		"Without col and row (both or neither), a new block takes the first free place and a replaced block keeps its cell. Read the dashboard first (dashboard_read) to change an existing block. A refusal says the admitted values."
 }
@@ -373,21 +380,23 @@ func dashboardSetParams() map[string]any {
 		"required": []string{"mode"},
 	}
 	block := object([]string{"form", "clusters", "object", "selection", "reduce", "window"}, map[string]any{
-		"id":        prop("string", "Id of the block; to replace a block, its id; a new one when left out."),
-		"form":      enum("How the block is drawn.", formNames()...),
-		"title":     prop("string", "Plain text, 60 characters at most."),
-		"w":         prop("integer", "Width in cells; the default of the form when left out (the current one for a block replaced)."),
-		"h":         prop("integer", "Height in cells; the default of the form when left out (the current one for a block replaced)."),
-		"col":       prop("integer", "Column of the top left corner, from 0 to 12 minus the width of the block; give col and row together or neither."),
-		"row":       prop("integer", "Row of the top left corner, from 0 to 15; give col and row together or neither."),
-		"clusters":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ids of the cluster (one, except for cluster_state)."},
-		"object":    enum("The kind of object shown.", dashboard.Objects...),
-		"selection": sel,
-		"measure":   enum("The measure; left out for the forms flow, cluster_state, thread, events, saturation, partitions and matrix, which have none.", measureNames()...),
-		"reduce":    enum("each: one per object; sum or max: fold the selection into one.", dashboard.Reduces...),
-		"window":    enum("The period.", dashboard.Windows...),
-		"usual":     prop("boolean", "Form line only: draw the usual range of the hour behind the curve; 24h or 7d, one series, a measure marked takes usual."),
-		"scale":     enum("Form multiples only: shared (one scale for all the curves, the default) or own (one per curve).", "shared", "own"),
+		"id":           prop("string", "Id of the block; to replace a block, its id; a new one when left out."),
+		"form":         enum("How the block is drawn.", formNames()...),
+		"title":        prop("string", "Plain text, 60 characters at most, in the language of your answers."),
+		"w":            prop("integer", "Width in cells; the default of the form when left out (the current one for a block replaced)."),
+		"h":            prop("integer", "Height in cells; the default of the form when left out (the current one for a block replaced)."),
+		"col":          prop("integer", "Column of the top left corner, from 0 to 12 minus the width of the block; give col and row together or neither."),
+		"row":          prop("integer", "Row of the top left corner, from 0 to 15; give col and row together or neither."),
+		"clusters":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ids of the cluster (one, except for cluster_state)."},
+		"object":       enum("The kind of object shown.", dashboard.Objects...),
+		"selection":    sel,
+		"measure":      enum("The measure (the horizontal axis of a quadrant); left out for the forms flow, cluster_state, thread and events, which have none. Optional for saturation (left out = disk, or retention for a group; else broker_fd_used_ratio or host_memory_used_ratio), partitions (left out = now; else topic_rate, topic_size or topic_readers over a window) and matrix (left out = the lag in messages; else group_topic_delay).", measureNames()...),
+		"reduce":       enum("each: one per object; sum or max: fold the selection into one.", dashboard.Reduces...),
+		"window":       enum("The period.", dashboard.Windows...),
+		"measure_y":    enum("Form quadrant only, required: the measure of the vertical axis, of the same object as measure and different from it.", measureNames()...),
+		"measure_size": enum("Form quadrant only, optional: the measure of the size of the points, of the same object, different from measure and measure_y.", measureNames()...),
+		"usual":        prop("boolean", "Form line only: draw the usual range of the hour behind the curve; 24h or 7d, one series, a measure marked takes usual."),
+		"scale":        enum("Form multiples only: shared (one scale for all the curves, the default) or own (one per curve).", "shared", "own"),
 	})
 	return object([]string{"block"}, map[string]any{
 		"board":   boardProp,

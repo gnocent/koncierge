@@ -52,10 +52,22 @@ export function objectHref(b: DashboardBlock, cluster: string): string {
   return page[b.object] ?? c;
 }
 
-/** The page of one object of a block (a tile, a small curve, a broker of the topology): the cluster's own page when the object has none. */
+/** The group of a pair "group|topic" (a topic never holds "|", so the cut is at the last one), or null for a plain name. */
+const pairGroup = (name: string): string | null => {
+  const i = name.lastIndexOf('|');
+  return i > 0 ? name.slice(0, i) : null;
+};
+
+/** What a block shows for the name of one of its objects: "topic · group" for a pair "group|topic", else the name itself. */
+export function objectLabel(name: string): string {
+  const g = pairGroup(name);
+  return g === null ? name : `${name.slice(g.length + 1)} · ${g}`;
+}
+
+/** The page of one object of a block (a tile, a small curve, a broker of the topology): the cluster's own page when the object has none; a pair "group|topic" opens its group. */
 export function objectPath(cluster: string, object: DashboardBlock['object'], name: string): string {
   const c = `/c/${encodeURIComponent(cluster)}`;
-  const n = encodeURIComponent(name);
+  const n = encodeURIComponent(object === 'group' ? (pairGroup(name) ?? name) : name);
   const page: Partial<Record<DashboardBlock['object'], string>> = { topic: `${c}/t/${n}`, group: `${c}/g/${n}`, broker: `${c}/b/${n}`, rack: `${c}/rack/${n}`, host: `${c}/m/${n}` };
   return page[object] ?? c;
 }

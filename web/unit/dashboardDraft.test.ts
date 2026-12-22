@@ -1,10 +1,11 @@
 // Unit tests of the choices of the block menu: `npm run test:unit`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blockOf, choicesOf, savedBlockOf, formChoices, measureGroups, midCut, newId, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withObject } from '../src/lib/dashboardDraft.ts';
+import { blockOf, savedBlockOf, choicesOf, formChoices, groupForms, measureGroups, midCut, newId, placeLine, selectionLine, sizeLadder, startChoices, stepSize, withForm, withObject, measuresWithout, withQuadrantAxes } from '../src/lib/dashboardDraft.ts';
 import type { DashboardBlock, DashboardCatalogue, DashboardDraft, DashboardView, DraftVerdict } from '../src/lib/api/dashboard.ts';
 
-const FORMS = ['indicator', 'line', 'bars', 'heat', 'multiples', 'treemap', 'topology', 'saturation', 'flow', 'thread', 'events', 'cluster_state', 'partitions', 'matrix', 'calendar'];
+const FORMS = ['indicator', 'line', 'bars', 'heat', 'multiples', 'treemap', 'topology', 'saturation', 'flow', 'thread', 'events', 'cluster_state', 'partitions', 'matrix', 'calendar', 'quadrant', 'ranking', 'beforeafter', 'waterfall', 'deviation', 'balance', 'horizon'];
+const QUADRANT = { measure_y: 'broker_out', measure_size: 'broker_disk' };
 const block = (x: Partial<DashboardBlock>): DashboardBlock => ({
   id: 'b0123456789', form: 'line', title: 'T', w: 6, h: 4, clusters: ['prod'], object: 'broker',
   selection: { mode: 'all' }, measure: 'broker_in', reduce: 'each', window: '24h', ...x,
@@ -12,7 +13,7 @@ const block = (x: Partial<DashboardBlock>): DashboardBlock => ({
 
 test('round trip on a block of each form', () => {
   for (const form of FORMS) {
-    const b = block({ form, ...(form === 'multiples' ? { scale: 'own' as const } : {}), ...(form === 'line' ? { usual: true } : {}) });
+    const b = block({ form, ...(form === 'multiples' ? { scale: 'own' as const } : {}), ...(form === 'line' ? { usual: true } : {}), ...(form === 'quadrant' ? QUADRANT : {}) });
     assert.deepEqual(blockOf(choicesOf(b)), b, form);
   }
 });
@@ -68,10 +69,10 @@ const cat: DashboardCatalogue = {
     { name: 'broker_out', object: 'broker', unit: 'bytes', family: 'traffic', series: true, agent: '', available: true, usual: false },
   ],
   forms: [
-    { name: 'line', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 1, max_objects: 12, sum: true, objects: ['broker', 'topic'], windows: ['1h', '24h'] },
-    { name: 'indicator', min: { w: 2, h: 2 }, default: { w: 3, h: 2 }, max: { w: 6, h: 4 }, min_objects: 1, max_objects: 1, sum: true, objects: ['broker'], windows: ['now'] },
-    { name: 'bars', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 2, max_objects: 20, sum: false, objects: ['topic'], windows: ['now'] },
-    { name: 'heat', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 1, max_objects: 20, sum: false, objects: ['topic'], windows: ['24h'] },
+    { name: 'line', group: 'time', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 1, max_objects: 12, sum: true, objects: ['broker', 'topic'], windows: ['1h', '24h'] },
+    { name: 'indicator', group: 'now', min: { w: 2, h: 2 }, default: { w: 3, h: 2 }, max: { w: 6, h: 4 }, min_objects: 1, max_objects: 1, sum: true, objects: ['broker'], windows: ['now'] },
+    { name: 'bars', group: 'now', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 2, max_objects: 20, sum: false, objects: ['topic'], windows: ['now'] },
+    { name: 'heat', group: 'time', min: { w: 4, h: 3 }, default: { w: 6, h: 4 }, max: { w: 12, h: 8 }, min_objects: 1, max_objects: 20, sum: false, objects: ['topic'], windows: ['24h'] },
   ],
   windows: ['now', '1h', '24h'], max_window: '24h', reduces: ['each', 'sum', 'max'], selections: ['all', 'top'],
   limits: { blocks: 12, rows: 16, selection: 12 },
@@ -91,6 +92,16 @@ test('measure groups: families in order, agent measures hidden without an agent'
   assert.equal(h.groups[2].measures[0].agent, true);
 });
 
+test('quadrant axes: the vertical one is never the horizontal one, the size neither', () => {
+  const names = (ex: string[]) => measuresWithout(cat, 'broker', ex).flatMap((g) => g.measures.map((m) => m.name));
+  assert.deepEqual(names(['broker_in']), ['broker_out', 'broker_disk']);
+  const c = { ...startChoices('a', cat), object: 'broker' as const, measure: 'broker_in', form: 'quadrant', measureY: 'broker_in', measureSize: 'broker_out' };
+  const q = withQuadrantAxes(c, cat);
+  assert.equal(q.measureY, 'broker_out');
+  assert.equal(q.measureSize, undefined);
+  assert.equal(withQuadrantAxes({ ...c, form: 'line' }, cat).measureY, 'broker_in');
+});
+
 test('form choices: every refusal code', () => {
   const v = (form: string, x: Partial<DraftVerdict>): DraftVerdict => ({ form, ok: false, reduces: [], ...x });
   const r = formChoices(cat, [
@@ -108,6 +119,14 @@ test('form choices: every refusal code', () => {
   assert.deepEqual(o[2].why, { key: 'dashboard.menu.why.object', params: { objects: 'topic' } });
   assert.equal(o[0].why?.key, 'dashboard.refusal.agent');
   assert.equal(o[3].why?.key, 'dashboard.refusal.other');
+});
+
+test('the gallery groups the forms by family: now, time, compare, structure, the catalogue order inside', () => {
+  const g = groupForms(formChoices(cat, []));
+  assert.deepEqual(g.map((x) => x.group), ['now', 'time']);
+  assert.deepEqual(g[0].items.map((c) => c.form), ['indicator', 'bars']);
+  assert.deepEqual(g[1].items.map((c) => c.form), ['line', 'heat']);
+  assert.equal(formChoices(cat, [])[0].group, 'time');
 });
 
 test('size ladder: width by 2 columns, height interpolated, steps stop at the ends', () => {

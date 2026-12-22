@@ -76,7 +76,7 @@ paths:
   /api/v1/clusters/{id}/dashboard/blocks/{bid}/data:
     get:
       summary: The data of one block of the dashboard
-      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk) and its `saturation` field. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk, broker, machine or group) and its `saturation` field; the forms quadrant, ranking, beforeafter, waterfall, deviation, balance and horizon their field of that name and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
       tags: [clusters]
       security:
         - session: []
@@ -313,7 +313,7 @@ paths:
   /api/v1/dashboard/blocks/{bid}/data:
     get:
       summary: The data of one block of the dashboard
-      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk) and its `saturation` field. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
+      description: "What the page draws for the block: its objects with their value, trend and curve, read from the collection and never from the cluster. Only the caller's own blocks are readable (404 otherwise). A listed name that has left the topology stays, with `gone` and the date of its last point, and no value. The treemap leaves such a name out; with the selection `all`, the small multiples keep a stopped broker the same way. `more` counts the objects set aside beyond what the form draws. The form cluster_state answers its `clusters` lines and no object, the form flow its `flow` field and no object, the form heat its `heat` grid; the forms multiples, treemap and topology answer their objects (topology also its `racks`, treemap its `others`); the form thread answers its `thread` field and no object, the form events its `events` field and no object, the form saturation its objects (one per listed disk, broker, machine or group) and its `saturation` field; the forms quadrant, ranking, beforeafter, waterfall, deviation, balance and horizon their field of that name and no object. On the global dashboard, a block whose cluster the caller no longer sees is a 404 `not accessible`."
       tags: [clusters]
       security:
         - session: []
@@ -497,7 +497,7 @@ components:
       required: [form, clusters, object, selection, measure, reduce, window]
       properties:
         id: {type: string, description: Must be the one of the path when given.}
-        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state, multiples, treemap, topology, thread, events, saturation, partitions, matrix, calendar]}
+        form: {type: string, enum: [indicator, line, bars, heat, flow, cluster_state, multiples, treemap, topology, thread, events, saturation, partitions, matrix, calendar, quadrant, ranking, beforeafter, waterfall, deviation, balance, horizon]}
         title: {type: string, maxLength: 60}
         w: {type: integer}
         h: {type: integer}
@@ -515,7 +515,9 @@ components:
             n: {type: integer}
             by: {type: string}
             of: {type: object}
-        measure: {type: string}
+        measure: {type: string, description: "Facultative for the forms saturation (empty: the disks, or the retention for a group; `broker_fd_used_ratio`, `host_memory_used_ratio`), partitions (empty: now; `topic_rate`, `topic_size`, `topic_readers` over a window) and matrix (empty: the lag in messages; `group_topic_delay`: the lag in time); none for flow, cluster_state, thread, events. Form quadrant: the horizontal axis. Form waterfall: the measure of the parent, the children are fixed by it."}
+        measure_y: {type: string, description: "Form quadrant only, required: the measure of the vertical axis, of the object of the block and different from `measure` (else a 400)."}
+        measure_size: {type: string, description: "Form quadrant only, facultative: the measure of the size of the points, different from `measure` and `measure_y`."}
         reduce: {type: string, enum: [each, sum, max]}
         window: {type: string, enum: [now, 1h, 6h, 24h, 72h, 7d, 15d]}
         usual: {type: boolean, description: "Form line only: draws the usual range (the band of the same hour over the 7 days before) behind the curve of the one series; over 24h or 7d, for a measure marked `usual` in the catalogue, without the reductions sum and max (else a 400)."}
@@ -558,7 +560,7 @@ components:
               of: {type: string, description: "Form saturation, object rack: the broker that carries the disk."}
               days_left: {type: number, description: "Form saturation: the days before the disk is full, by the line of the trend."}
               full_at: {type: integer, format: int64, description: "Form saturation: the date the disk is full, Unix ms."}
-              status: {type: string, enum: [full_in, insufficient_history], description: "Form saturation: `full_in` when the line gives a date; `insufficient_history` when it cannot (`share` is then the last share measured)."}
+              status: {type: string, enum: [full_in, insufficient_history, lost, stable], description: "Form saturation: `full_in` when the line gives a date; `insufficient_history` when it cannot (`share` is then the last share measured); `lost` when the retention of a topic has already deleted messages the group had not read; `stable` when the use of a file descriptor or memory limit does not climb."}
         racks:
           type: array
           description: "Form topology only: the racks, each with its machines and its brokers."
@@ -633,6 +635,7 @@ components:
             days: {type: integer, description: "The objective of the alert `alerts.saturation_days`, in days."}
             followed: {type: integer, description: The disks of the selection that have a measure.}
             calm: {type: integer, description: The followed disks that are not listed.}
+            limit: {type: string, enum: [disk, retention, fd, memory], description: "What the block follows: the disks, the retention of a group, the file descriptors of a broker or the memory of a machine."}
         heat:
           type: object
           description: "Form heat only: the grid of the block (its objects keep no points)."
@@ -688,11 +691,29 @@ components:
             mean: {type: number}
             packed: {type: integer, description: "The number of partitions in a packet, beyond 200 partitions; absent otherwise."}
             last: {type: integer, description: "The identifier of the last partition of the topic (the last packet may be shorter); absent when it is 0."}
+            time:
+              type: object
+              description: "With a measure and a window: one curve per partition (or per packet) instead of the bars of now."
+              properties:
+                measure: {type: string}
+                unit: {type: string}
+                from: {type: integer, format: int64, description: Unix seconds.}
+                step: {type: integer, format: int64, description: Seconds.}
+                ranges:
+                  type: array
+                  description: The first and last partition of each curve.
+                  items:
+                    type: object
+                    properties:
+                      first: {type: integer}
+                      last: {type: integer}
+                values: {type: array, items: {type: array, items: {type: number, nullable: true}}, description: One series per range.}
         matrix:
           type: object
           description: "Form matrix only: the groups against the topics they read."
           required: [groups, topics, pairs, more_groups, more_topics]
           properties:
+            measure: {type: string, description: "Empty: the lag in messages; `group_topic_delay`: the lag in time, then each pair carries `delay`."}
             groups:
               type: array
               items:
@@ -712,9 +733,157 @@ components:
                   g: {type: integer}
                   t: {type: integer}
                   lag: {type: integer, format: int64}
+                  delay: {type: number, description: "Seconds of delay; absent when the measure is empty or the delay of the pair is unknown."}
                   lost: {type: boolean}
             more_groups: {type: integer}
             more_topics: {type: integer}
+        quadrant:
+          type: object
+          description: "Form quadrant only: the objects on two measures; `x`, `y` and `size` are the names of the measures (`size` empty without a third one)."
+          required: [x, y, size, x_unit, y_unit, size_unit, log_x, log_y, median_x, median_y, points]
+          properties:
+            x: {type: string}
+            y: {type: string}
+            size: {type: string}
+            x_unit: {type: string}
+            y_unit: {type: string}
+            size_unit: {type: string}
+            log_x: {type: boolean, description: "The horizontal axis is logarithmic (max over min of the positive values above 100; zeros sit on the edge)."}
+            log_y: {type: boolean}
+            median_x: {type: number}
+            median_y: {type: number}
+            points:
+              type: array
+              items:
+                type: object
+                required: [name, x, y, size, hot]
+                properties:
+                  name: {type: string}
+                  x: {type: number, nullable: true}
+                  y: {type: number, nullable: true}
+                  size: {type: number, nullable: true}
+                  hot: {type: boolean, description: "Beyond a million messages of lag when the size is a lag."}
+        ranking:
+          type: object
+          description: "Form ranking only: the rank of each object at each step of the window (`ranks`, 1 is the first; null without value)."
+          required: [from, step, unit, rows]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds.}
+            step: {type: integer, format: int64, description: Seconds.}
+            unit: {type: string}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [name, ranks, values]
+                properties:
+                  name: {type: string}
+                  ranks: {type: array, items: {type: integer, nullable: true}}
+                  values: {type: array, items: {type: number, nullable: true}}
+        beforeafter:
+          type: object
+          description: "Form beforeafter only: each object over the first and the last hour of the window; `before` and `after` are [from, to] in Unix seconds."
+          required: [unit, before, after, rows, others]
+          properties:
+            unit: {type: string}
+            before: {type: array, items: {type: integer, format: int64}}
+            after: {type: array, items: {type: integer, format: int64}}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [name, before, after, change]
+                properties:
+                  name: {type: string}
+                  before: {type: number, nullable: true}
+                  after: {type: number, nullable: true}
+                  change: {type: number, nullable: true, description: "A ratio (0.25 is + 25 %); null is a new object."}
+            others: {type: integer, description: The objects set aside.}
+        waterfall:
+          type: object
+          description: "Form waterfall only: how a parent moves from `start` to `end` through its children (fixed by the measure of the parent)."
+          required: [parent, child, unit, start, end, steps, others, others_delta]
+          properties:
+            parent: {type: string}
+            child: {type: string, description: "The object of the steps (topic, broker or group): a step leads to its page."}
+            unit: {type: string}
+            start: {type: number, nullable: true, description: Null when no child has a point in the first hour.}
+            end: {type: number, nullable: true}
+            steps:
+              type: array
+              items:
+                type: object
+                required: [name, delta]
+                properties:
+                  name: {type: string}
+                  delta: {type: number}
+            others: {type: integer, description: The children folded in `others_delta`.}
+            others_delta: {type: number}
+        deviation:
+          type: object
+          description: "Form deviation only: each cell against the usual range of its hour; `s` is in, above, below or none."
+          required: [from, step, unit, rows]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds.}
+            step: {type: integer, format: int64, description: Seconds.}
+            unit: {type: string}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [name, cells]
+                properties:
+                  name: {type: string}
+                  cells:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        v: {type: number, nullable: true}
+                        lo: {type: number, nullable: true}
+                        hi: {type: number, nullable: true}
+                        s: {type: string, enum: [in, above, below, none]}
+        balance:
+          type: object
+          description: "Form balance only: the brokers by rack against the mean; `band` is a fraction (0.2) and `off` a ratio to the mean."
+          required: [unit, mean, band, racks]
+          properties:
+            unit: {type: string}
+            mean: {type: number}
+            band: {type: number}
+            racks:
+              type: array
+              items:
+                type: object
+                required: [name, brokers]
+                properties:
+                  name: {type: string}
+                  brokers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        value: {type: number, nullable: true}
+                        up: {type: boolean}
+                        off: {type: number, nullable: true}
+        horizon:
+          type: object
+          description: "Form horizon only: one folded band per object; `max` is the value the bands are scaled on."
+          required: [from, step, unit, max, rows]
+          properties:
+            from: {type: integer, format: int64, description: Unix seconds.}
+            step: {type: integer, format: int64, description: Seconds.}
+            unit: {type: string}
+            max: {type: number}
+            rows:
+              type: array
+              items:
+                type: object
+                required: [name, values]
+                properties:
+                  name: {type: string}
+                  values: {type: array, items: {type: number, nullable: true}}
         calendar:
           type: object
           description: "Form calendar only: one row per day, 24 cells in the local time of the server."
@@ -792,9 +961,10 @@ components:
           type: array
           items:
             type: object
-            required: [name, min, default, max, min_objects, max_objects, sum, objects, windows]
+            required: [name, group, min, default, max, min_objects, max_objects, sum, objects, windows]
             properties:
               name: {type: string}
+              group: {type: string, enum: [now, time, compare, structure], description: The family of the menu.}
               min: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
               default: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
               max: {type: object, properties: {w: {type: integer}, h: {type: integer}}}
@@ -826,7 +996,7 @@ components:
         min: {type: integer, description: "Code `objects`: the fewest objects."}
         max: {type: integer, description: "Code `objects`: the most objects."}
         n: {type: integer, description: "Code `objects`: the number of objects chosen."}
-        bare: {type: boolean, description: "The form is admitted only without a measure: the block is kept with none."}
+        bare: {type: boolean, description: "The form is admitted only without a measure: the preview and the saving leave it out."}
     DashboardDraft:
       type: object
       required: [verdicts, count]

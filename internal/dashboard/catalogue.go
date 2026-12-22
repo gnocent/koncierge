@@ -33,26 +33,37 @@ type Form struct {
 	Min, Default, Max Size
 	MinObjects        int // objects admitted: a count for the forms that list them
 	MaxObjects        int
-	Sum               bool // a sum or a maximum over a selection is admitted (one drawn object)
+	Sum               bool   // a sum or a maximum over a selection is admitted (one drawn object)
+	Group             string // the family of the menu, one of FormGroups
 }
+
+// FormGroups lists the families of forms, in the order of the menu.
+var FormGroups = []string{"now", "time", "compare", "structure"}
 
 // Forms is the catalogue of forms, in display order.
 var Forms = []Form{
-	{Name: "indicator", Min: Size{2, 1}, Default: Size{3, 1}, Max: Size{4, 2}, MinObjects: 1, MaxObjects: 1, Sum: true},
-	{Name: "line", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 4, Sum: true},
-	{Name: "bars", Min: Size{3, 2}, Default: Size{4, 3}, Max: Size{6, 5}, MinObjects: 2, MaxObjects: 10},
-	{Name: "heat", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30},
-	{Name: "flow", Min: Size{6, 3}, Default: Size{8, 4}, Max: Size{12, 5}, MinObjects: 1, MaxObjects: 10},
-	{Name: "cluster_state", Min: Size{3, 2}, Default: Size{4, 3}, Max: Size{6, 3}, MinObjects: 1, MaxObjects: 1 << 10},
-	{Name: "multiples", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 2, MaxObjects: 30},
-	{Name: "treemap", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30},
-	{Name: "topology", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
-	{Name: "thread", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
-	{Name: "events", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
-	{Name: "saturation", Min: Size{3, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
-	{Name: "partitions", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
-	{Name: "matrix", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10},
-	{Name: "calendar", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1},
+	{Name: "indicator", Min: Size{2, 1}, Default: Size{3, 1}, Max: Size{4, 2}, MinObjects: 1, MaxObjects: 1, Sum: true, Group: "now"},
+	{Name: "line", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 4, Sum: true, Group: "time"},
+	{Name: "bars", Min: Size{3, 2}, Default: Size{4, 3}, Max: Size{6, 5}, MinObjects: 2, MaxObjects: 10, Group: "now"},
+	{Name: "heat", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30, Group: "time"},
+	{Name: "flow", Min: Size{6, 3}, Default: Size{8, 4}, Max: Size{12, 5}, MinObjects: 1, MaxObjects: 10, Group: "structure"},
+	{Name: "cluster_state", Min: Size{3, 2}, Default: Size{4, 3}, Max: Size{6, 3}, MinObjects: 1, MaxObjects: 1 << 10, Group: "now"},
+	{Name: "multiples", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 2, MaxObjects: 30, Group: "time"},
+	{Name: "treemap", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30, Group: "now"},
+	{Name: "topology", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10, Group: "structure"},
+	{Name: "thread", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1, Group: "time"},
+	{Name: "events", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1, Group: "time"},
+	{Name: "saturation", Min: Size{3, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10, Group: "structure"},
+	{Name: "partitions", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1, Group: "structure"},
+	{Name: "matrix", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1 << 10, Group: "compare"},
+	{Name: "calendar", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1, Group: "time"},
+	{Name: "quadrant", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 5}, MinObjects: 3, MaxObjects: 30, Group: "compare"},
+	{Name: "ranking", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 3, MaxObjects: 10, Group: "time"},
+	{Name: "beforeafter", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 2, MaxObjects: 30, Group: "compare"},
+	{Name: "waterfall", Min: Size{4, 3}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 1, MaxObjects: 1, Group: "compare"},
+	{Name: "deviation", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 5}, MinObjects: 1, MaxObjects: 30, Group: "time"},
+	{Name: "balance", Min: Size{4, 2}, Default: Size{6, 3}, Max: Size{12, 4}, MinObjects: 2, MaxObjects: 1 << 10, Group: "compare"},
+	{Name: "horizon", Min: Size{6, 2}, Default: Size{8, 3}, Max: Size{12, 5}, MinObjects: 2, MaxObjects: 30, Group: "time"},
 }
 
 // Measure is something the collection already provides about an object.
@@ -125,6 +136,7 @@ var Measures = []Measure{
 	{Name: "group_commits", Object: ObjGroup, Unit: "commits per second", Series: true, Kind: "group_commits", Family: FamReading, Scale: 1.0 / 30},
 	{Name: "topic_readers_lag", Object: ObjTopic, Unit: "messages", Series: true, Kind: "group_lag", SumReaders: true, Family: FamReading},
 	{Name: "topic_readers", Object: ObjTopic, Unit: "groups", Family: FamReading},
+	{Name: "group_topic_delay", Object: ObjGroup, Unit: "seconds", Series: true, Kind: "group_pair_behind", Family: FamLag},
 	{Name: "group_parts", Object: ObjGroup, Unit: "partitions", Series: true, Kind: "group_parts", Family: FamReading},
 	{Name: "broker_messages_in", Object: ObjBroker, Unit: "messages per second", Series: true, Kind: "broker_est", Suffix: "messages_in", Counter: true, Family: FamTraffic},
 	{Name: "broker_disk_ratio", Object: ObjBroker, Unit: "percent of the fullest log dir", Series: true, Kind: "broker_disk_ratio", Family: FamStorage, Scale: 100},
@@ -294,11 +306,11 @@ func Allowed(form, object, measure, window string) error {
 		}
 		return nil
 	case "saturation":
-		if object != ObjBroker && object != ObjRack && object != ObjHost {
-			return refuse(CodeObject, "saturation takes brokers, racks or hosts, not %s", object)
+		if object != ObjBroker && object != ObjRack && object != ObjHost && object != ObjGroup {
+			return refuse(CodeObject, "saturation takes brokers, racks, hosts or groups, not %s", object)
 		}
-		if measure != "" {
-			return refuse(CodeMeasure, "saturation has no measure: it projects the time left before each object is full")
+		if measure != "" && measure != SaturationMeasures[object] {
+			return refuse(CodeMeasure, "saturation of %s takes %s: leave the measure empty for %s", object, saturationTakes(object), saturationDefault(object))
 		}
 		if window != "now" {
 			return refuse(CodeWindow, "saturation only shows the present: use window now")
@@ -308,22 +320,93 @@ func Allowed(form, object, measure, window string) error {
 		if object != ObjTopic {
 			return refuse(CodeObject, "partitions takes one topic, not %s", object)
 		}
-		if measure != "" {
-			return refuse(CodeMeasure, "partitions has no measure: it draws the size and the ISR of each partition")
+		if measure == "" {
+			if window != "now" {
+				return refuse(CodeWindow, "partitions without a measure draws the present: use window now, or a measure over time (%s)", strings.Join(PartitionsMeasureNames(), ", "))
+			}
+			return nil
 		}
-		if window != "now" {
-			return refuse(CodeWindow, "partitions only shows the present: use window now")
+		ws, ok := PartitionsWindows[measure]
+		if !ok {
+			return refuse(CodeMeasure, "partitions takes no measure (the present) or one of %s, not %s", strings.Join(PartitionsMeasureNames(), ", "), measure)
+		}
+		if !has(ws, window) {
+			return refuse(CodeWindow, "partitions with %s shows %s: use one of them, not %s", measure, strings.Join(ws, ", "), window)
 		}
 		return nil
 	case "matrix":
 		if object != ObjGroup {
 			return refuse(CodeObject, "matrix takes groups, not %s", object)
 		}
-		if measure != "" {
-			return refuse(CodeMeasure, "matrix has no measure: it shows the lag of each group on each topic")
+		if measure != "" && measure != "group_topic_delay" {
+			return refuse(CodeMeasure, "matrix takes no measure (the lag) or group_topic_delay (the delay), not %s", measure)
 		}
 		if window != "now" {
 			return refuse(CodeWindow, "matrix only shows the present: use window now")
+		}
+		return nil
+	case "quadrant":
+		if object != ObjTopic && object != ObjGroup && object != ObjBroker && object != ObjHost {
+			return refuse(CodeObject, "quadrant takes topics, groups, brokers or hosts, not %s", object)
+		}
+		m, err := formMeasure("quadrant", object, measure)
+		if err != nil {
+			return err
+		}
+		if m.Name == TopicGrowth {
+			return refuse(CodeMeasure, "quadrant cannot place topic_growth: it needs a window, and quadrant only shows the present")
+		}
+		if window != "now" {
+			return refuse(CodeWindow, "quadrant only shows the present: use window now")
+		}
+		return nil
+	case "ranking", "horizon", "beforeafter":
+		if object != ObjTopic && object != ObjGroup && object != ObjBroker && object != ObjRack && object != ObjHost {
+			return refuse(CodeObject, "%s takes topics, groups, brokers, racks or hosts, not %s", f.Name, object)
+		}
+		if _, err := formSeries(f.Name, object, measure); err != nil {
+			return err
+		}
+		if f.Name == "beforeafter" {
+			if window != "24h" && window != "72h" && window != "7d" {
+				return refuse(CodeWindow, "beforeafter compares the first and the last hour of 24h, 72h or 7d: use one of them, not %s", window)
+			}
+		} else if window != "6h" && window != "24h" && window != "72h" && window != "7d" && window != "15d" {
+			return refuse(CodeWindow, "%s shows 6h, 24h, 72h, 7d or 15d: use one of them, not %s", f.Name, window)
+		}
+		return nil
+	case "deviation":
+		if !has(DeviationMeasures, measure) {
+			return refuse(CodeMeasure, "deviation takes one of %s, not %q", strings.Join(DeviationMeasures, ", "), measure)
+		}
+		if _, err := formSeries("deviation", object, measure); err != nil {
+			return err
+		}
+		if window != "24h" && window != "72h" && window != "7d" {
+			return refuse(CodeWindow, "deviation shows 24h, 72h or 7d: use one of them, not %s", window)
+		}
+		return nil
+	case "balance":
+		if object != ObjBroker {
+			return refuse(CodeObject, "balance takes the brokers of the cluster, not %s", object)
+		}
+		if _, err := formMeasure("balance", object, measure); err != nil {
+			return err
+		}
+		if window != "now" {
+			return refuse(CodeWindow, "balance only shows the present: use window now")
+		}
+		return nil
+	case "waterfall":
+		if _, ok := WaterfallChildren[measure]; !ok {
+			return refuse(CodeMeasure, "waterfall takes the measure of a parent that is the sum of its children: use one of %s, not %q",
+				strings.Join(WaterfallParents(), ", "), measure)
+		}
+		if m, _ := MeasureByName(measure); m.Object != object {
+			return refuse(CodeObject, "the measure %s belongs to %s, not %s", measure, m.Object, object)
+		}
+		if window == "now" {
+			return refuse(CodeWindow, "waterfall compares the first and the last hour of the window: use a window other than now")
 		}
 		return nil
 	case "calendar":
@@ -393,4 +476,87 @@ func Allowed(form, object, measure, window string) error {
 		return refuse(CodeWindow, "%s draws a series over time: use a window other than now", f.Name)
 	}
 	return nil
+}
+
+// DeviationMeasures are the measures the deviation form takes: those whose usual range of a time slot is meaningful.
+var DeviationMeasures = []string{"topic_rate", "group_lag", "group_delay", "group_topic_delay", "broker_process_cpu",
+	"broker_in", "broker_out"}
+
+// WaterfallChild is what the children of a waterfall parent are: their object and the measure drawn for each.
+type WaterfallChild struct{ Object, Measure string }
+
+// WaterfallChildren is the table of the couples of the waterfall, by the measure of the parent (which fixes its object).
+var WaterfallChildren = map[string]WaterfallChild{
+	"cluster_rate":      {ObjBroker, "broker_in"},
+	"cluster_size":      {ObjTopic, "topic_size"},
+	"cluster_lag":       {ObjGroup, "group_lag"},
+	"rack_in":           {ObjBroker, "broker_in"},
+	"rack_out":          {ObjBroker, "broker_out"},
+	"rack_disk":         {ObjBroker, "broker_disk"},
+	"group_lag":         {ObjTopic, "group_lag"},
+	"topic_readers_lag": {ObjGroup, "group_lag"},
+}
+
+// WaterfallParents lists the measures a waterfall takes, in the order of the catalogue.
+func WaterfallParents() []string {
+	var n []string
+	for _, m := range Measures {
+		if _, ok := WaterfallChildren[m.Name]; ok {
+			n = append(n, m.Name)
+		}
+	}
+	return n
+}
+
+// formMeasure checks that a measure exists and belongs to the object, for the forms that take any measure.
+func formMeasure(form, object, measure string) (Measure, error) {
+	m, ok := MeasureByName(measure)
+	if !ok {
+		return m, refuse(CodeMeasure, "unknown measure %q for %s: use one of %s", measure, object, measureNames(object))
+	}
+	if m.Object != object {
+		return m, refuse(CodeMeasure, "the measure %s belongs to %s, not %s", m.Name, m.Object, object)
+	}
+	return m, nil
+}
+
+// formSeries is formMeasure for the forms that draw a series.
+func formSeries(form, object, measure string) (Measure, error) {
+	m, err := formMeasure(form, object, measure)
+	if err != nil {
+		return m, err
+	}
+	if !m.Series {
+		return m, refuse(CodeMeasure, "%s draws a series over time: the measure %s has none", form, m.Name)
+	}
+	return m, nil
+}
+
+// SaturationMeasures is the one measure, besides the empty one, that each object of the saturation takes.
+var SaturationMeasures = map[string]string{ObjBroker: "broker_fd_used_ratio", ObjHost: "host_memory_used_ratio"}
+
+func saturationTakes(object string) string {
+	if m := SaturationMeasures[object]; m != "" {
+		return "no measure or " + m
+	}
+	return "no measure"
+}
+
+func saturationDefault(object string) string {
+	if object == ObjGroup {
+		return "the retention"
+	}
+	return "the disk"
+}
+
+// PartitionsWindows lists, by measure, the windows of the partitions drawn over time (the empty measure is the present).
+var PartitionsWindows = map[string][]string{
+	"topic_rate":    {"6h", "24h", "72h"},
+	"topic_size":    {"24h", "72h", "7d", "15d"},
+	"topic_readers": {"6h", "24h", "72h", "7d", "15d"},
+}
+
+// PartitionsMeasureNames lists the measures of the partitions over time, sorted.
+func PartitionsMeasureNames() []string {
+	return []string{"topic_rate", "topic_readers", "topic_size"}
 }

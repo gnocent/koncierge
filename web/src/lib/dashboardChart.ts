@@ -4,6 +4,7 @@ import type { DashboardBlockData, DashboardUsual } from './api/dashboard';
 import type { Chart, ChartBand, ChartItem, ChartSeries } from './chart';
 import type { Tr } from './dashboardDescribe';
 import { commonPrefix, shortName } from './dashboardNames.ts';
+import { objectLabel } from './dashboardPage.ts';
 
 /** The chart, and the text of the objects set aside ("+ 3 autres"), empty when none. */
 export type BlockChart = Chart & { moreText: string; usual?: DashboardUsual };
@@ -26,10 +27,11 @@ export function chartUnit(unit: string): string {
 /** `title` (the title of the block, optional): the prefix it shares with every name is dropped from the labels, the whole name kept in `full`. */
 export function blockChart(data: DashboardBlockData, tr?: Tr, title?: string): BlockChart {
   const bars = data.form === 'bars';
-  const prefix = title ? commonPrefix(data.objects.map((o) => o.name), title) : '';
+  const prefix = title ? commonPrefix(data.objects.map((o) => objectLabel(o.name)), title) : '';
   const short = (name: string) => {
-    const label = shortName(name, prefix);
-    return label === name ? { label } : { label, full: name };
+    const shown = objectLabel(name);
+    const label = shortName(shown, prefix);
+    return label === shown ? { label } : { label, full: shown };
   };
   // The bars word their own "+ N autres" (they know how many rows fit), the server's count is in `total`.
   const moreText = !bars && data.more > 0 ? (tr ? tr.t('dashboard.more', { n: data.more }) : `+ ${data.more}`) : '';

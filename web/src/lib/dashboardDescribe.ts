@@ -14,6 +14,13 @@ function maybe(tr: Tr, key: string): string | undefined {
 
 const plural = (tr: Tr, o: string) => tr.t(`dashboard.object.${o}.plural`);
 
+/** What a saturation block watches: its measure when it has one, else the disk (the retention for a group). */
+function saturationLimit(b: DashboardBlock): 'disk' | 'retention' | 'fd' | 'memory' {
+  if (b.measure === 'broker_fd_used_ratio') return 'fd';
+  if (b.measure === 'host_memory_used_ratio') return 'memory';
+  return b.object === 'group' ? 'retention' : 'disk';
+}
+
 /** The measure as a ranking noun (« retard »), else its label in lower case without the unit. */
 function by(tr: Tr, measure: string): string {
   return maybe(tr, `dashboard.by.${measure}`) ?? tr.t(`dashboard.measure.${measure}`).replace(/\s*\(.*\)$/, '').toLowerCase();
@@ -57,7 +64,21 @@ export function describe(b: DashboardBlock, tr: Tr): string {
   if (b.form === 'cluster_state') return tr.t(b.clusters.length === 1 ? 'dashboard.desc.clusterStateOne' : 'dashboard.desc.clusterState', { n: b.clusters.length });
   const win = tr.t(`dashboard.window.${b.window}`);
   // The new forms have no measure: their line is the phrase of the form, the object it follows and the window.
-  if (b.form === 'thread' || b.form === 'events' || b.form === 'saturation') {
+  if (b.form === 'saturation') {
+    const lim = saturationLimit(b);
+    const what = raw(b.selection) || (b.selection.mode === 'all' ? plural(tr, b.object) : selection(tr, b));
+    return [tr.t(lim === 'disk' ? 'dashboard.saturation.desc' : `dashboard.saturation.desc.${lim}`), what, win].filter(Boolean).join(tr.t('dashboard.desc.join'));
+  }
+  if (b.form === 'quadrant') {
+    const d = b.measure_size ? tr.t('dashboard.quadrant.descSize', { size: tr.t(`dashboard.measure.${b.measure_size}`) }) : tr.t('dashboard.quadrant.desc');
+    return [tr.t(`dashboard.measure.${b.measure}`), tr.t(`dashboard.measure.${b.measure_y}`), d, win].join(tr.t('dashboard.desc.join'));
+  }
+  if (b.form === 'ranking' || b.form === 'horizon' || b.form === 'beforeafter' || b.form === 'deviation') {
+    return [tr.t(`dashboard.measure.${b.measure}`), selection(tr, b), tr.t(`dashboard.${b.form}.desc`), win].join(tr.t('dashboard.desc.join'));
+  }
+  if (b.form === 'waterfall') return [tr.t(`dashboard.measure.${b.measure}`), tr.t('dashboard.waterfall.desc'), win].join(tr.t('dashboard.desc.join'));
+  if (b.form === 'balance') return [tr.t('dashboard.balance.desc'), win].join(tr.t('dashboard.desc.join'));
+  if (b.form === 'thread' || b.form === 'events') {
     const what = b.form === 'events' ? '' : raw(b.selection) || (b.selection.mode === 'all' ? plural(tr, b.object) : selection(tr, b));
     return [tr.t(`dashboard.${b.form}.desc`), what, win].filter(Boolean).join(tr.t('dashboard.desc.join'));
   }
@@ -68,7 +89,8 @@ export function describe(b: DashboardBlock, tr: Tr): string {
   if (b.form === 'partitions' || b.form === 'matrix' || b.form === 'calendar') {
     const what = b.form === 'matrix' ? '' : raw(b.selection);
     const m = b.form === 'calendar' ? tr.t(`dashboard.measure.${b.measure}`) : '';
-    return [m, tr.t(`dashboard.${b.form}.desc`), what, win].filter(Boolean).join(tr.t('dashboard.desc.join'));
+    const timed = (b.form === 'partitions' && b.measure !== '' && b.window !== 'now') || (b.form === 'matrix' && b.measure === 'group_topic_delay');
+    return [m, tr.t(`dashboard.${b.form}.desc${timed ? '.time' : ''}`), what, win].filter(Boolean).join(tr.t('dashboard.desc.join'));
   }
   let parts: string[];
   if (b.form === 'flow') {
@@ -92,9 +114,20 @@ export function titleOf(b: DashboardBlock, tr: Tr): string {
   // No measure here: events comes before the cluster object (its object is the cluster).
   if (b.form === 'events') return tr.t('dashboard.events.title', { cluster: b.clusters.join(', ') });
   if (b.form === 'thread') return tr.t('dashboard.thread.title', { name: raw(b.selection) });
-  if (b.form === 'partitions') return tr.t('dashboard.partitions.title', { name: raw(b.selection) });
-  if (b.form === 'matrix') return tr.t('dashboard.matrix.title');
+  if (b.form === 'partitions') {
+    const name = raw(b.selection);
+    return b.measure && b.window !== 'now' ? tr.t('dashboard.partitions.title.time', { name, measure: tr.t(`dashboard.measure.${b.measure}`) }) : tr.t('dashboard.partitions.title', { name });
+  }
+  if (b.form === 'matrix') return tr.t(b.measure === 'group_topic_delay' ? 'dashboard.matrix.title.time' : 'dashboard.matrix.title');
   if (b.form === 'calendar') return tr.t('dashboard.calendar.title', { measure: tr.t(`dashboard.measure.${b.measure}`), name: raw(b.selection), window: tr.t(`dashboard.window.${b.window}`) });
+  if (b.form === 'saturation') {
+    const lim = saturationLimit(b);
+    if (lim !== 'disk') return tr.t(`dashboard.saturation.title.${lim}`, { cluster: b.clusters.join(', ') });
+  }
+  if (b.form === 'balance') return tr.t('dashboard.balance.title', { cluster: b.clusters.join(', ') });
+  if (b.form === 'quadrant') return tr.t('dashboard.quadrant.title', { objects: plural(tr, b.object), x: tr.t(`dashboard.measure.${b.measure}`), y: tr.t(`dashboard.measure.${b.measure_y}`) });
+  if (b.form === 'waterfall') return tr.t('dashboard.waterfall.title', { measure: tr.t(`dashboard.measure.${b.measure}`), name: raw(b.selection) || b.clusters.join(', ') });
+  if (b.form === 'ranking' || b.form === 'horizon' || b.form === 'beforeafter' || b.form === 'deviation') return tr.t(`dashboard.${b.form}.title`, { measure: tr.t(`dashboard.measure.${b.measure}`), objects: plural(tr, b.object) });
   if (b.form === 'saturation') return tr.t(b.object === 'host' ? 'dashboard.saturation.title.host' : b.object === 'rack' ? 'dashboard.saturation.title.rack' : 'dashboard.saturation.title', { cluster: b.clusters.join(', ') });
   if (b.object === 'cluster') return [tr.t(`dashboard.measure.${b.measure}`), b.clusters.join(', ')].join(tr.t('dashboard.desc.join'));
   if (b.form === 'multiples' || b.form === 'treemap' || b.form === 'topology') return tr.t(`dashboard.${b.form}.title`, { measure: tr.t(`dashboard.measure.${b.measure}`), objects: plural(tr, b.object) });

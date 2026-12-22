@@ -37,6 +37,9 @@ export interface DashboardBlock {
   scale?: 'shared' | 'own';
   /** The form line: the band of the usual (the same hour of the 7 previous days), for one series over 24 h or 7 d. */
   usual?: boolean;
+  /** The form quadrant: the vertical axis (required) and the size of the points (optional), measures of the object. */
+  measure_y?: string;
+  measure_size?: string;
 }
 
 /** A block of the global dashboard that uses a cluster the caller no longer sees: its place, nothing of what it showed. */
@@ -92,7 +95,7 @@ export interface DashboardObject {
   /** Saturation: days before the disk is full on the trend, and when (unix ms). */
   days_left?: number;
   full_at?: number;
-  status?: 'full_in' | 'insufficient_history';
+  status?: 'full_in' | 'insufficient_history' | 'lost' | 'stable';
 }
 
 /** The fil of a topic or a group: production, lecture and lag curves (FlowCurve: `null` = no measure) from `from` (unix s) by `step` s, and its first readers. */
@@ -133,6 +136,18 @@ export interface DashboardPartitions {
   packed?: number;
   /** The identifier of the last partition, when packed (the last run is shorter). */
   last?: number;
+  /** The measure over time (not at once): one row of values per range of partitions. */
+  time?: DashboardPartitionsTime | null;
+}
+
+/** The partitions over time: `values[i]` is the series of the range `ranges[i]`, null for no measure. */
+export interface DashboardPartitionsTime {
+  measure: string;
+  unit: string;
+  from: number;
+  step: number;
+  ranges: { first: number; last: number }[];
+  values: (number | null)[][];
 }
 
 /** The saturation of the disks: `followed` disks have a measure, `calm` of them are not listed (stable or falling). */
@@ -142,6 +157,8 @@ export interface DashboardSaturation {
   days: number;
   followed: number;
   calm: number;
+  /** What is watched: the disk, the retention of a group, the descriptors of a broker, the memory of a machine. */
+  limit?: 'disk' | 'retention' | 'fd' | 'memory';
 }
 
 /** A rack of the form topology: its machines and brokers, in the order of the drawing; `value` is its mean (absent: no measure). */
@@ -211,6 +228,83 @@ export interface DashboardBlockData {
   matrix?: DashboardMatrix;
   /** The form calendar. */
   calendar?: DashboardCalendar;
+  quadrant?: DashboardQuadrant;
+  ranking?: DashboardRanking;
+  beforeafter?: DashboardBeforeAfter;
+  waterfall?: DashboardWaterfall;
+  deviation?: DashboardDeviation;
+  balance?: DashboardBalance;
+  horizon?: DashboardHorizon;
+}
+
+/** The form quadrant: `x`, `y`, `size` are names of measures (size empty when none); `hot` marks a point in trouble. */
+export interface DashboardQuadrant {
+  x: string;
+  y: string;
+  size: string;
+  x_unit: string;
+  y_unit: string;
+  size_unit: string;
+  log_x: boolean;
+  log_y: boolean;
+  median_x: number | null;
+  median_y: number | null;
+  points: { name: string; x: number | null; y: number | null; size: number | null; hot: boolean }[];
+}
+
+/** The form ranking: per object, its rank and its value at each step (null: no measure). `from` and `step` in seconds. */
+export interface DashboardRanking {
+  from: number;
+  step: number;
+  unit: string;
+  rows: { name: string; ranks: (number | null)[]; values: (number | null)[] }[];
+}
+
+/** The form beforeafter: two periods `[from, to]` (Unix seconds); `change` is a ratio (0.25 = +25 %), null for a new object. */
+export interface DashboardBeforeAfter {
+  unit: string;
+  before: [number, number];
+  after: [number, number];
+  rows: { name: string; before: number | null; after: number | null; change: number | null }[];
+  others: number;
+}
+
+/** The form waterfall: from `start` to `end` by the steps of the children of `parent`. */
+export interface DashboardWaterfall {
+  parent: string;
+  /** The object of the steps (topic, broker or group): a step leads to its page. */
+  child: DashboardBlock['object'];
+  unit: string;
+  start: number | null;
+  end: number | null;
+  steps: { name: string; delta: number }[];
+  others: number;
+  others_delta: number;
+}
+
+/** The form deviation: per cell, its value, the band of the usual `lo`..`hi` and its state `s`. `from` and `step` in seconds. */
+export interface DashboardDeviation {
+  from: number;
+  step: number;
+  unit: string;
+  rows: { name: string; cells: { v: number | null; lo: number | null; hi: number | null; s: 'in' | 'above' | 'below' | 'none' }[] }[];
+}
+
+/** The form balance: the brokers by rack around the `mean`; `band` is a fraction (0.2), `off` a ratio to the mean. */
+export interface DashboardBalance {
+  unit: string;
+  mean: number | null;
+  band: number;
+  racks: { name: string; brokers: { id: number; value: number | null; up: boolean; off: number | null }[] }[];
+}
+
+/** The form horizon: one row of values per object, `max` the scale of the bands. `from` and `step` in seconds. */
+export interface DashboardHorizon {
+  from: number;
+  step: number;
+  unit: string;
+  max: number;
+  rows: { name: string; values: (number | null)[] }[];
 }
 
 /** The band of the usual of a curve. */
@@ -227,7 +321,10 @@ export interface DashboardUsual {
 export interface DashboardMatrix {
   groups: { name: string; state: string }[];
   topics: string[];
-  pairs: { g: number; t: number; lag: number; lost: boolean }[];
+  /** `delay` (seconds) is absent when the measure of the block is empty. */
+  pairs: { g: number; t: number; lag: number; lost: boolean; delay?: number | null }[];
+  /** The measure of the block: empty (the lag) or `group_topic_delay`. */
+  measure?: string;
   more_groups: number;
   more_topics: number;
 }
@@ -265,7 +362,7 @@ export const NOTHING_TO_UNDO = 'nothing_to_undo';
 export interface DashboardCatalogue {
   objects: { name: string; count: number; names?: string[] }[];
   measures: { name: string; object: string; unit: string; family: string; series: boolean; agent: '' | 'broker' | 'host'; available: boolean; usual: boolean }[];
-  forms: { name: string; min: DashboardSize; default: DashboardSize; max: DashboardSize; min_objects: number; max_objects: number; sum: boolean; objects: string[]; windows: string[] }[];
+  forms: { name: string; group: 'now' | 'time' | 'compare' | 'structure'; min: DashboardSize; default: DashboardSize; max: DashboardSize; min_objects: number; max_objects: number; sum: boolean; objects: string[]; windows: string[] }[];
   windows: string[];
   max_window: string;
   reduces: string[];
@@ -281,7 +378,7 @@ export interface DraftVerdict {
   min?: number;
   max?: number;
   n?: number;
-  /** Admitted only without a measure: the block is saved with none. */
+  /** True when the form is admitted only without a measure: the preview and the save drop the measure. */
   bare?: boolean;
   /** The reductions under which the form is admitted; `ok` means the list is not empty. */
   reduces: string[];

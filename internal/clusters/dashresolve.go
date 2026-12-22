@@ -28,7 +28,62 @@ func (h *handlers) resolveBlock(ctx context.Context, b dashboard.Block) (names [
 // resolveRender is resolveBlock for the drawing of a block: a name that is listed and has left the topology is not
 // refused, it stays in names and in gone, and a selection that matches nothing now gives no name, without an error.
 func (h *handlers) resolveRender(ctx context.Context, b dashboard.Block) (names []string, gone map[string]bool, known bool, err error) {
-	return h.resolveFor(ctx, b, true)
+	names, gone, known, err = h.resolveFor(ctx, b, true)
+	if err != nil || !known || b.Object != dashboard.ObjGroup || b.Measure != groupTopicDelay || !pairForm(b.Form) || len(names) == 0 {
+		return names, gone, known, err
+	}
+	c, ok := h.reg.Get(b.Clusters[0])
+	m, mok := dashboard.MeasureByName(b.Measure)
+	if !ok || !mok || c.coll == nil {
+		return names, gone, known, nil
+	}
+	pairs, err := h.worstPairs(ctx, c, m, names)
+	if err != nil {
+		return nil, nil, true, fmt.Errorf("%w (cluster %s)", err, c.Cfg.ID)
+	}
+	return pairs, nil, true, nil
+}
+
+// maxPairs is the number of group|topic pairs a drawing of the delay in time keeps.
+const maxPairs = 10
+
+// pairForm says if a form draws one series per name, so a group is unfolded into its group|topic pairs; the matrix and
+// the other forms keep the groups.
+func pairForm(f string) bool {
+	switch f {
+	case "line", "heat", "multiples", "ranking", "beforeafter", "deviation", "horizon":
+		return true
+	}
+	return false
+}
+
+// worstPairs unfolds the groups into their group|topic pairs and keeps the maxPairs with the largest last value, a pair
+// with no value left out, ties broken by name.
+func (h *handlers) worstPairs(ctx context.Context, c *Cluster, m dashboard.Measure, groups []string) ([]string, error) {
+	var keys []string
+	for g, topics := range groupTopics(c, groups) {
+		for _, t := range topics {
+			keys = append(keys, g+"|"+t)
+		}
+	}
+	vals, err := h.latestOf(ctx, c, m, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(vals))
+	for k := range vals {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if vals[out[i]] != vals[out[j]] {
+			return vals[out[i]] > vals[out[j]]
+		}
+		return out[i] < out[j]
+	})
+	if len(out) > maxPairs {
+		out = out[:maxPairs]
+	}
+	return out, nil
 }
 
 func (h *handlers) resolveFor(ctx context.Context, b dashboard.Block, render bool) (names []string, gone map[string]bool, known bool, err error) {

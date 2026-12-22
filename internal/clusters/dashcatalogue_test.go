@@ -171,7 +171,7 @@ func TestCatalogueNamesAndReach(t *testing.T) {
 	if got := a.form("treemap").Objects; !slices.Equal(got, []string{"topic"}) {
 		t.Errorf("treemap objects: %v", got)
 	}
-	if p := a.form("partitions"); !slices.Equal(p.Objects, []string{"topic"}) || !slices.Equal(p.Windows, []string{"now"}) {
+	if p := a.form("partitions"); !slices.Equal(p.Objects, []string{"topic"}) || !slices.Equal(p.Windows, []string{"now", "6h", "24h", "72h", "7d", "15d"}) {
 		t.Errorf("partitions: %+v", p)
 	}
 	if c := a.form("calendar"); slices.Contains(c.Windows, "now") || len(c.Windows) == 0 {

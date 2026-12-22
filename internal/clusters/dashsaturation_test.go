@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"koncierge/internal/collector"
+	"koncierge/internal/diag"
 	"koncierge/internal/hostmetrics"
 )
 
@@ -190,5 +191,103 @@ func TestDashSaturationCalmRackHasNoRow(t *testing.T) {
 	d := r.satBlockOf("r1", "rack", map[string]any{"mode": "names", "names": []string{"dc-b"}})
 	if a := d.Saturation; a.Followed != 1 || a.Calm != 1 || len(d.Objects) != 0 {
 		t.Errorf("%+v %+v", a, d.Objects)
+	}
+}
+
+func TestDashSaturationGroupsListTheRetentionThatReachesThem(t *testing.T) {
+	r, groups := retardRig(t)
+	names := []string{"ledger-writer", "search-indexer", "reindex-nightly", "pricing-feed", "burst-consumer", "session-export", "legacy-importer", "notifier"}
+	d := r.satBlockOf("g1", "group", map[string]any{"mode": "names", "names": names})
+	a := d.Saturation
+	if a.Limit != "retention" || a.Followed != len(names) {
+		t.Fatalf("%+v", a)
+	}
+	rows := map[string]dataObject{}
+	for _, o := range d.Objects {
+		rows[o.Name] = o
+	}
+	want := 0
+	for _, n := range names {
+		left := groups[n].RetentionLeft
+		o, listed := rows[n]
+		switch {
+		case left == nil, left.Ms == nil && !left.Lost && left.Reason != diag.RetentionAgeUnknown:
+			if listed {
+				t.Errorf("%s has nothing to say: %+v", n, o)
+			}
+			continue
+		case left.Lost:
+			if o.Status != "lost" {
+				t.Errorf("%s: %+v", n, o)
+			}
+		case left.Ms != nil:
+			if o.Status != "full_in" || o.DaysLeft == nil || *o.DaysLeft != float64(*left.Ms)/86400000 || o.Of != left.Topic {
+				t.Errorf("%s: %+v", n, o)
+			}
+		default:
+			if o.Status != "insufficient_history" || o.DaysLeft != nil {
+				t.Errorf("%s: %+v", n, o)
+			}
+		}
+		want++
+	}
+	if want == 0 {
+		t.Fatal("the preset has no group that the retention reaches: the test says nothing")
+	}
+	if len(d.Objects) != want || a.Calm != len(names)-want {
+		t.Errorf("rows %d want %d, calm %d", len(d.Objects), want, a.Calm)
+	}
+	seenOther := false
+	for _, o := range d.Objects {
+		if o.Status == "lost" && seenOther {
+			t.Errorf("lost comes first: %+v", d.Objects)
+		}
+		seenOther = seenOther || o.Status != "lost"
+	}
+}
+
+func TestDashSaturationFileDescriptorsProjectToOne(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(3)
+	d24 := 24 * time.Hour
+	r.fills(collector.KindBrokerMetric, "1|fd_used_ratio", 7*d24, 0.60, 0.10) // full in 4 days
+	r.fills(collector.KindBrokerMetric, "2|fd_used_ratio", 7*d24, 0.50, 0.20) // full in 2.5 days
+	r.fills(collector.KindBrokerMetric, "3|fd_used_ratio", 7*d24, 0.30, 0)    // steady
+	r.fills(collector.KindBrokerMetric, "4|fd_used_ratio", d24/2, 0.30, 0.1)  // half a day of readings
+	raw := r.rawData("f1", map[string]any{"form": "saturation", "clusters": []string{"demo"}, "object": "broker",
+		"measure": "broker_fd_used_ratio", "selection": map[string]any{"mode": "names", "names": []string{"1", "2", "3", "4"}}, "window": "now"})
+	var d blockData
+	if err := json.Unmarshal([]byte(raw), &d); err != nil || d.Saturation == nil {
+		t.Fatalf("answer %s: %v", raw, err)
+	}
+	var order []string
+	for _, o := range d.Objects {
+		order = append(order, o.Name+":"+o.Status)
+	}
+	if d.Saturation.Limit != "fd" || len(order) != 4 || order[0] != "2:full_in" || order[1] != "1:full_in" ||
+		order[2] != "4:insufficient_history" || order[3] != "3:stable" {
+		t.Fatalf("%+v %v", d.Saturation, order)
+	}
+	if o := d.Objects[0]; o.DaysLeft == nil || *o.DaysLeft < 2 || *o.DaysLeft > 3 || o.Share == nil || *o.Share > 1 {
+		t.Errorf("%+v", o)
+	}
+	if a := d.Saturation; a.Followed != 4 || a.Calm != 1 {
+		t.Errorf("%+v", a)
+	}
+}
+
+func TestDashSaturationMemoryOfAMachine(t *testing.T) {
+	r := rigWith(t, agentsYAML)
+	r.runAgents(3)
+	r.fills(collector.KindHostMetric, collector.HostSeriesKey("kafka-b", hostmetrics.Key{Metric: collector.HostMemoryUsed}), 72*time.Hour, 0.80, 0.15)
+	raw := r.rawData("m1", map[string]any{"form": "saturation", "clusters": []string{"demo"}, "object": "host",
+		"measure": "host_memory_used_ratio", "selection": map[string]any{"mode": "names", "names": []string{"kafka-b"}}, "window": "now"})
+	var d blockData
+	if err := json.Unmarshal([]byte(raw), &d); err != nil || d.Saturation == nil {
+		t.Fatalf("answer %s: %v", raw, err)
+	}
+	if d.Saturation.Limit != "memory" || len(d.Objects) != 1 || d.Objects[0].Name != "kafka-b" || d.Objects[0].Status != "full_in" ||
+		d.Objects[0].DaysLeft == nil || *d.Objects[0].DaysLeft > 2 {
+		t.Errorf("%+v %+v", d.Saturation, d.Objects)
 	}
 }

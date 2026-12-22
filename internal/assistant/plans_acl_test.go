@@ -373,6 +373,7 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 		"message_drafts":       `{}`, "message_sends": `{}`, "message_prepare": `{"template":"incident","cluster":"atelier","object":"billing"}`,
 		"versions": `{"cluster":"atelier","from":"-168h"}`, "restart_ready": `{"cluster":"atelier","broker":1}`, "leadership_away": `{"cluster":"atelier"}`, "cleanup_candidates": `{"cluster":"atelier"}`,
 		"config_checks": `{"cluster":"atelier"}`, "morning_check": `{}`,
+		"check_cluster": `{"step":"addresses","cluster":{"bootstrap":["127.0.0.1:1"]}}`, "add_cluster": `{"cluster":{"name":"x","sim":"small"}}`,
 		"plan_demote": `{"cluster":"atelier","brokers":[1]}`, "plan_demote_back": `{"cluster":"atelier","job":1,"ready_only":true}`,
 		"message_reading": `{"cluster":"atelier","topic":"orders","mode":"last"}`,
 		// The dashboard, in the order of the catalogue: set_block makes s1, the gestures use it, undo puts it back.
@@ -393,6 +394,9 @@ func TestTheAssistantNeverTouchesScram(t *testing.T) {
 				t.Errorf("%s fails for another reason than the missing bench: %v", tool.Name, err)
 			}
 			continue
+		}
+		if err != nil && (tool.Name == "check_cluster" || tool.Name == "add_cluster") && strings.Contains(err.Error(), "super administrator") {
+			continue // for a super administrator only
 		}
 		if err != nil && tool.Name == "streams_app" && strings.Contains(err.Error(), "not a Kafka Streams application") {
 			continue // the bench has no Streams application

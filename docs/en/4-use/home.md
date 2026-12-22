@@ -2,6 +2,8 @@
 
 This page answers: which of my clusters needs me first, and what do I do next?
 
+With no cluster at all, the home shows a super administrator the two doors of the [assistant](../2-install/add-a-cluster.md): the simulated cluster or their own.
+
 ## What it shows
 
 ![The cluster fleet: the summary band, the health over 24 hours, a tile per cluster and the points of attention](../../assets/home.png)

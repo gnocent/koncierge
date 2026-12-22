@@ -432,3 +432,30 @@ test('groups with a measure chosen: the form matrix is offered (not greyed) and 
   await expect(page.getByTestId('dashboard-block')).toHaveCount(1);
   await expect(page.getByTestId('dashboard-block')).toHaveAttribute('data-form', 'matrix');
 });
+
+test('the gallery is shown in its four families; the quadrant opens its two lines (vertical axis, size) and a greyed form says why', async ({ page }) => {
+  await page.goto(`/c/${BOARD}/dashboard`);
+  await page.getByTestId('dashboard-add-block').click();
+  const sheet = page.getByTestId('block-editor');
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId('editor-object-pick-topic').click();
+  await sheet.getByTestId('editor-selection-pick-top').click();
+  await sheet.getByTestId('editor-measure-pick-topic_rate').click();
+  await sheet.getByTestId('editor-window-pick-now').click();
+
+  const gallery = sheet.getByTestId('editor-form');
+  for (const g of ['now', 'time', 'compare', 'structure']) await expect(gallery.getByTestId(`editor-form-group-${g}`)).toBeVisible();
+
+  const greyed = gallery.locator('[role=radio][aria-disabled=true]').first();
+  await expect(greyed).toBeVisible();
+  const why = await greyed.getAttribute('aria-describedby');
+  expect(why).toBeTruthy();
+  await expect(page.locator(`[id="${why}"]`)).not.toHaveText('');
+
+  await gallery.getByTestId('editor-form-quadrant').click();
+  const options = sheet.getByTestId('editor-quadrant');
+  await expect(options).toBeVisible();
+  await expect(options.locator('h4')).toHaveCount(2);
+  await expect(options.locator('[data-testid^=editor-measure-y-pick-]').first()).toBeVisible();
+  await expect(options.getByTestId('editor-measure-size-none')).toBeVisible();
+});

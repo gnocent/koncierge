@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"koncierge/internal/api"
@@ -92,6 +93,143 @@ type blockData struct {
 	Partitions *partitionsData `json:"partitions,omitempty"`
 	Matrix     *matrixData     `json:"matrix,omitempty"`
 	Calendar   *calendarData   `json:"calendar,omitempty"`
+	// The answers of the seven cross-cutting forms.
+	Quadrant    *quadrantData    `json:"quadrant,omitempty"`
+	Ranking     *rankingData     `json:"ranking,omitempty"`
+	BeforeAfter *beforeAfterData `json:"beforeafter,omitempty"`
+	Waterfall   *waterfallData   `json:"waterfall,omitempty"`
+	Deviation   *deviationData   `json:"deviation,omitempty"`
+	Balance     *balanceData     `json:"balance,omitempty"`
+	Horizon     *horizonData     `json:"horizon,omitempty"`
+}
+
+// quadrantData is the answer of the form quadrant: x, y and size name measures; from and step of the other forms are in
+// Unix seconds.
+type quadrantData struct {
+	X        string          `json:"x"`
+	Y        string          `json:"y"`
+	Size     string          `json:"size"`
+	XUnit    string          `json:"x_unit"`
+	YUnit    string          `json:"y_unit"`
+	SizeUnit string          `json:"size_unit"`
+	LogX     bool            `json:"log_x"`
+	LogY     bool            `json:"log_y"`
+	MedianX  float64         `json:"median_x"`
+	MedianY  float64         `json:"median_y"`
+	Points   []quadrantPoint `json:"points"`
+}
+
+type quadrantPoint struct {
+	Name string   `json:"name"`
+	X    *float64 `json:"x"`
+	Y    *float64 `json:"y"`
+	Size *float64 `json:"size"`
+	Hot  bool     `json:"hot"`
+}
+
+// rankingData is the answer of the form ranking: per object its rank and its value at each step.
+type rankingData struct {
+	From int64        `json:"from"`
+	Step int64        `json:"step"`
+	Unit string       `json:"unit"`
+	Rows []rankingRow `json:"rows"`
+}
+
+type rankingRow struct {
+	Name   string     `json:"name"`
+	Ranks  []*int     `json:"ranks"`
+	Values []*float64 `json:"values"`
+}
+
+// beforeAfterData is the answer of the form beforeafter: two periods [from, to] (Unix seconds); change is a ratio (0.25
+// is + 25 %), null for a new object.
+type beforeAfterData struct {
+	Unit   string           `json:"unit"`
+	Before [2]int64         `json:"before"`
+	After  [2]int64         `json:"after"`
+	Rows   []beforeAfterRow `json:"rows"`
+	Others int              `json:"others"`
+}
+
+type beforeAfterRow struct {
+	Name   string   `json:"name"`
+	Before *float64 `json:"before"`
+	After  *float64 `json:"after"`
+	Change *float64 `json:"change"`
+}
+
+// waterfallData is the answer of the form waterfall: a parent going from start to end by the steps of its children.
+type waterfallData struct {
+	Parent      string          `json:"parent"`
+	Child       string          `json:"child"` // the object of the steps (topic, broker, group): where a step leads
+	Unit        string          `json:"unit"`
+	Start       *float64        `json:"start"` // null: no child has a point in the first hour (a cluster younger than the window)
+	End         *float64        `json:"end"`
+	Steps       []waterfallStep `json:"steps"`
+	Others      int             `json:"others"`
+	OthersDelta float64         `json:"others_delta"`
+}
+
+type waterfallStep struct {
+	Name  string  `json:"name"`
+	Delta float64 `json:"delta"`
+}
+
+// deviationData is the answer of the form deviation: per object and step a value, the usual band and where it stands.
+type deviationData struct {
+	From int64          `json:"from"`
+	Step int64          `json:"step"`
+	Unit string         `json:"unit"`
+	Rows []deviationRow `json:"rows"`
+}
+
+type deviationRow struct {
+	Name  string          `json:"name"`
+	Cells []deviationCell `json:"cells"`
+}
+
+// deviationCell: S is in, above, below or none.
+type deviationCell struct {
+	V  *float64 `json:"v"`
+	Lo *float64 `json:"lo"`
+	Hi *float64 `json:"hi"`
+	S  string   `json:"s"`
+}
+
+// balanceData is the answer of the form balance: the brokers by rack around the mean; band is a fraction (0.2), off a
+// ratio to the mean.
+type balanceData struct {
+	Unit  string        `json:"unit"`
+	Mean  float64       `json:"mean"`
+	Band  float64       `json:"band"`
+	Racks []balanceRack `json:"racks"`
+}
+
+type balanceRack struct {
+	Name    string          `json:"name"`
+	Brokers []balanceBroker `json:"brokers"`
+}
+
+type balanceBroker struct {
+	ID    int      `json:"id"`
+	Value *float64 `json:"value"`
+	Up    bool     `json:"up"`
+	Off   *float64 `json:"off"`
+}
+
+// horizonData is the answer of the form horizon: one row of values per object, max the highest of their values (the page draws
+// each row from zero to its own peak, written at its end).
+type horizonData struct {
+	From int64        `json:"from"`
+	Step int64        `json:"step"`
+	Unit string       `json:"unit"`
+	Max  float64      `json:"max"`
+	Rows []horizonRow `json:"rows"`
+}
+
+type horizonRow struct {
+	Name   string     `json:"name"`
+	Values []*float64 `json:"values"`
 }
 
 // usualBandData is the usual band of a series: per point of the curve its low and high bounds (null where unknown), for
@@ -117,6 +255,22 @@ type partitionsData struct {
 	Packed int            `json:"packed,omitempty"`
 	// Last is the identifier of the last partition when packed (the last run is shorter).
 	Last int `json:"last,omitempty"`
+	// Time is the measure of the partitions in time (not "now"): the values of each run of partitions at each step.
+	Time *partitionsTime `json:"time,omitempty"`
+}
+
+type partitionsTime struct {
+	Measure string         `json:"measure"`
+	Unit    string         `json:"unit"`
+	From    int64          `json:"from"`
+	Step    int64          `json:"step"`
+	Ranges  []partitionRun `json:"ranges"`
+	Values  [][]*float64   `json:"values"`
+}
+
+type partitionRun struct {
+	First int `json:"first"`
+	Last  int `json:"last"`
 }
 
 type partitionRow struct {
@@ -132,6 +286,8 @@ type matrixData struct {
 	Pairs      []matrixPair  `json:"pairs"`
 	MoreGroups int           `json:"more_groups"`
 	MoreTopics int           `json:"more_topics"`
+	// Measure is the measure of the pairs (empty: the lag, a pair then has no delay).
+	Measure string `json:"measure,omitempty"`
 }
 
 type matrixGroup struct {
@@ -144,6 +300,8 @@ type matrixPair struct {
 	T    int   `json:"t"`
 	Lag  int64 `json:"lag"`
 	Lost bool  `json:"lost"`
+	// Delay is the delay in seconds, absent when the matrix has no measure.
+	Delay *float64 `json:"delay,omitempty"`
 }
 
 // calendarData is the answer of the form calendar: from (Unix seconds), one label per day and 24 hourly cells per day (null
@@ -321,7 +479,8 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		out.At = m.At
 	}
 	switch b.Form {
-	case "indicator", "line", "bars", "flow", "heat", "multiples", "treemap", "topology", "thread", "events", "saturation", "partitions", "matrix", "calendar":
+	case "indicator", "line", "bars", "flow", "heat", "multiples", "treemap", "topology", "thread", "events", "saturation", "partitions", "matrix", "calendar",
+		"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon":
 	default:
 		return out, notYet("the form " + b.Form)
 	}
@@ -340,6 +499,20 @@ func (h *handlers) plainBlockData(ctx context.Context, b dashboard.Block, see bo
 		return h.matrixData(ctx, c, b, see, out)
 	case "calendar":
 		return h.calendarData(ctx, c, b, see, out)
+	case "quadrant":
+		return h.dashQuadrant(ctx, c, b, see, out)
+	case "ranking":
+		return h.dashRanking(ctx, c, b, see, out)
+	case "beforeafter":
+		return h.dashBeforeAfter(ctx, c, b, see, out)
+	case "waterfall":
+		return h.dashWaterfall(ctx, c, b, see, out)
+	case "deviation":
+		return h.dashDeviation(ctx, c, b, see, out)
+	case "balance":
+		return h.dashBalance(ctx, c, b, see, out)
+	case "horizon":
+		return h.dashHorizon(ctx, c, b, see, out)
 	}
 	if cm, ok := dashboard.MeasureByName(b.Measure); b.Object == dashboard.ObjCluster && !(ok && cm.Series) {
 		if b.Form != "indicator" {
@@ -643,11 +816,20 @@ func memberKeys(c *Cluster, m dashboard.Measure, names []string) (string, map[st
 			out[t] = keys
 		}
 		return m.Kind, out
-	case m.SumPairs:
+	case m.SumPairs || m.Name == groupTopicDelay:
 		if c.coll == nil {
 			return "", out
 		}
-		for g, topics := range groupTopics(c, names) {
+		var groups []string
+		for _, n := range names {
+			if m.Name == groupTopicDelay && strings.Contains(n, "|") {
+				// a pair "group|topic" (cut at the last "|") is its own series, with no unfolding
+				out[n] = []string{seriesKey(m, n)}
+				continue
+			}
+			groups = append(groups, n)
+		}
+		for g, topics := range groupTopics(c, groups) {
 			for _, t := range topics {
 				out[g] = append(out[g], seriesKey(m, g+"|"+t))
 			}

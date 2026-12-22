@@ -274,11 +274,15 @@ func TestDashboardReaderWrites(t *testing.T) {
 	}
 }
 
-// The forms thread, events and saturation: a valid call is placed (a measure sent anyway is dropped), a faulty one is refused with the message of the catalogue.
+// The forms thread, events and saturation: a valid call is placed (a measure sent anyway is dropped for thread and events), a faulty one is refused with the message of the catalogue.
 func TestDashboardThreadEventsSaturation(t *testing.T) {
 	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
 	blk := func(form, object, sel, window string) string {
-		return `{"board":"demo","block":{"form":"` + form + `","clusters":["demo"],"object":"` + object + `","selection":` + sel + `,"measure":"topic_bytes_in","reduce":"each","window":"` + window + `"}}`
+		m := `"measure":"topic_bytes_in",` // saturation takes its own measures now: none is sent for it
+		if form == "saturation" {
+			m = ""
+		}
+		return `{"board":"demo","block":{"form":"` + form + `","clusters":["demo"],"object":"` + object + `","selection":` + sel + `,` + m + `"reduce":"each","window":"` + window + `"}}`
 	}
 	one := `{"mode":"names","names":["orders"]}`
 	all := `{"mode":"all"}`
@@ -496,14 +500,19 @@ func TestDashboardSetSchemaNewForms(t *testing.T) {
 	if top["block"].(map[string]any)["properties"].(map[string]any)["usual"] == nil {
 		t.Error("no usual field")
 	}
+	for _, k := range []string{"measure_y", "measure_size"} {
+		if top["block"].(map[string]any)["properties"].(map[string]any)[k] == nil {
+			t.Errorf("no %s field", k)
+		}
+	}
 	forms := top["block"].(map[string]any)["properties"].(map[string]any)["form"].(map[string]any)["enum"].([]string)
-	for _, f := range []string{"partitions", "matrix", "calendar"} {
+	for _, f := range []string{"partitions", "matrix", "calendar", "quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon"} {
 		if !slices.Contains(forms, f) {
 			t.Errorf("form %s not offered", f)
 		}
 	}
 	d := dashboardSetDescription()
-	for _, w := range []string{"partitions is", "matrix is", "calendar is", "usual: true", "dry_run: true", "Measures by family", "lag: group_lag"} {
+	for _, w := range []string{"partitions is", "matrix is", "calendar is", "quadrant puts", "ranking is", "beforeafter is", "waterfall is", "deviation is", "balance is", "horizon is", "usual: true", "dry_run: true", "Measures by family", "lag: group_lag"} {
 		if !strings.Contains(d, w) {
 			t.Errorf("description lacks %q", w)
 		}

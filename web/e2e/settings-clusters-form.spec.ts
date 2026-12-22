@@ -220,45 +220,12 @@ test('an approval family is a block that is ticked, and the guard bounds are num
   await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
 });
 
-test('a cluster is added (its form opens, the identifier and a broker are asked, the server accepts it) then removed, and nothing is saved', async ({ page }) => {
+test('« + Ajouter » opens the assistant « Ajouter un cluster » instead of an empty item of the editor, and nothing is drafted or saved', async ({ page }) => {
   await login(page, 'supa');
   await open(page);
   const before = (await overview(page)).saved;
-  const n = (await clusters(page)).length;
   await page.getByTestId('settings-cluster-add').click();
-  const form = page.getByTestId(`settings-cluster:[${n}]`);
-  await expect(form).toBeVisible();
-  // No identifier and no broker: both are said, and the diff is off.
-  await expect(page.getByTestId('settings-form-errors')).toContainText('erreurs');
-  await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
-  // An identifier that another cluster has is said at once.
-  await page.getByTestId(`settings-field:[${n}].id`).fill('closed');
-  await expect(form.getByTestId('settings-field-error').first()).toContainText('déjà');
-  await page.getByTestId(`settings-field:[${n}].id`).fill('e2e-new');
-  await page.getByTestId(`settings-field:[${n}].name`).fill('Un cluster dont le nom est très long, pour voir la carte le couper : e2e');
-  await page.getByTestId(`settings-add:[${n}].bootstrap`).click();
-  await page.getByTestId(`settings-field:[${n}].bootstrap[0]`).fill('e2e-kafka.invalid:9093');
-  await expect(page.getByTestId('settings-form-errors')).toHaveCount(0);
-
-  // The server takes what the form writes, and the diff shows the new cluster.
-  await page.getByTestId('settings-form-diff').click();
-  await expect(page.getByTestId('settings-valid')).toBeVisible();
-  await expect(page.getByTestId('settings-diff')).toContainText('id: e2e-new');
-  await expect(page.getByTestId('settings-diff')).toContainText('e2e-kafka.invalid:9093');
-  await page.getByRole('button', { name: 'Retour au formulaire' }).click();
-
-  // On the cards: one more, the long name cut with the whole of it on hover.
-  await page.getByTestId('settings-cluster-back').click();
-  await expect(page.locator('[data-testid^="settings-cluster-card:"]')).toHaveCount(n + 1);
-  await expect(card(page, 'e2e-new')).toContainText('e2e-kafka.invalid:9093');
-  await expect(card(page, 'e2e-new').locator('.nm')).toHaveAttribute('title', /très long/);
-  await expect(page.getByTestId('settings-form-diff')).toBeEnabled();
-
-  // Removed: back to the saved list, nothing to see.
-  await openCluster(page, 'e2e-new');
-  await page.getByTestId('settings-cluster-remove').click();
-  await expect(page.locator('[data-testid^="settings-cluster-card:"]')).toHaveCount(n);
-  await expect(card(page, 'e2e-new')).toHaveCount(0);
-  await expect(page.getByTestId('settings-form-diff')).toBeDisabled();
+  await expect(page).toHaveURL(/\/clusters\/new$/);
+  await expect(page.getByTestId('wizard-page')).toBeVisible();
   expect((await overview(page)).saved).toBe(before);
 });

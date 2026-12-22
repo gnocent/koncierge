@@ -10,6 +10,7 @@
 //   mail receiver    base + 55   (compose-smtp.ts: a real SMTP receiver on 127.0.0.1 only, nothing leaves the machine)
 //   oidc server      base + 56   (oidc-server.ts: a second server, in oidc mode, that login-oidc-real.spec.ts starts)
 //   fake provider    base + 57   (oidc-server.ts: the fake identity provider of the recette, recette/oidc-faux, that the same spec starts)
+//   empty server     base + 58   (empty-server.ts: a second server with no cluster, that assistant-doors.spec.ts starts and that restarts itself after an add)
 // Not ports of the suite, left as they are: 127.0.0.1:1 (the cluster `closed`, an address that must stay unreachable),
 // and the ports inside the strings of the tests (jdbc:postgresql://…:5432, kafka-dc3-12…:9093), which nothing listens on.
 const raw = process.env.KONCIERGE_E2E_PORT_BASE ?? '18094';
@@ -26,4 +27,5 @@ export const composePort = portBase + 54;
 export const smtpPort = portBase + 55;
 export const oidcPort = portBase + 56;
 export const idpPort = portBase + 57;
+export const emptyPort = portBase + 58;
 export const baseURL = `http://127.0.0.1:${serverPort}`;

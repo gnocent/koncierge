@@ -10,7 +10,7 @@ koncierge serve -config koncierge.example.yaml
 ```
 
 It listens on `127.0.0.1:8090` in `local` mode. The first operator is `admin`; its password comes from the environment variable
-`KONCIERGE_BOOTSTRAP_PASSWORD` at the first start. Open the address and sign in.
+`KONCIERGE_BOOTSTRAP_PASSWORD` at the first start. Open the address and sign in. With no cluster configured, the home offers the assistant [add a cluster](add-a-cluster.md): a simulated cluster in one click, or your own.
 
 ## The commands
 
@@ -30,7 +30,7 @@ koncierge user add alice -role reader -cluster prod=operator
 
 ## Authentication modes
 
-- `none`: for a trial; everyone is an operator. Koncierge refuses to start when the listen address is not local (`127.0.0.1`, `::1`,
+- `none`: for a trial; everyone is an operator, and a super administrator when Koncierge listens on a local address. Koncierge refuses to start when the listen address is not local (`127.0.0.1`, `::1`,
   `localhost`), unless `auth.allow_unauthenticated_network: true`, which starts with a warning.
 - `local`: accounts in Koncierge's database.
 - `ldap`: a directory; groups give the roles.

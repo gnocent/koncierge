@@ -644,6 +644,8 @@ func TestUsualRateOrValueByKind(t *testing.T) {
 		collector.KindGroupCommit: true,
 		collector.KindGroupLag:    false,
 		collector.KindGroupTotal:  false,
+		collector.KindGroupBehind: false,
+		collector.KindBrokerEst:   true,
 	} {
 		if got, ok := usualIsRate(kind, ""); !ok || got != rate {
 			t.Errorf("usualIsRate(%q) = %v, %v; want %v, true", kind, got, ok, rate)
@@ -697,5 +699,11 @@ func TestUsualGivesTheSecondSmallestAndSecondLargestMeanOfTheDays(t *testing.T) 
 		if u.Days != tc.days || u.Known != tc.known || !usualNear(u.Lo, tc.lo) || !usualNear(u.Hi, tc.hi) {
 			t.Errorf("without %v: usual = %+v, want %d days, known %v, lo %v, hi %v", tc.skip, u, tc.days, tc.known, tc.lo, tc.hi)
 		}
+	}
+}
+
+func TestUsualIsAGaugeForAGroupPairBehind(t *testing.T) {
+	if rate, ok := usualIsRate(collector.KindGroupPairBehind, "g|t"); !ok || rate {
+		t.Errorf("usualIsRate = %v, %v; want a gauge", rate, ok)
 	}
 }

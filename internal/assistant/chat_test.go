@@ -478,6 +478,10 @@ func TestChatDashboardChangeWithoutACall(t *testing.T) {
 	}{
 		{"on the page of the dashboard", `{"messages":[{"role":"user","content":"une courbe du disque"}],"page":"/c/demo/dashboard"}`, []string{"C'est ajouté.", "Rien n'était écrit."}, "Rien n'était écrit."},
 		{"on the global dashboard", `{"messages":[{"role":"user","content":"x"}],"page":"/dashboard?x=1"}`, []string{"Block added.", "ok"}, "ok"},
+		{"a block said placed", `{"messages":[{"role":"user","content":"le fil des paiements"}],"page":"/c/demo/dashboard"}`, []string{"Le fil des paiements est posé sous les deux blocs.", "ok"}, "ok"},
+		{"a size said reached", `{"messages":[{"role":"user","content":"plus grand"}],"page":"/c/demo/dashboard"}`, []string{"Le fil fait maintenant toute la largeur.", "ok"}, "ok"},
+		{"a height said reached", `{"messages":[{"role":"user","content":"même hauteur"}],"page":"/c/demo/dashboard"}`, []string{"L'état du cluster passe en hauteur 3, aligné avec le classement.", "ok"}, "ok"},
+		{"a size in cells", `{"messages":[{"role":"user","content":"bigger"}],"page":"/dashboard"}`, []string{"The thread is now 12×4.", "ok"}, "ok"},
 		{"named in the conversation", `{"messages":[` + talk + `],"page":"/c/demo/topics"}`, []string{"Je l'ai ajoutée.", "ok"}, "ok"},
 		{"told once only", `{"messages":[{"role":"user","content":"x"}],"page":"/dashboard"}`, []string{"C'est ajouté.", "C'est ajouté."}, "C'est ajouté."},
 		{"no change worded", `{"messages":[{"role":"user","content":"x"}],"page":"/c/demo/dashboard"}`, []string{"Le retard est le nombre de messages à lire."}, "Le retard"},
@@ -504,6 +508,30 @@ func TestChatDashboardChangeWithoutACall(t *testing.T) {
 			if said["role"] != "assistant" || said["content"] != c.answers[0] || told["role"] != "user" || told["content"] != dashboardNudge {
 				t.Errorf("%s: last messages %v, %v", c.name, said, told)
 			}
+		}
+	}
+}
+
+func TestChatCallsLeftInTheText(t *testing.T) {
+	b := newBench(t, "clusters:\n  - id: demo\n    sim: small\n")
+	fake := &fakeLLM{}
+	srv := b.chatServer(fake.serve(t))
+	const leaked = "Je regarde d'abord.\n<function=dashboard_read>\n</function>\n</tool_call>"
+	for _, c := range []struct {
+		name    string
+		answers []string
+		want    string
+		rounds  int
+	}{
+		{"asked again", []string{leaked, "Voici."}, "Voici.", 2},
+		{"once only", []string{leaked, leaked}, "Je regarde", 2},
+		{"a tag of another kind", []string{"Le champ <function> est vide."}, "Le champ", 1},
+	} {
+		fake.requests = nil
+		fake.script = func(msgs []map[string]any) (int, string) { return 200, say(c.answers[len(fake.requests)-1]) }
+		code, ans, raw := ask(t, srv, `{"messages":[{"role":"user","content":"quels topics ?"}],"page":"/c/demo/topics"}`)
+		if code != 200 || !strings.HasPrefix(ans.Reply, c.want) || ans.Rounds != c.rounds {
+			t.Errorf("%s: %d %s", c.name, code, raw)
 		}
 	}
 }

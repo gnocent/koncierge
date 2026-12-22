@@ -28,6 +28,9 @@ type Block struct {
 	Window   string    `json:"window"`          // now|1h|6h|24h|72h|7d|15d
 	Scale    string    `json:"scale,omitempty"` // multiples only: shared (default, empty) or own
 	Usual    bool      `json:"usual,omitempty"` // line only: draws the usual range of the one series (24h or 7d)
+
+	MeasureY    string `json:"measure_y,omitempty"`    // quadrant only: the measure of the vertical axis (Measure is the horizontal one)
+	MeasureSize string `json:"measure_size,omitempty"` // quadrant only: the measure of the size of the points, optional
 }
 
 // Selection says which objects a block is about.

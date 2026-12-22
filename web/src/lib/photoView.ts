@@ -48,7 +48,7 @@ const VIEWS: Record<string, View> = {
 };
 
 /** The routes that are not photographed: no cluster, or what leads to the accounts, the settings and the mail itself. */
-export const NOT_PHOTOGRAPHED = ['login', 'settings', 'audit', 'konciergeHealth', 'konciergeRights', 'courriers', 'notfound'] as const;
+export const NOT_PHOTOGRAPHED = ['login', 'settings', 'newCluster', 'audit', 'konciergeHealth', 'konciergeRights', 'courriers', 'notfound'] as const;
 export const PHOTOGRAPHED = Object.keys(VIEWS);
 
 const MAX_TITLE = 200;

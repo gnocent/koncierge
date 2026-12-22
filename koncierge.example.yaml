@@ -19,7 +19,7 @@ server:
   data_dir: data
   # The one folder (an absolute path, which must exist) that the files of secrets
   # and certificates may be under, for the settings kept in the database. Optional;
-  # read from this file only.
+  # read from this file only. Empty: <data_dir>/secrets, created (mode 0700) at start.
   # secrets_dir: /etc/koncierge/secrets
   # Over anything but a loopback address, passwords travel in clear without
   # this block.

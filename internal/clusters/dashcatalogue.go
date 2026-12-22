@@ -37,6 +37,8 @@ type catalogueForm struct {
 	MinObjects int           `json:"min_objects"`
 	MaxObjects int           `json:"max_objects"`
 	Sum        bool          `json:"sum"`
+	// Group is the family of the menu: now, time, compare or structure.
+	Group string `json:"group"`
 	// Objects and Windows are those under which the form can be admitted (see formReach).
 	Objects []string `json:"objects"`
 	Windows []string `json:"windows"`
@@ -117,7 +119,7 @@ func (h *handlers) dashboardCatalogue(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, f := range dashboard.Forms {
 		objs, wins := formReach(f.Name)
-		out.Forms = append(out.Forms, catalogueForm{f.Name, dashboardSize(f.Min), dashboardSize(f.Default), dashboardSize(f.Max), f.MinObjects, f.MaxObjects, f.Sum, objs, wins})
+		out.Forms = append(out.Forms, catalogueForm{f.Name, dashboardSize(f.Min), dashboardSize(f.Default), dashboardSize(f.Max), f.MinObjects, f.MaxObjects, f.Sum, f.Group, objs, wins})
 	}
 	out.MaxWindow = maxWindowOf(c.Cfg.Retention.Aggregates)
 	api.WriteJSON(w, http.StatusOK, out)

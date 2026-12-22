@@ -5,7 +5,7 @@
   import type { DashboardBlock, DashboardBlockData } from '../../lib/api';
   import { layoutMatrix, type MatrixBubble } from '../../lib/dashboardMatrix';
   import { objectPath } from '../../lib/dashboardPage';
-  import { rate } from '../../lib/format';
+  import { duration, rate } from '../../lib/format';
   import { t } from '../../lib/i18n';
   import { hideTip, showTip } from '../../lib/tip';
 
@@ -18,10 +18,37 @@
   const layout = $derived(layoutMatrix(data.matrix, { w, h }));
   const cluster = $derived(block.clusters[0] ?? '');
   const rows = $derived(layout.groups.map((g, i) => ({ ...g, i, href: objectPath(cluster, 'group', g.full), bubbles: layout.bubbles.filter((b) => b.g === i) })));
+  // The measure of the time (group_topic_delay): the colour follows the lag in seconds, on a gradient of LEVELS steps up to the largest.
+  const LEVELS = 6;
+  const byTime = $derived(data.matrix?.measure === 'group_topic_delay');
+  const delays = $derived(new Map((data.matrix?.pairs ?? []).map((p) => [`${p.g}/${p.t}`, p.delay ?? null])));
+  const maxDelay = $derived(Math.max(0, ...(data.matrix?.pairs ?? []).map((p) => p.delay ?? 0)));
+  const delayOf = (b: MatrixBubble) => delays.get(`${b.g}/${b.t}`) ?? null;
+  // 'unknown' (no series), else 'd0'..'d5'; 'ok' / 'lost' with the measure of the messages
+  const tone = (b: MatrixBubble) => {
+    if (!byTime) return b.lost ? 'lost' : 'ok';
+    const d = delayOf(b);
+    if (d == null) return 'unknown';
+    return `d${maxDelay > 0 ? Math.min(LEVELS - 1, Math.floor((d / maxDelay) * LEVELS)) : 0}`;
+  };
+  const toneColor = (k: string) => (k === 'ok' ? 'var(--series-1)' : k === 'lost' ? 'var(--bad)' : k === 'unknown' ? 'var(--muted)' : `color-mix(in srgb, var(--series-1) ${100 - (Number(k.slice(1)) * 100) / (LEVELS - 1)}%, var(--bad))`);
+  const levels = Array.from({ length: LEVELS }, (_, i) => `d${i}`);
+  // 3 min 20 s: a lag in time under an hour to the second, above it the usual duration
+  const span = (s: number) => {
+    const n = Math.max(0, Math.round(s));
+    if (n < 60) return `${n} s`;
+    if (n >= 3600) return duration(n * 1000);
+    return `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`;
+  };
   const said = (b: MatrixBubble) => {
     const g = layout.groups[b.g]?.full ?? '';
     const tp = layout.topics[b.t]?.full ?? '';
-    return `${t('dashboard.matrix.group')} ${g} · ${t('dashboard.matrix.topic')} ${tp} · ${t('dashboard.matrix.lag')} ${rate(b.lag)} · ${b.lost ? t('dashboard.matrix.lost') : t('dashboard.matrix.safe')}`;
+    let time = '';
+    if (byTime) {
+      const d = delayOf(b);
+      time = ` · ${d == null ? t('dashboard.matrix.delayUnknown') : `${t('dashboard.matrix.delay')} ${span(d)}`}`;
+    }
+    return `${t('dashboard.matrix.group')} ${g} · ${t('dashboard.matrix.topic')} ${tp} · ${t('dashboard.matrix.lag')} ${rate(b.lag)}${time} · ${b.lost ? t('dashboard.matrix.lost') : t('dashboard.matrix.safe')}`;
   };
   const footY = $derived(h - 4);
 </script>
@@ -36,10 +63,12 @@
           <stop offset="0" style="stop-color: color-mix(in srgb, var(--series-1) 55%, white)" />
           <stop offset="1" style="stop-color: color-mix(in srgb, var(--series-1) 90%, var(--surface))" />
         </radialGradient>
-        <radialGradient id="{uid}-lost" cx="35%" cy="30%" r="75%">
-          <stop offset="0" style="stop-color: color-mix(in srgb, var(--bad) 55%, white)" />
-          <stop offset="1" style="stop-color: color-mix(in srgb, var(--bad) 90%, var(--surface))" />
-        </radialGradient>
+        {#each ['lost', 'unknown', ...levels] as k (k)}
+          <radialGradient id="{uid}-{k}" cx="35%" cy="30%" r="75%">
+            <stop offset="0" style="stop-color: color-mix(in srgb, {toneColor(k)} 55%, white)" />
+            <stop offset="1" style="stop-color: color-mix(in srgb, {toneColor(k)} 90%, var(--surface))" />
+          </radialGradient>
+        {/each}
       </defs>
       {#each layout.topics as tp, i (i)}
         <text class="head" transform="translate({tp.x} {tp.y}) rotate(-45)" data-testid="dashboard-matrix-topic"><title>{tp.full}</title>{tp.text}</text>
@@ -47,15 +76,15 @@
       {#each rows as r (r.i)}
         <a href={r.href} aria-label={r.full} data-testid="dashboard-matrix-row" data-group={r.full}>
           <rect class="band" x="0" y={r.y - layout.rowH / 2} width={w} height={layout.rowH} fill="transparent" />
-          <text class="name" x={r.x} y={r.y + 4} text-anchor="end"><title>{r.full}</title>{r.text}</text>
+          {#if r.shown}<text class="name" x={r.x} y={r.y + 4} text-anchor="end"><title>{r.full}</title>{r.text}</text>{/if}
           {#each r.bubbles as b (b.t)}
             <circle
               class="bubble"
               cx={b.cx}
               cy={b.cy}
               r={b.r}
-              fill={b.ring ? 'none' : `url(#${uid}-${b.lost ? 'lost' : 'ok'})`}
-              style={b.ring ? `stroke: ${b.lost ? 'var(--bad)' : 'var(--series-1)'}; stroke-width: 1.6` : undefined}
+              fill={b.ring ? 'none' : `url(#${uid}-${tone(b)})`}
+              style={b.ring ? `stroke: ${toneColor(tone(b))}; stroke-width: 1.6` : byTime && b.lost ? 'stroke: var(--bad); stroke-width: 2' : undefined}
               role="img"
               data-testid="dashboard-matrix-bubble"
               data-g={b.g}

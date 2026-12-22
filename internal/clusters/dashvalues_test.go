@@ -2,10 +2,12 @@ package clusters
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
+	"koncierge/internal/collector"
 	"koncierge/internal/dashboard"
 	"koncierge/internal/sim"
 )
@@ -45,6 +47,43 @@ func TestCurrentValuesGaugeAndCounter(t *testing.T) {
 	}
 	if _, ok := size["no-such-topic"]; ok {
 		t.Errorf("a name with no value is absent")
+	}
+}
+
+// The slice of 5 min in progress is not divided by the length of a whole one: the speed holds at every cycle of a slice.
+func TestCurrentValuesOfACounterHoldInTheSliceInProgress(t *testing.T) {
+	r, h := newValuesRig(t)
+	m := measureOf(t, "topic_rate")
+	for i := range 24 {
+		r.run(1)
+		rate, err := h.currentValues(r.ctx, r.c, m, []string{"clickstream"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := rate["clickstream"]; v < 54 || v > 66 { // 60 messages per second in the simulation
+			t.Errorf("cycle %d: clickstream runs at 60 msg/s, got %v", i, rate)
+		}
+	}
+}
+
+// A cluster that stops answering just after a slice has begun leaves that slice with a cycle or two of measures: the
+// speed is still that of the slices before it, once the 5 min are over too.
+func TestCurrentValuesOfACounterHoldWhenTheCollectionStops(t *testing.T) {
+	r, h := newValuesRig(t)
+	m := measureOf(t, "topic_rate")
+	for r.clk.Now().Unix()%int64(collector.StepAgg) != 0 {
+		r.run(1)
+	}
+	r.run(2)
+	for i := range 8 {
+		rate, err := h.currentValues(r.ctx, r.c, m, []string{"clickstream"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := rate["clickstream"]; v < 54 || v > 66 {
+			t.Errorf("%d min after the last cycle: clickstream ran at 60 msg/s, got %v", i, rate)
+		}
+		r.clk.Advance(time.Minute)
 	}
 }
 
@@ -336,5 +375,99 @@ func TestCurrentValuesHostFoldsItsItems(t *testing.T) {
 	net, _ := h.currentValues(r.ctx, r.c, measureOf(t, "host_net_receive_bytes"), hosts[:2])
 	if v := net["kafka-a"]; v < 1000 || v > 1e6 {
 		t.Errorf("network in bytes per second: %v", net)
+	}
+}
+
+func TestCurrentValuesGroupTopicDelayIsTheMaxOfItsPairs(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "second", Partitions: 1, RF: 3, RateMsgsPerSec: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "multi", Topics: []string{"clickstream", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	h := &handlers{s: r.server, reg: r.reg}
+	m := measureOf(t, "group_topic_delay")
+	got, err := h.currentValues(r.ctx, r.c, m, []string{"multi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairs, err := h.latestOf(r.ctx, r.c, m, []string{"multi|clickstream", "multi|second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pairs) != 2 {
+		t.Fatalf("two pairs expected, got %v", pairs)
+	}
+	want := math.Max(pairs["multi|clickstream"], pairs["multi|second"])
+	if math.Abs(got["multi"]-want) > 1e-9 {
+		t.Errorf("group_topic_delay multi = %v, want the max %v of %v", got, want, pairs)
+	}
+}
+
+func TestMemberKeysOfGroupTopicDelayArePairsAndAPairIsItsOwnKey(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "second", Partitions: 1, RF: 3, RateMsgsPerSec: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "multi", Topics: []string{"clickstream", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	m := measureOf(t, "group_topic_delay")
+	if !grouped(m) || objectReduce(m) != "max" {
+		t.Errorf("a group in delay is the max of its pairs: grouped %v, reduce %q", grouped(m), objectReduce(m))
+	}
+	kind, keysOf := memberKeys(r.c, m, []string{"multi", "multi|second"})
+	if kind != m.Kind {
+		t.Errorf("kind %q", kind)
+	}
+	got := slices.Clone(keysOf["multi"])
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"multi|clickstream", "multi|second"}) {
+		t.Errorf("keys of the group: %v", got)
+	}
+	if !slices.Equal(keysOf["multi|second"], []string{"multi|second"}) {
+		t.Errorf("a pair is its own key: %v", keysOf)
+	}
+}
+
+// The drawing of the delay in time names pairs "group|topic": a pair name rends the value of its pair, an ordinary group
+// still rends the worst of its pairs.
+func TestPairValuesOfPairNames(t *testing.T) {
+	r := newRig(t)
+	if err := r.sim.CreateTopic(sim.TopicSpec{Name: "second", Partitions: 1, RF: 3, RateMsgsPerSec: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sim.CreateGroup(sim.GroupSpec{Name: "multi", Topics: []string{"clickstream", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.run(4 * 40)
+	h := &handlers{s: r.server, reg: r.reg}
+	m := measureOf(t, "group_topic_delay")
+	pairs, err := h.latestOf(r.ctx, r.c, m, []string{"multi|clickstream", "multi|second"})
+	if err != nil || len(pairs) != 2 {
+		t.Fatalf("%v %v", pairs, err)
+	}
+	got, err := h.pairValues(r.ctx, r.c, m, []string{"multi|clickstream", "multi|second", "nobody|x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grp, err := h.pairValues(r.ctx, r.c, m, []string{"multi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"multi|clickstream", "multi|second"} {
+		if v, ok := got[k]; !ok || math.Abs(v-pairs[k]) > 1e-9 {
+			t.Errorf("%s = %v (%v), want %v", k, v, ok, pairs[k])
+		}
+	}
+	want := math.Max(pairs["multi|clickstream"], pairs["multi|second"])
+	if math.Abs(grp["multi"]-want) > 1e-9 {
+		t.Errorf("multi = %v, want the worst %v", grp["multi"], want)
+	}
+	if _, ok := got["nobody|x"]; ok {
+		t.Errorf("an unknown pair has no value: %v", got)
 	}
 }

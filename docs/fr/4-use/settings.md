@@ -12,8 +12,8 @@ déplace une configuration entière.
 
 ## Comment modifier
 
-Chaque section a un onglet **Formulaire** et un onglet **YAML (expert)**. Un cluster s'ajoute avec **Ajouter un cluster**
-(identifiant, brokers d'amorçage, transport ; le reste se règle ensuite) ou se change avec **Modifier**. Les réglages que le
+Chaque section a un onglet **Formulaire** et un onglet **YAML (expert)**. Un cluster s'ajoute avec **+ Ajouter**, qui ouvre
+l'[assistant « Ajouter un cluster »](../2-install/add-a-cluster.md), ou se change avec **Modifier**. Les réglages que le
 formulaire ne porte pas sont conservés tels quels à l'enregistrement. **Voir le diff** montre ce qui va changer ; **Annuler
 les modifications** l'abandonne. Chaque enregistrement crée une nouvelle version.
 

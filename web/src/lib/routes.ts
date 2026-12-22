@@ -10,6 +10,8 @@ export const patterns: [string, RegExp, string[]][] = [
   ['login', /^\/login\/?$/, []],
   // The settings of the server: for the super administrators only (the page itself says it is not found to anyone else).
   ['settings', /^\/settings\/?$/, []],
+  // The assistant "Add a cluster": a full-screen page with a rail of steps, outside any cluster.
+  ['newCluster', /^\/clusters\/new\/?$/, []],
   // The audit trail outside any cluster, for the operators; ?platform= keeps the entries of one platform access.
   ['audit', /^\/audit\/?$/, []],
   // The personal dashboard outside any cluster (global), and the one of a cluster (below, with the views of a cluster).

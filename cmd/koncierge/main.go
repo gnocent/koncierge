@@ -79,9 +79,17 @@ names admin); restart without the variable once the directory is repaired.
 `
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr))
+	ctx, rs := withRestart(sigCtx)
+	code := run(ctx, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr)
+	// A restart asked by the server, with no signal received meanwhile: the same binary, the same
+	// arguments, in the same process.
+	if rs.asked.Load() && sigCtx.Err() == nil && code == 0 {
+		restartSelf()
+	}
+	stop()
+	os.Exit(code)
 }
 
 // run executes the command line and returns the exit code: 0 on success,
@@ -208,8 +216,13 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 		return openFailure(cfg.Server.DataDir, err)
 	}
 	defer st.Close()
+	// The default folder of the secrets is made once the data folder is known to be writable.
+	if err := cfg.EnsureSecretsDir(); err != nil {
+		return err
+	}
 	svc := auth.New(cfg.Auth, st, clk, log, tls)
 	svc.SetClusters(cfg.Clusters)
+	svc.SetLocalListen(config.LoopbackListen(cfg.Server.Listen))
 	svc.SetMasking(cfg.Masking)
 	if err := svc.Bootstrap(ctx, bootstrapPassword); err != nil {
 		return err
@@ -235,6 +248,9 @@ func serveWith(ctx context.Context, cfg *config.Config, log *slog.Logger, bootst
 	srv.SetMaskingClosed(cfg.Settings.MaskingClosed)
 	// A stop ends the long flows (a live tail) at once; the other requests keep the grace period.
 	srv.StopWith(ctx)
+	if rs := restartOf(ctx); rs != nil && restartSupported {
+		srv.SetRestart(rs.request)
+	}
 	reg := clusters.New(cfg.Clusters)
 	defer reg.Close()
 	reg.HoldReplays() // the replays of the simulated clusters start with the collection, not while the server is still being set up

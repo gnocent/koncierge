@@ -3,6 +3,8 @@ package clusters
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"testing"
 
 	"koncierge/internal/source"
@@ -110,5 +112,79 @@ func TestPartitionsUnknownTopicIsEmpty(t *testing.T) {
 	var d blockData
 	if err := json.Unmarshal(raw, &d); err != nil || d.Partitions == nil || len(d.Partitions.Parts) != 0 || d.Partitions.Mean != 0 {
 		t.Errorf("%s: %v", raw, err)
+	}
+}
+
+// partsTime reads the answer of a block partitions over time on a topic.
+func (r *rig) partsTime(id, topic, measure, window string) *partitionsTime {
+	r.t.Helper()
+	raw := r.rawDataNull(id, map[string]any{"form": "partitions", "clusters": []string{"demo"}, "object": "topic",
+		"selection": map[string]any{"mode": "names", "names": []string{topic}}, "measure": measure, "window": window})
+	var d blockData
+	if err := json.Unmarshal([]byte(raw), &d); err != nil || d.Partitions == nil || d.Partitions.Time == nil {
+		r.t.Fatalf("answer %s: %v", raw, err)
+	}
+	return d.Partitions.Time
+}
+
+func TestPartitionsInTimeAreTheCellsOfTheGrid(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	topic := "orders"
+	for measure, kind := range partitionsKinds {
+		window := "24h"
+		if measure == "topic_rate" {
+			window = "6h"
+		}
+		tm := r.partsTime("p-"+measure, topic, measure, window)
+		if tm.Measure != measure || len(tm.Ranges) == 0 || len(tm.Ranges) != len(tm.Values) || tm.Step <= 0 {
+			t.Fatalf("%s: %+v", measure, tm)
+		}
+		var g gridOut
+		to := tm.From + dashHeatCols*tm.Step
+		path := fmt.Sprintf("/api/v1/clusters/demo/grid?kind=%s&topic=%s&cols=%d&from=%d&to=%d", kind, topic, dashHeatCols, tm.From*1000, to*1000)
+		if status := r.get(path, &g); status != 200 || len(g.Rows) != len(tm.Ranges) {
+			t.Fatalf("%s: %d, %d rows for %d ranges", measure, status, len(g.Rows), len(tm.Ranges))
+		}
+		seen := false
+		for i, row := range g.Rows {
+			if tm.Ranges[i].First != tm.Ranges[i].Last || len(tm.Values[i]) != dashHeatCols {
+				t.Fatalf("%s: range %d %+v", measure, i, tm.Ranges[i])
+			}
+			for j, cell := range row.Cells {
+				got := tm.Values[i][j]
+				if (cell == nil) != (got == nil) || (cell != nil && math.Abs(*cell-*got) > 1e-9) {
+					t.Errorf("%s: range %d column %d is %v, the grid says %v", measure, i, j, got, cell)
+				}
+				seen = seen || got != nil
+			}
+		}
+		if !seen {
+			t.Errorf("%s: no cell has a measure", measure)
+		}
+	}
+}
+
+func TestPartitionsInTimePackedRunsFoldTheirPartitions(t *testing.T) {
+	r := newRig(t)
+	r.run(4 * 40)
+	name := r.setParts(401, func(int) int64 { return 1 }, nil)
+	tm := r.partsTime("p1", name, "topic_size", "24h")
+	if len(tm.Ranges) != 134 || tm.Ranges[0] != (partitionRun{0, 2}) || tm.Ranges[133] != (partitionRun{399, 400}) {
+		t.Fatalf("%d ranges, first %+v", len(tm.Ranges), tm.Ranges)
+	}
+	for i, row := range tm.Values {
+		if len(row) != dashHeatCols {
+			t.Fatalf("range %d has %d columns", i, len(row))
+		}
+	}
+}
+
+func TestPartitionsWithoutMeasureHaveNoTime(t *testing.T) {
+	r := newRig(t)
+	r.run(2)
+	name := r.setParts(3, func(int) int64 { return 5 }, nil)
+	if d := r.partsBlock("p1", name); d.Time != nil || len(d.Parts) != 3 {
+		t.Errorf("%+v", d)
 	}
 }

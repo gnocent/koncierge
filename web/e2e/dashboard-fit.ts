@@ -48,6 +48,13 @@ export const drawing = (cell: Locator, form: string) =>
     partitions: cell.getByTestId('dashboard-partitions'),
     matrix: cell.getByTestId('dashboard-matrix'),
     calendar: cell.getByTestId('dashboard-calendar'),
+    quadrant: cell.getByTestId('dashboard-quadrant'),
+    ranking: cell.getByTestId('dashboard-ranking'),
+    beforeafter: cell.getByTestId('dashboard-beforeafter'),
+    waterfall: cell.getByTestId('dashboard-waterfall'),
+    deviation: cell.getByTestId('dashboard-deviation'),
+    balance: cell.getByTestId('dashboard-balance'),
+    horizon: cell.getByTestId('dashboard-horizon'),
   })[form]!;
 export type Box = { x: number; y: number; width: number; height: number };
 export const rect = async (l: Locator): Promise<Box> => {
@@ -164,10 +171,12 @@ export async function filling(cell: Locator, form: string, body: Box): Promise<n
     // The lanes and the marks they carry; the rows of disks and the trajectories beside them.
     events: '[data-testid=events-lane], [data-testid=events-segment], [data-testid=events-instant], [data-testid=events-pile]',
     saturation: '[data-testid=dashboard-saturation-row], [data-testid=dashboard-saturation-trajectory]',
-    partitions: '[data-testid=dashboard-partitions-bar] rect:not([fill=transparent])',
+    partitions: '[data-testid=dashboard-partitions-bar] rect:not([fill=transparent]), [data-testid=partitions-time-cell]',
     // The rows of groups, the names of the topics and the bubbles between them.
     matrix: '[data-testid=dashboard-matrix-row], [data-testid=dashboard-matrix-topic], [data-testid=dashboard-matrix-bubble]',
     calendar: '[data-testid=dashboard-calendar-cell]',
+    // The band of balance and the bars of the objects measured against it.
+    balance: '[data-testid=balance-band], [data-testid=balance-bar]',
   };
   const span = await cell.evaluate(
     (root, q) => {

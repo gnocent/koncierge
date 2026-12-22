@@ -100,3 +100,52 @@ test('on a cluster without agent, a measure of an agent is refused with the code
   await expect(sheet.getByTestId('editor-measure-hidden')).toBeVisible();
   await expect(sheet.getByTestId('editor-measure-hidden')).not.toHaveText('');
 });
+
+// The lag in time of a group is read by pair: the curve of a group is unfolded by the route into its worst pairs (10 at most, named "group|topic"),
+// shown as "topic · group". Run on `tidy` (the demo replayed over 10 days).
+type Obj = { name: string; points?: { t: number; v: number }[] };
+const tidy = 'tidy';
+async function pairCurves(page: Page, id: string, window: string, min: number): Promise<Obj[]> {
+  let objects: Obj[] = [];
+  await expect
+    .poll(
+      async () => {
+        objects = ((await (await page.request.get(`${base(tidy)}/blocks/${id}/data`)).json()).objects ?? []) as Obj[];
+        return objects.filter((o) => (o.points?.length ?? 0) > 1).length;
+      },
+      { timeout: 90_000, intervals: [2000] },
+    )
+    .toBeGreaterThan(min - 1);
+  return objects;
+}
+const pairBlock = (window: string) => ({ form: 'line', object: 'group', selection: { mode: 'top', n: 3, by: 'group_lag' }, measure: 'group_topic_delay', reduce: 'each', clusters: [tidy], window });
+
+test('the curve of a group in the lag in time: at most 10 series, the pairs of the route', async ({ page }) => {
+  test.setTimeout(300_000);
+  await empty(page, tidy);
+  const [, , max] = await sizesOf(page, 'line');
+  expect((await put(page, tidy, 'me-pairs', { ...pairBlock('24h'), ...max })).ok()).toBe(true);
+  const objects = await pairCurves(page, 'me-pairs', '24h', 1);
+  expect(objects.length).toBeLessThanOrEqual(10);
+  expect(objects.every((o) => o.name.includes('|'))).toBe(true);
+  await page.goto(`/c/${tidy}/dashboard`);
+  const cell = cells(page).first();
+  await expect(cell.getByTestId('chart-plot')).toBeVisible({ timeout: 90_000 });
+  const legend = await cell.getByTestId('chart-series').allInnerTexts();
+  expect(legend.length).toBeLessThanOrEqual(10);
+  for (const [i, text] of legend.entries()) {
+    const [group, topic] = objects[i].name.split(/\|(?=[^|]*$)/);
+    expect(text, `the series ${i} reads « topic · group »`).toContain(`${topic} · ${group}`);
+  }
+  await empty(page, tidy);
+});
+
+test('7 days of the lag in time of the pairs are in the replay: points on at least 6 of the 7 days', async ({ page }) => {
+  test.setTimeout(300_000);
+  await empty(page, tidy);
+  expect((await put(page, tidy, 'me-pairs7', pairBlock('7d'))).ok()).toBe(true);
+  const objects = await pairCurves(page, 'me-pairs7', '7d', 1);
+  const days = new Set(objects.flatMap((o) => (o.points ?? []).map((p) => Math.floor(p.t / 86400))));
+  expect(days.size, `days with points: ${[...days].join(',')}`).toBeGreaterThanOrEqual(6);
+  await empty(page, tidy);
+});

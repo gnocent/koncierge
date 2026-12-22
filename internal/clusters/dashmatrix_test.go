@@ -25,7 +25,7 @@ func TestMatrixShapeTwoGroupsOneCommonTopic(t *testing.T) {
 	if !reflect.DeepEqual(m.Topics, []string{"x", "y"}) { // x: 30, y: 5; z is unreadable
 		t.Errorf("topics %v", m.Topics)
 	}
-	wantP := []matrixPair{{0, 0, 30, false}, {1, 0, 0, false}, {1, 1, 5, true}}
+	wantP := []matrixPair{{G: 0, T: 0, Lag: 30}, {G: 1, T: 0}, {G: 1, T: 1, Lag: 5, Lost: true}}
 	if !reflect.DeepEqual(m.Pairs, wantP) {
 		t.Errorf("pairs %+v", m.Pairs)
 	}
@@ -86,5 +86,37 @@ func TestMatrixOnTheRig(t *testing.T) {
 		if p.G >= len(d.Matrix.Groups) || p.T >= len(d.Matrix.Topics) {
 			t.Errorf("index out of range: %+v", p)
 		}
+	}
+}
+
+func TestMatrixDelaysPerPair(t *testing.T) {
+	m := matrixShape([]string{"a", "b"}, nil, []diag.GroupLag{{Group: "a", Topic: "x", Lag: 2}, {Group: "b", Topic: "x", Lag: 1}})
+	matrixDelays(m, map[string]float64{"a|x": 12.5}, "group_topic_delay")
+	if m.Measure != "group_topic_delay" || len(m.Pairs) != 2 {
+		t.Fatalf("%+v", m)
+	}
+	for _, p := range m.Pairs {
+		switch m.Groups[p.G].Name {
+		case "a":
+			if p.Delay == nil || *p.Delay != 12.5 {
+				t.Errorf("a: %+v", p)
+			}
+		case "b":
+			if p.Delay != nil {
+				t.Errorf("b has no series, got %v", *p.Delay)
+			}
+		}
+	}
+}
+
+func TestMatrixDelayMeasureOnTheRig(t *testing.T) {
+	r := newRig(t)
+	r.c.coll.CollectTopology(r.ctx)
+	r.run(4)
+	block := map[string]any{"form": "matrix", "clusters": []string{"demo"}, "object": "group", "measure": "group_topic_delay",
+		"selection": map[string]any{"mode": "names", "names": r.c.coll.Latest().Topology.GroupNames()}, "window": "now"}
+	var d blockData
+	if err := json.Unmarshal([]byte(r.rawDataNull("m2", block)), &d); err != nil || d.Matrix == nil || d.Matrix.Measure != "group_topic_delay" || len(d.Matrix.Pairs) == 0 {
+		t.Fatalf("%+v %v", d.Matrix, err)
 	}
 }

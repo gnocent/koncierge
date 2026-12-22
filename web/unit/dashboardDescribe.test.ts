@@ -115,3 +115,28 @@ test('partitions, matrix, calendar and usual: title and line', () => {
   assert.match(describe(c, TR), /Une ligne par jour, une colonne par heure, pour un seul objet · orders · 7 j$/);
   assert.match(describe(block({ usual: true }), TR), / · plage habituelle$/);
 });
+
+test('the seven cross-cutting forms, saturation limits, timed partitions and matrix: title and line', () => {
+  const q = block({ form: 'quadrant', object: 'topic', measure: 'topic_rate', measure_y: 'topic_size', selection: { mode: 'all' }, window: 'now' });
+  assert.equal(titleOf(q, TR), 'topics : Débit entrant (msg/s) contre Taille sur disque');
+  assert.equal(describe(q, TR), 'Débit entrant (msg/s) · Taille sur disque · Un point par objet, placé par deux mesures · maintenant');
+  assert.match(describe({ ...q, measure_size: 'topic_readers' }, TEN), /as big as Reading groups · now$/);
+  const sat = block({ form: 'saturation', object: 'group', measure: '', selection: { mode: 'all' }, window: 'now' });
+  assert.equal(titleOf(sat, TR), 'Rétention des groupes de prod-paris : perdu quand ?');
+  assert.equal(describe(sat, TR), 'Dans combien de temps la rétention efface des messages non lus · consumer groups · maintenant');
+  assert.equal(titleOf({ ...sat, object: 'broker', measure: 'broker_fd_used_ratio' }, TEN), 'File descriptors of the brokers of prod-paris: exhausted when?');
+  assert.equal(titleOf({ ...sat, object: 'host', measure: 'host_memory_used_ratio' }, TR), 'Mémoire des machines de prod-paris : pleine quand ?');
+  assert.equal(titleOf({ ...sat, object: 'broker' }, TR), 'Disques de prod-paris : plein quand ?');
+  const p = block({ form: 'partitions', object: 'topic', measure: 'topic_rate', selection: { mode: 'names', names: ['orders'] }, window: '24h' });
+  assert.equal(titleOf(p, TR), 'Partitions de orders : Débit entrant (msg/s)');
+  assert.equal(describe(p, TR), 'Une ligne par partition, une colonne par tranche de temps · orders · 24 h');
+  const m = block({ form: 'matrix', measure: 'group_topic_delay', selection: { mode: 'all' }, window: 'now' });
+  assert.equal(titleOf(m, TR), 'Qui lit quoi, avec quel retard en temps');
+  assert.match(describe(m, TEN), /its size tells the lag in messages, its colour the lag in time · now$/);
+  for (const form of ['ranking', 'horizon', 'beforeafter', 'deviation', 'waterfall', 'balance'] as const) {
+    const b = block({ form, object: 'broker', measure: 'broker_in', selection: { mode: 'all' }, window: '24h' });
+    assert.ok(!titleOf(b, TR).startsWith('dashboard.'), form);
+    assert.ok(!describe(b, TR).includes('dashboard.'), form);
+    assert.ok(!titleOf(b, TEN).startsWith('dashboard.'), form);
+  }
+});

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	"koncierge/internal/auth"
 )
@@ -53,6 +54,24 @@ func BatchOf(r *http.Request) (batch, source string) {
 // of the answer.
 func (s *Server) Call(ctx context.Context, u auth.User, method, target string, body any) (int, []byte, error) {
 	u.Super = false
+	return s.call(ctx, u, method, target, body)
+}
+
+// clusterAddRoutes are the only two routes of the super administrators that CallClusterAdd runs.
+var clusterAddRoutes = []string{"POST /api/v1/clusters/check", "POST /api/v1/clusters"}
+
+// CallClusterAdd runs, in process, the check of a cluster or its add (the assistant "Add a cluster"), for
+// a super administrator that the tool of the assistant speaks for, with the Super flag that Call takes
+// off. Any other route, and any caller that is not a super administrator, is refused: the routes
+// themselves are the ones of the interface, with their own checks, versions and codes.
+func (s *Server) CallClusterAdd(ctx context.Context, u auth.User, method, target string, body any) (int, []byte, error) {
+	if !u.Super || !slices.Contains(clusterAddRoutes, method+" "+target) {
+		return http.StatusNotFound, []byte(`{"error":"no such route","code":"not_found"}`), nil
+	}
+	return s.call(ctx, u, method, target, body)
+}
+
+func (s *Server) call(ctx context.Context, u auth.User, method, target string, body any) (int, []byte, error) {
 	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)

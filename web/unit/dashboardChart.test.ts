@@ -120,3 +120,8 @@ test('usual: the band is carried with its hours in milliseconds; without usual t
   assert.equal(none.band?.missing, true);
   assert.equal(none.band?.worst, null);
 });
+
+test('a group|topic pair reads "topic · group" in the label, the raw name stays for the links', () => {
+  const b = blockChart(data({ form: 'bars', unit: 'seconds', objects: [{ name: 'g1|t1', value: 3 }] }));
+  assert.equal(b.type === 'bars' && b.items[0].label, 't1 · g1');
+});

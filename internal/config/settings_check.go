@@ -52,6 +52,10 @@ func Compose(file, settings string, o Options) (*Config, Merged, error) {
 	if err != nil {
 		return nil, m, m.locate(err)
 	}
+	if strings.TrimSpace(file) == "" && cfg.secretsDefault {
+		// No file, no server to agree with on a folder: no default.
+		cfg.Server.SecretsDir, cfg.secretsDefault = "", false
+	}
 	parts, err := SplitSettings(settings)
 	if err != nil {
 		return nil, m, err
@@ -651,4 +655,109 @@ func resolveExisting(p string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(r, base), nil
+}
+
+// FileUnderSecretsDir says whether the file is inside secretsDir, both resolved with their links
+// followed, by the rule of server.secrets_dir. It returns an error when it is not, or when secretsDir
+// is empty or cannot be resolved.
+func FileUnderSecretsDir(secretsDir, path string) error {
+	if secretsDir == "" {
+		return errors.New("server.secrets_dir is not set")
+	}
+	root, err := resolveExisting(filepath.Clean(secretsDir))
+	if err != nil {
+		return fmt.Errorf("server.secrets_dir %q: %w", secretsDir, err)
+	}
+	return fileUnder(root, path)
+}
+
+// ClusterFile is a file that a cluster names: Field is its key in the cluster (sasl.password_file),
+// Path what it holds.
+type ClusterFile struct{ Field, Path string }
+
+// ClusterReferences lists, for one cluster that is not saved yet, every file it names (the keys of its
+// tls, truststore and keystore with their password files, sasl, metrics, and the others) and where it
+// writes a secret inline: the fields, never the values.
+func ClusterReferences(c Cluster) (files []ClusterFile, inline []string) {
+	cfg := &Config{Clusters: []Cluster{c}}
+	for _, f := range cfg.findings("clusters") {
+		field := strings.TrimPrefix(f.path, "clusters[0].")
+		if f.file {
+			files = append(files, ClusterFile{Field: field, Path: f.value})
+		} else {
+			inline = append(inline, field)
+		}
+	}
+	return files, inline
+}
+
+// isSecretKeyName says whether a key of a document holds a secret (the same names the checks of the text use), whatever its case.
+func isSecretKeyName(k string) bool {
+	return slices.ContainsFunc(secretKeyNames(), func(n string) bool { return strings.EqualFold(n, k) })
+}
+
+// SecretPaths lists, in a value decoded from JSON, the paths of the keys of a secret that hold something, at any
+// depth: the paths, never the values. It reads the shape as it came, so it holds for what does not decode as a cluster.
+func SecretPaths(v any) []string {
+	var out []string
+	var walk func(v any, path string)
+	walk = func(v any, path string) {
+		switch t := v.(type) {
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(t)) {
+				p := k
+				if path != "" {
+					p = path + "." + k
+				}
+				if isSecretKeyName(k) && !emptyJSON(t[k]) {
+					out = append(out, p)
+					continue
+				}
+				walk(t[k], p)
+			}
+		case []any:
+			for i, e := range t {
+				walk(e, fmt.Sprintf("%s[%d]", path, i))
+			}
+		}
+	}
+	walk(v, "")
+	return out
+}
+
+func emptyJSON(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return true
+	case string:
+		return t == ""
+	case map[string]any:
+		return len(t) == 0
+	case []any:
+		return len(t) == 0
+	}
+	return false
+}
+
+// MaskSecrets gives a copy of a value decoded from JSON where whatever a key of a secret holds is replaced by "***".
+func MaskSecrets(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, e := range t {
+			if isSecretKeyName(k) && !emptyJSON(e) {
+				out[k] = "***"
+			} else {
+				out[k] = MaskSecrets(e)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, e := range t {
+			out[i] = MaskSecrets(e)
+		}
+		return out
+	}
+	return v
 }

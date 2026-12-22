@@ -196,6 +196,7 @@ func TestReadTools(t *testing.T) {
 		"leadership_away":    `{}`,
 		"cleanup_candidates": `{}`,
 		"config_checks":      `{}`, "morning_check": `{}`,
+		"check_cluster": `{"step":"addresses","cluster":{"bootstrap":["127.0.0.1:1"]}}`, "add_cluster": `{"cluster":{"name":"x","sim":"small"}}`,
 		// A cluster that declares no registry and no Connect: the tools say so.
 		"schemas":           `{"topic":"orders"}`,
 		"compatibility":     `{"subject":"orders-value","schema":"\"string\""}`,
@@ -231,6 +232,15 @@ func TestReadTools(t *testing.T) {
 		if tool.Name == "streams_app" { // the bench has no Streams application: the tool says so (tools_streams_test.go has them)
 			if _, err := b.cat.Run(context.Background(), b.env(operator), tool.Name, json.RawMessage(args)); err == nil || !strings.Contains(err.Error(), "not a Kafka Streams application") {
 				t.Errorf("streams_app on a cluster without application: %v", err)
+			}
+			continue
+		}
+		if tool.Name == "check_cluster" || tool.Name == "add_cluster" { // check_cluster: the operator of the bench is refused; add_cluster gives only the link (tools_clusters_test.go runs them)
+			if tool.Name == "add_cluster" {
+				continue
+			}
+			if _, err := b.cat.Run(context.Background(), b.env(operator), tool.Name, json.RawMessage(args)); err == nil || !strings.Contains(err.Error(), "super administrator") {
+				t.Errorf("%s for an operator: %v", tool.Name, err)
 			}
 			continue
 		}

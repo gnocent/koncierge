@@ -3,6 +3,7 @@
   import type { FleetAction, FleetSpan, Issue } from '../lib/api';
   import type { Etat } from '../lib/frame.svelte';
   import Icon from '../components/Icon.svelte';
+  import NoClusterDoors from '../components/wizard/NoClusterDoors.svelte';
   import Screen from '../components/frame/Screen.svelte';
   import FleetBlock from '../components/fleet/FleetBlock.svelte';
   import FleetRow from '../components/fleet/FleetRow.svelte';
@@ -25,6 +26,11 @@
   import { lineTarget } from '../lib/fleet';
   import { href, router } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
+  // The doors stay once shown: the end screen of an add (« Collecte lancée ») is theirs, and the cluster that shows in the list meanwhile must not replace it.
+  let doorsOn = $state(false);
+  $effect(() => {
+    if (clusters.loaded && clusters.list.length === 0 && session.info?.super) doorsOn = true;
+  });
 
   // Once, on arrival: the filters come from the address, the reading starts. What the reading touches is not this effect's to follow.
   $effect(() => {
@@ -167,7 +173,10 @@
 {#if clusters.error}<div class="banner warn">{t('common.error', { msg: clusters.error })}</div>{/if}
 {#if !clusters.loaded}
   <p class="muted loading">{t('common.loading')}</p>
-{:else if clusters.list.length === 0}
+{:else if clusters.list.length === 0 || doorsOn}
+  {#if session.info?.super}
+    <NoClusterDoors />
+  {:else}
   <div class="none" data-testid="fleet-none">
     {#if session.info?.role === 'operator'}
       <p>{t('fleet.none.admin')}</p>
@@ -176,6 +185,7 @@
       <p class="muted" data-testid="fleet-none-reader">{t('fleet.none.reader')}</p>
     {/if}
   </div>
+  {/if}
 {:else if items}
   {#if fleetView.error}
     <!-- The reading fails and the page keeps its last blocks: it says since when, never a page that stays as it was without a word. -->

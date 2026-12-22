@@ -15,7 +15,7 @@ var expectedMeasures = strings.Fields(`
 group_lag group_delay group_read topic_size topic_rate topic_bytes_in topic_growth broker_disk broker_leaders
 broker_out_of_isr broker_in broker_out broker_replicated rack_disk rack_in rack_out cluster_issues cluster_partitions cluster_alerts
 group_commits topic_readers_lag topic_readers group_parts broker_messages_in broker_disk_ratio broker_replicas rack_leaders
-rack_out_of_isr cluster_rate cluster_size cluster_lag
+rack_out_of_isr cluster_rate cluster_size cluster_lag group_topic_delay
 broker_produce_p99_ms broker_fetch_consumer_p99_ms broker_request_handler_idle broker_network_idle broker_request_queue_size
 broker_produce_failed broker_fetch_failed broker_process_cpu broker_heap_used_bytes broker_fd_used_ratio
 broker_under_replicated_partitions broker_offline_partitions broker_isr_shrinks broker_isr_expands
@@ -41,7 +41,7 @@ type measureRow struct {
 }
 
 func TestCatalogueComplete(t *testing.T) {
-	if len(expectedMeasures) != 53 {
+	if len(expectedMeasures) != 54 {
 		t.Fatalf("the list expected has %d names", len(expectedMeasures))
 	}
 	var rows []measureRow

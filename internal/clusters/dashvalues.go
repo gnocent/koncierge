@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"koncierge/internal/collector"
@@ -39,7 +40,7 @@ func (h *handlers) rawValues(ctx context.Context, c *Cluster, m dashboard.Measur
 	switch {
 	case m.OfBroker != "":
 		return h.rackValues(ctx, c, m, names)
-	case m.SumPairs:
+	case m.SumPairs || m.Name == groupTopicDelay:
 		return h.pairValues(ctx, c, m, names)
 	case m.SumReaders:
 		return h.readerValues(ctx, c, m, names)
@@ -73,11 +74,15 @@ func (h *handlers) rawValues(ctx context.Context, c *Cluster, m dashboard.Measur
 // grouped says that the value of an object of the measure is made of several keys of the collection (the brokers of a
 // rack, the pairs of a group, the items of a machine): its series is their reduction, see objectReduce.
 func grouped(m dashboard.Measure) bool {
-	return m.OfBroker != "" || m.SumPairs || m.SumReaders || m.Object == dashboard.ObjHost
+	return m.OfBroker != "" || m.SumPairs || m.SumReaders || m.Object == dashboard.ObjHost || m.Name == groupTopicDelay
 }
 
-// objectReduce is how the keys of one object fold into its value: the sum, or the fold of a machine when it has one.
+// objectReduce is how the keys of one object fold into its value: the sum, the fold of a machine when it has one, or the
+// max for the delay in time of a group (delays do not add up).
 func objectReduce(m dashboard.Measure) string {
+	if m.Name == groupTopicDelay {
+		return "max"
+	}
 	if m.Fold != "" {
 		return m.Fold
 	}
@@ -94,12 +99,16 @@ func (h *handlers) latestOf(ctx context.Context, c *Cluster, m dashboard.Measure
 	}
 	step := h.gridStep(c, m.Kind, now-3*speedWindow)
 	from := now - 3*speedWindow
+	if m.Counter {
+		from -= int64(step) // the slices that give a speed when the last one is too young to
+	}
 	blocks, err := c.coll.SeriesOf(ctx, m.Kind, keys, step, from, now)
 	if err != nil {
 		return nil, err
 	}
 	scale := curveScale(m.Kind)
 	out := make(map[string]float64, len(keys))
+	dates := map[[2]int64]*relTimes{}
 	for key, b := range blocks {
 		pts := b.Points(from, now)
 		if len(pts) == 0 {
@@ -110,11 +119,47 @@ func (h *handlers) latestOf(ctx context.Context, c *Cluster, m dashboard.Measure
 			out[key] = float64(last.V) / scale
 			continue
 		}
-		if v, ok := speedOf(pts); ok {
+		v, ok, err := h.counterSpeed(ctx, c, pts, step, dates)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			out[key] = v / scale
 		}
 	}
 	return out, nil
+}
+
+// counterSpeed is the current speed of a counter. Its last slice of 5 min holds the last measure taken in it, a few cycles
+// perhaps: as in curve, the speed is that of the time between the captures of the last two slices, or of the two before
+// them when these are too close. The dates of the captures are the same for every key: read once, kept in dates. With no
+// dates, the slice in progress is left out and the others are taken as whole.
+func (h *handlers) counterSpeed(ctx context.Context, c *Cluster, pts []series.Point, step int32, dates map[[2]int64]*relTimes) (float64, bool, error) {
+	for n := len(pts); step == collector.StepAgg && n >= 2; n = len(pts) {
+		prev, last := pts[n-2], pts[n-1]
+		if last.V < prev.V {
+			return 0, false, nil
+		}
+		slots := [2]int64{prev.T, last.T}
+		times, known := dates[slots]
+		if !known {
+			var err error
+			if times, err = c.readTimes(ctx, slots[:]); err != nil {
+				return 0, false, err
+			}
+			dates[slots] = times
+		}
+		if open := openSpeed(prev, last, times); open != nil {
+			return open.V, true, nil
+		}
+		dated := times != nil && times.at[0] != series.Missing && times.at[1] != series.Missing
+		if !dated && last.T+int64(step) <= h.reg.clk.Now().Unix() {
+			break
+		}
+		pts = pts[:n-1]
+	}
+	v, ok := speedOf(pts)
+	return v, ok, nil
 }
 
 // speedOf is the rise per second of a counter between its last point and the oldest one within 5 min of it (the one
@@ -169,7 +214,11 @@ func groupTopics(c *Cluster, groups []string) map[string][]string {
 	return out
 }
 
-// pairValues sums, for each group, the measure over the pairs group|topic that its commits name.
+// groupTopicDelay is the delay in time of a group: the worst of its pairs group|topic, not their sum.
+const groupTopicDelay = "group_topic_delay"
+
+// pairValues sums, for each group, the measure over the pairs group|topic that its commits name; the delay in time of a
+// group is the largest of its pairs, since delays in time do not add up.
 func (h *handlers) pairValues(ctx context.Context, c *Cluster, m dashboard.Measure, groups []string) (map[string]float64, error) {
 	snap := c.coll.Latest()
 	var keys []string
@@ -177,6 +226,14 @@ func (h *handlers) pairValues(ctx context.Context, c *Cluster, m dashboard.Measu
 	for _, g := range groups {
 		if snap.Offsets == nil {
 			break
+		}
+		// a name the drawing gave to a pair group|topic is the pair itself
+		if i := strings.LastIndex(g, "|"); i > 0 {
+			if _, ok := snap.Offsets.Commits[g[:i]][g[i+1:]]; ok {
+				keys = append(keys, g)
+				owner[g] = g
+				continue
+			}
 		}
 		for topic := range snap.Offsets.Commits[g] {
 			k := g + "|" + topic
@@ -190,7 +247,14 @@ func (h *handlers) pairValues(ctx context.Context, c *Cluster, m dashboard.Measu
 	}
 	out := map[string]float64{}
 	for k, v := range byKey {
-		out[owner[k]] += v
+		g := owner[k]
+		if m.Name == groupTopicDelay {
+			if cur, ok := out[g]; !ok || v > cur {
+				out[g] = v
+			}
+			continue
+		}
+		out[g] += v
 	}
 	return out, nil
 }

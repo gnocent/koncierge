@@ -13,7 +13,7 @@ const chartHint = " When the answer has a chart_id (the panel of Koncierge only)
 // tools of its subject and what only they use; the order here is the order of
 // the catalogue.
 func readTools() []*Tool {
-	return slices.Concat(fleetTools(), brokerTools(), topicTools(), groupTools(), lagGridTools(), messageTools(), historyTools(), auditTools(), alertTools(), miscTools(), platformTools(), flowTools(), operationTools(), chronicleTools(), topologyTools(), streamsTools(), remedyTools(), versionTools(), checkTools(), composeTools(), approvalTools(), replaysTools(), cleanupTools())
+	return slices.Concat(fleetTools(), brokerTools(), topicTools(), groupTools(), lagGridTools(), messageTools(), historyTools(), auditTools(), alertTools(), miscTools(), platformTools(), flowTools(), operationTools(), chronicleTools(), topologyTools(), streamsTools(), remedyTools(), versionTools(), checkTools(), clusterTools(), composeTools(), approvalTools(), replaysTools(), cleanupTools())
 }
 
 func round(f float64) float64 { return math.Round(f*10) / 10 }

@@ -8,8 +8,12 @@ import (
 // expected restates the rules from the properties of the catalogue, not from a table of cases.
 func expected(f Form, m Measure, window string) bool {
 	switch {
-	case f.Name == "thread" || f.Name == "events" || f.Name == "saturation" || f.Name == "partitions" || f.Name == "matrix":
+	case f.Name == "thread" || f.Name == "events" || f.Name == "saturation":
 		return false // no measure
+	case f.Name == "partitions":
+		return has(PartitionsWindows[m.Name], window) && m.Object == ObjTopic
+	case f.Name == "matrix":
+		return m.Name == "group_topic_delay" && window == "now"
 	case f.Name == "calendar":
 		return m.Series && (window == "7d" || window == "15d")
 	case f.Name == "topology":
@@ -32,8 +36,13 @@ func expected(f Form, m Measure, window string) bool {
 	return true
 }
 
+var newForms = []string{"quadrant", "ranking", "beforeafter", "waterfall", "deviation", "balance", "horizon"}
+
 func TestAllowedEnumerated(t *testing.T) {
 	for _, f := range Forms {
+		if has(newForms, f.Name) {
+			continue // the seven forms of the transverse renderings have their own cases
+		}
 		for _, w := range Windows {
 			switch f.Name {
 			case "flow", "cluster_state", "thread", "events", "saturation":
@@ -67,10 +76,13 @@ func TestAllowedEnumerated(t *testing.T) {
 }
 
 func TestCatalogueShape(t *testing.T) {
-	if len(Forms) != 15 {
+	if len(Forms) != 22 {
 		t.Fatalf("forms: %d", len(Forms))
 	}
 	for _, f := range Forms {
+		if !has(FormGroups, f.Group) {
+			t.Errorf("%s: unknown family %q", f.Name, f.Group)
+		}
 		if f.Min.W > f.Default.W || f.Default.W > f.Max.W || f.Min.H > f.Default.H || f.Default.H > f.Max.H {
 			t.Errorf("%s: sizes not ordered", f.Name)
 		}
@@ -86,8 +98,8 @@ func TestCatalogueShape(t *testing.T) {
 			n++
 		}
 	}
-	if n != 42 { // count at this step of lot M; the names are checked one by one by TestCatalogueComplete
-		t.Errorf("series measures outside racks: %d, want 42", n)
+	if n != 43 { // count at this step of lot M; the names are checked one by one by TestCatalogueComplete
+		t.Errorf("series measures outside racks: %d, want 43", n)
 	}
 }
 
@@ -277,6 +289,125 @@ func TestSixAndSeventyTwoHours(t *testing.T) {
 	} {
 		if got := Allowed(c.form, c.object, c.measure, c.window) == nil; got != c.ok {
 			t.Errorf("%s %s %s: allowed=%v, want %v", c.form, c.object, c.window, got, c.ok)
+		}
+	}
+}
+
+// the seven forms of the transverse renderings: one case admitted, one refused for the object, the measure and the window.
+func TestTransverseForms(t *testing.T) {
+	cases := []struct {
+		form, obj, measure, window string
+		code                       string // "" admitted, else the code of the refusal
+	}{
+		{"quadrant", ObjTopic, "topic_size", "now", ""},
+		{"quadrant", ObjGroup, "group_lag", "now", ""},
+		{"quadrant", ObjTopic, "topic_readers", "now", ""},
+		{"quadrant", ObjRack, "rack_disk", "now", CodeObject},
+		{"quadrant", ObjTopic, "group_lag", "now", CodeMeasure},
+		{"quadrant", ObjTopic, TopicGrowth, "now", CodeMeasure},
+		{"quadrant", ObjTopic, "topic_size", "24h", CodeWindow},
+		{"ranking", ObjTopic, "topic_rate", "24h", ""},
+		{"ranking", ObjRack, "rack_in", "15d", ""},
+		{"ranking", ObjCluster, "cluster_rate", "24h", CodeObject},
+		{"ranking", ObjTopic, "topic_readers", "24h", CodeMeasure},
+		{"ranking", ObjTopic, "topic_rate", "1h", CodeWindow},
+		{"ranking", ObjTopic, "topic_rate", "now", CodeWindow},
+		{"horizon", ObjBroker, "broker_in", "6h", ""},
+		{"horizon", ObjHost, "host_cpu_busy", "7d", ""},
+		{"horizon", ObjCluster, "cluster_rate", "24h", CodeObject},
+		{"horizon", ObjBroker, "topic_rate", "24h", CodeMeasure},
+		{"horizon", ObjBroker, "broker_in", "1h", CodeWindow},
+		{"beforeafter", ObjGroup, "group_lag", "72h", ""},
+		{"beforeafter", ObjRack, "rack_disk", "7d", ""},
+		{"beforeafter", ObjCluster, "cluster_rate", "24h", CodeObject},
+		{"beforeafter", ObjTopic, "topic_readers", "24h", CodeMeasure},
+		{"beforeafter", ObjTopic, "topic_size", "6h", CodeWindow},
+		{"deviation", ObjTopic, "topic_rate", "7d", ""},
+		{"deviation", ObjGroup, "group_topic_delay", "24h", ""},
+		{"deviation", ObjBroker, "broker_process_cpu", "72h", ""},
+		{"deviation", ObjRack, "rack_in", "24h", CodeMeasure},
+		{"deviation", ObjTopic, "topic_size", "24h", CodeMeasure},
+		{"deviation", ObjGroup, "topic_rate", "24h", CodeMeasure},
+		{"deviation", ObjTopic, "topic_rate", "6h", CodeWindow},
+		{"balance", ObjBroker, "broker_disk", "now", ""},
+		{"balance", ObjBroker, "broker_disk_ratio", "now", ""},
+		{"balance", ObjTopic, "topic_size", "now", CodeObject},
+		{"balance", ObjBroker, "topic_size", "now", CodeMeasure},
+		{"balance", ObjBroker, "broker_disk", "24h", CodeWindow},
+		{"waterfall", ObjCluster, "cluster_rate", "24h", ""},
+		{"waterfall", ObjRack, "rack_disk", "1h", ""},
+		{"waterfall", ObjGroup, "group_lag", "7d", ""},
+		{"waterfall", ObjTopic, "topic_readers_lag", "6h", ""},
+		{"waterfall", ObjBroker, "cluster_rate", "24h", CodeObject},
+		{"waterfall", ObjTopic, "topic_size", "24h", CodeMeasure},
+		{"waterfall", ObjCluster, "cluster_issues", "24h", CodeMeasure},
+		{"waterfall", ObjCluster, "cluster_rate", "now", CodeWindow},
+	}
+	for _, c := range cases {
+		err := Allowed(c.form, c.obj, c.measure, c.window)
+		if c.code == "" {
+			if err != nil {
+				t.Errorf("%+v must be admitted: %v", c, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%+v must be refused", c)
+		} else if got := CodeOf(err).Code; got != c.code {
+			t.Errorf("%+v: code %q, want %q (%v)", c, got, c.code, err)
+		}
+	}
+	for p := range WaterfallChildren {
+		m, ok := MeasureByName(p)
+		if !ok {
+			t.Errorf("waterfall parent %s is not a measure", p)
+			continue
+		}
+		c := WaterfallChildren[p] // group_lag by topic is the pair of a group and a topic: the measure is not the object's own
+		if cm, ok := MeasureByName(c.Measure); !ok || !has(Objects, c.Object) || !cm.Series {
+			t.Errorf("waterfall child of %s: %+v", p, c)
+		}
+		if err := Allowed("waterfall", m.Object, p, "24h"); err != nil {
+			t.Errorf("waterfall %s: %v", p, err)
+		}
+	}
+	if n := len(WaterfallParents()); n != len(WaterfallChildren) {
+		t.Errorf("waterfall parents: %d, want %d", n, len(WaterfallChildren))
+	}
+}
+
+func TestSaturationPartitionsMatrixMeasures(t *testing.T) {
+	ok := []struct{ form, object, measure, window string }{
+		{"saturation", ObjGroup, "", "now"},
+		{"saturation", ObjRack, "", "now"},
+		{"saturation", ObjBroker, "broker_fd_used_ratio", "now"},
+		{"saturation", ObjHost, "host_memory_used_ratio", "now"},
+		{"partitions", ObjTopic, "", "now"},
+		{"partitions", ObjTopic, "topic_rate", "6h"},
+		{"partitions", ObjTopic, "topic_size", "15d"},
+		{"partitions", ObjTopic, "topic_readers", "15d"},
+		{"matrix", ObjGroup, "group_topic_delay", "now"},
+	}
+	for _, c := range ok {
+		if err := Allowed(c.form, c.object, c.measure, c.window); err != nil {
+			t.Errorf("%v: %v", c, err)
+		}
+	}
+	no := []struct{ form, object, measure, window, want string }{
+		{"saturation", ObjGroup, "group_lag", "now", "no measure"},
+		{"saturation", ObjRack, "broker_fd_used_ratio", "now", "no measure"},
+		{"saturation", ObjBroker, "host_memory_used_ratio", "now", "broker_fd_used_ratio"},
+		{"saturation", ObjTopic, "", "now", "brokers, racks, hosts or groups"},
+		{"partitions", ObjTopic, "topic_rate", "7d", "6h, 24h, 72h"},
+		{"partitions", ObjTopic, "topic_size", "6h", "24h, 72h, 7d, 15d"},
+		{"partitions", ObjTopic, "group_lag", "24h", "topic_rate, topic_readers, topic_size"},
+		{"matrix", ObjGroup, "group_lag", "now", "group_topic_delay"},
+		{"matrix", ObjGroup, "group_topic_delay", "24h", "window now"},
+	}
+	for _, c := range no {
+		err := Allowed(c.form, c.object, c.measure, c.window)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: %v", c, err)
 		}
 	}
 }

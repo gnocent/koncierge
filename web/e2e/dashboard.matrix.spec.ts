@@ -80,3 +80,51 @@ test('a click on a row arrives on the page of the group', async ({ page }) => {
   await row.locator('text.name').click();
   await expect(page).toHaveURL(/\/c\/demo\/g\//);
 });
+
+// The measure of the time: the matrix of a cluster replayed over 10 days (`tidy`) coloured by the lag in seconds of each pair, as the route says.
+type Timed = { groups: { name: string }[]; topics: string[]; measure?: string; pairs: { g: number; t: number; delay?: number | null }[] };
+const tidy = 'tidy';
+const timed = { form: 'matrix', object: 'group', selection: { mode: 'top', n: 12, by: 'group_lag' }, measure: 'group_topic_delay', window: 'now', clusters: [tidy] };
+
+async function servedTimed(page: Page, id: string): Promise<Timed> {
+  let m: Timed | undefined;
+  await expect
+    .poll(
+      async () => {
+        const d = await (await page.request.get(`${base(tidy)}/blocks/${id}/data`)).json();
+        m = d.matrix;
+        return (m?.pairs ?? []).filter((p) => p.delay != null).length;
+      },
+      { timeout: 90_000, intervals: [2000] },
+    )
+    .toBeGreaterThan(0);
+  return m!;
+}
+
+test('a matrix in the lag in time: the bubbles and their tone are those of the route, the hover tells the lag', async ({ page }) => {
+  test.setTimeout(300_000);
+  await empty(page, tidy);
+  const [, def] = await sizesOf(page, 'matrix');
+  expect((await put(page, tidy, 'mx-time', { ...timed, ...def })).ok()).toBe(true);
+  const m = await servedTimed(page, 'mx-time');
+  expect(m.measure).toBe('group_topic_delay');
+  await openNarrow(page, `/c/${tidy}/dashboard`);
+  const bubbles = cells(page).first().getByTestId('dashboard-matrix-bubble');
+  await expect(bubbles).toHaveCount(m.pairs.length);
+  const known = new Set(m.pairs.filter((p) => p.delay != null).map((p) => `${p.g}:${p.t}`));
+  const drawn = await bubbles.evaluateAll((b) => b.map((e) => ({ k: `${e.getAttribute('data-g')}:${e.getAttribute('data-t')}`, fill: e.getAttribute('fill') ?? '' })));
+  expect(drawn.map((d) => d.k).sort()).toEqual(m.pairs.map((p) => `${p.g}:${p.t}`).sort());
+  for (const d of drawn) {
+    if (known.has(d.k)) expect(d.fill, `the pair ${d.k} has a delay`).not.toMatch(/-unknown\)$/);
+    else expect(d.fill, `the pair ${d.k} has no delay`).toMatch(/-unknown\)$/);
+  }
+  const first = m.pairs.find((p) => p.delay != null)!;
+  const bubble = cells(page).first().locator(`[data-testid=dashboard-matrix-bubble][data-g="${first.g}"][data-t="${first.t}"]`);
+  await bubble.hover();
+  const tip = page.locator('#tip-bubble');
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText(m.groups[first.g].name);
+  await expect(tip).toContainText(m.topics[first.t]);
+  await expect(tip).toContainText(/\d+ (s|min|h)/);
+  await empty(page, tidy);
+});

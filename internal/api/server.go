@@ -107,6 +107,8 @@ type Server struct {
 	auditSummary AuditSummaryReader
 	// stop ends when the process is asked to stop (nil: never); see Stream.
 	stop context.Context
+	// restart asks the process to stop and start again (nil: not available, as in tests).
+	restart func()
 	// settings is what the routes of the settings validate against; see SetSettingsBase.
 	settings settingsBase
 	// denials counts the refusals that the journal keeps quiet; see Denied.
@@ -150,6 +152,8 @@ func New(o Options) *Server {
 	s.Handle("POST /api/v1/settings/versions/{id}/rollback", Super, s.handleSettingsRollback)
 	s.Handle("POST /api/v1/settings/import", Super, s.handleSettingsImport)
 	s.Handle("POST /api/v1/settings/ldap/test", Super, s.handleSettingsLDAPTest)
+	s.Handle("POST /api/v1/clusters/check", Super, s.handleClusterCheck)
+	s.Handle("POST /api/v1/clusters", Super, s.handleClustersAdd)
 	s.Handle("GET /api/v1/zones/labels", Super, s.handleZoneLabels)
 	s.Handle("PUT /api/v1/zones/labels/{id}", Super, s.handleZoneLabelPut)
 	if o.Assistant.MCP {
@@ -197,6 +201,16 @@ func (s *Server) SetClusterLookup(known func(id string) bool) { s.known = known 
 // The long flows (a live tail, an answer of the assistant) end with it; the
 // other requests do not, they have the grace period of the stop to finish.
 func (s *Server) StopWith(ctx context.Context) { s.stop = ctx }
+
+// SetRestart gives the server the function that stops the process the way a signal does and starts it again.
+func (s *Server) SetRestart(f func()) { s.restart = f }
+
+// RequestRestart asks for the restart of the process (nothing without SetRestart); the stop is the one of a signal.
+func (s *Server) RequestRestart() {
+	if s.restart != nil {
+		s.restart()
+	}
+}
 
 // Stream gives the context of a long flow: the one of the request, which also
 // ends when the server is stopping. The cancel function must be called.

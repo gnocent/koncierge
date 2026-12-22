@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { login } from './helpers';
-import { base, put, empty, cells, openNarrow, sizesOf, sweep, rect, inside, noTextCut } from './dashboard-fit';
+import { base, put, empty, headers, cells, openNarrow, sizesOf, sweep, rect, inside, noTextCut } from './dashboard-fit';
 
 // The form `saturation` of the dashboard ("full in how long"): drawn without overflow at its three sizes for the brokers, the racks and the
 // machines; what the screen says agrees with what the server answers for the block; a row leads to the page of its object; the selection `top` is refused.
@@ -155,4 +155,90 @@ test('a saturation block with a selection top is refused by the server', async (
   const r = await put(page, 'demo', 'refused', { ...block('broker'), selection: { mode: 'top', n: 5, by: 'broker_disk' } });
   expect(r.status()).toBeGreaterThanOrEqual(400);
   expect(r.status()).toBeLessThan(500);
+});
+
+// The other limits of the form: what the screen says agrees with the route of the block, on the clusters whose state the bench fixes.
+type Listed = { name: string; of?: string; status?: string; share?: number | null };
+type Limits = { saturation?: { state: string; limit: string; followed: number }; objects?: Listed[] };
+async function limitsOf(page: Page, cluster: string, id: string): Promise<Limits> {
+  return (await (await page.request.get(`${base(cluster)}/blocks/${id}/data`)).json()) as Limits;
+}
+async function clear(page: Page, cluster: string, id: string) {
+  await page.request.delete(`${base(cluster)}/blocks/${id}`, { headers: await headers(page) });
+}
+
+test('a saturation block of the file descriptors of the brokers lists one row per object of the route, names its limit and speaks in %', async ({ page }) => {
+  test.setTimeout(120_000);
+  const [, , big] = await sizesOf(page, 'saturation');
+  const id = 'fd-agents';
+  try {
+    expect((await put(page, 'agents', id, { form: 'saturation', object: 'broker', measure: 'broker_fd_used_ratio', selection: { mode: 'all' }, clusters: ['agents'], window: 'now', ...big })).ok()).toBe(true);
+    await openNarrow(page, '/c/agents/dashboard');
+    const cell = cells(page).first();
+    const draw = cell.getByTestId('dashboard-saturation');
+    await expect(draw).toBeVisible({ timeout: 60_000 });
+    let d: Limits = {};
+    await expect
+      .poll(async () => {
+        d = await limitsOf(page, 'agents', id);
+        const n = await cell.getByTestId('dashboard-saturation-row').count();
+        return `${(d.objects ?? []).length}/${n}`;
+      }, { timeout: 60_000 })
+      .toMatch(/^([1-9]\d*)\/\1$/);
+    expect(d.saturation?.limit).toBe('fd');
+    await expect(cell.getByTestId('dashboard-saturation-limit')).toHaveText('Descripteurs de fichiers');
+    for (const o of d.objects ?? []) {
+      const row = cell.locator(`[data-testid="dashboard-saturation-row"][data-object="${o.name}"]`);
+      await expect(row).toHaveCount(1);
+      if (o.share !== undefined && o.share !== null) expect((await row.getAttribute('aria-label')) ?? '', `broker ${o.name}: the level is in %`).toContain('%');
+    }
+  } finally {
+    await clear(page, 'agents', id);
+  }
+});
+
+test('a saturation block of the retention of groups shows the same rows as the route, each group to its topic', async ({ page }) => {
+  test.setTimeout(120_000);
+  const [, , big] = await sizesOf(page, 'saturation');
+  const id = 'ret-retard';
+  try {
+    const groups = ((await (await page.request.get('/api/v1/clusters/retard/groups?limit=100')).json()).items as { name: string }[]).map((g) => g.name).slice(0, 12); // a names selection takes 12 names at most
+    expect(groups.length).toBeGreaterThan(0);
+    expect((await put(page, 'retard', id, { form: 'saturation', object: 'group', selection: { mode: 'names', names: groups }, clusters: ['retard'], window: 'now', ...big })).ok()).toBe(true);
+    await openNarrow(page, '/c/retard/dashboard');
+    const cell = cells(page).first();
+    const draw = cell.getByTestId('dashboard-saturation');
+    await expect(draw).toBeVisible({ timeout: 60_000 });
+    let d: Limits = {};
+    // The screen and the route agree on the state, whatever the bench holds of late groups.
+    await expect
+      .poll(async () => {
+        d = await limitsOf(page, 'retard', id);
+        const listed = (d.objects ?? []).length;
+        return `${listed > 0 ? 'ok' : 'empty'}/${await draw.getAttribute('data-state')}`;
+      }, { timeout: 60_000 })
+      .toMatch(/^(\w+)\/\1$/);
+    expect(d.saturation?.limit).toBe('retention');
+    const listed = d.objects ?? [];
+    console.log(`retention retard: groups=${groups.length} rows of the route=${listed.length}`);
+    if (listed.length === 0) {
+      await expect(cell.getByTestId('dashboard-saturation-empty')).toBeVisible();
+      return;
+    }
+    await expect(cell.getByTestId('dashboard-saturation-limit')).toHaveText('Rétention');
+    const rows = cell.getByTestId('dashboard-saturation-row');
+    expect(await rows.count()).toBeLessThanOrEqual(listed.length);
+    await expect(rows.first()).toHaveAttribute('data-object', listed[0].name);
+    const kind = (st?: string) => (st === 'lost' ? 'lost' : st === 'stable' ? 'stable' : st === 'insufficient_history' ? 'short' : 'full');
+    for (let i = 0; i < (await rows.count()); i++) {
+      const row = rows.nth(i);
+      const name = (await row.getAttribute('data-object')) as string;
+      const o = listed.find((x) => x.name === name);
+      expect(o, `the row ${name} is an object of the route`).toBeTruthy();
+      await expect(row).toHaveAttribute('data-kind', kind(o!.status));
+      if (o!.of) expect((await row.getAttribute('aria-label')) ?? '').toContain(`→ ${o!.of}`);
+    }
+  } finally {
+    await clear(page, 'retard', id);
+  }
 });
