@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { GroupClients, GroupHolders } from '../src/lib/api';
 import { login, shownTime } from './helpers';
 import type { ConsumerTopology, GroupDetail } from '../src/lib/api';
@@ -9,6 +9,18 @@ import { clientsFigures, holdKind, holdersByMember, hostNewSince, namesBeyond } 
 // instants: no clock, no server.
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
+
+// 0.57: what a member tells (its marks, its « held since ») is in its sheet, in the column on the right, opened by a click on its row of the
+// balance table (`view=messages` opens that table). Runs `fn` on the sheet of each member in turn, one click each.
+async function eachMember(page: Page, fn: (sheet: Locator, id: string) => Promise<void>): Promise<void> {
+  const ids = await page.getByTestId('balance-member').evaluateAll((els) => els.map((e) => e.getAttribute('data-member')!));
+  for (const id of ids) {
+    await page.locator(`[data-testid="balance-member"][data-member="${id}"]`).click();
+    const sheet = page.locator(`[data-testid="group-member-sheet"][data-member="${id}"]`);
+    await expect(sheet).toBeVisible();
+    await fn(sheet, id);
+  }
+}
 
 test.describe('fonctions', () => {
   test('un groupe lu : les noms nouveaux et partis, les comptes entiers au-delà des 20 noms', () => {
@@ -66,7 +78,7 @@ test.describe('phrases des mouvements', () => {
       for (const e of body.items ?? []) change(e);
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto(`/c/clients/g/${group}?view=history&win=7d`);
+    await page.goto(`/c/clients/g/${group}?view=topics&sub=trajectory&win=7d`);
     return page.getByTestId('group-moment-clients').first();
   };
   test.beforeEach(async ({ page }) => {
@@ -171,10 +183,12 @@ test.describe('membres', () => {
 
   test('checkout-api : les deux membres au client.id jamais vu portent la marque, et le groupe les nomme', async ({ page }) => {
     await page.goto('/c/clients/g/checkout-api?view=messages');
-    await expect(page.getByTestId('group-member')).toHaveCount(5);
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
     for (const [n, isNew] of [[3, false], [4, true], [5, true]] as const) {
-      const member = page.getByTestId('group-member').filter({ has: page.getByRole('heading', { name: `checkout-api-${n}` }) });
-      await expect(member.getByTestId('group-member-new')).toHaveCount(isNew ? 1 : 0);
+      await page.getByTestId('balance-member').filter({ hasText: `checkout-api-${n}` }).click();
+      const sheet = page.getByTestId('group-member-sheet');
+      await expect(sheet.getByTestId('group-member-sheet-client')).toHaveText(`checkout-api-${n}`);
+      await expect(sheet.getByTestId('group-member-new')).toHaveCount(isNew ? 1 : 0);
     }
     // v34 C3a.12: the facts about the clients are a line of the summary, not of the members.
     await page.goto('/c/clients/g/checkout-api?view=description');
@@ -196,8 +210,8 @@ test.describe('membres', () => {
 
   test('report-builder : les deux membres partis sont nommés, sans marque sur ceux qui restent', async ({ page }) => {
     await page.goto('/c/clients/g/report-builder?view=messages');
-    await expect(page.getByTestId('group-member')).toHaveCount(2);
-    await expect(page.getByTestId('group-member-new')).toHaveCount(0);
+    await expect(page.getByTestId('balance-member')).toHaveCount(2);
+    await eachMember(page, async (sheet) => expect(sheet.getByTestId('group-member-new')).toHaveCount(0));
     await page.goto('/c/clients/g/report-builder?view=description'); // v34 C3a.12: the facts about the clients are a line of the summary
     await expect(page.getByTestId('group-clients-gone')).toContainText('2 membres partis');
     await expect(page.getByTestId('group-clients-gone-name')).toHaveText(['report-builder-3', 'report-builder-4']);
@@ -205,10 +219,10 @@ test.describe('membres', () => {
 
   test('un groupe sans client nouveau ni parti ne les dit pas : inventory-sync', async ({ page }) => {
     await page.goto('/c/clients/g/inventory-sync?view=messages');
-    await expect(page.getByTestId('group-member')).toHaveCount(2);
+    await expect(page.getByTestId('balance-member')).toHaveCount(2);
     await expect(page.getByTestId('group-clients-new')).toHaveCount(0);
     await expect(page.getByTestId('group-clients-gone')).toHaveCount(0);
-    await expect(page.getByTestId('group-member-new')).toHaveCount(0);
+    await eachMember(page, async (sheet) => expect(sheet.getByTestId('group-member-new')).toHaveCount(0));
   });
 });
 
@@ -221,21 +235,40 @@ test.describe('tenue', () => {
   test('chaque membre qui tient des partitions porte sa tenue, repliée, avec une phrase par partition lue de la réponse', async ({ page }) => {
     const asked = page.waitForResponse((r) => r.url().includes('/groups/checkout-api/holders'));
     await page.goto('/c/clients/g/checkout-api?view=messages');
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
+    await page.getByTestId('balance-member').first().click(); // « Tenue depuis » is asked once a member is open
     const got = (await (await asked).json()) as GroupHolders;
     const by = holdersByMember(got);
     expect(by.length).toBeGreaterThan(0);
-    await expect(page.getByTestId('group-member-holds')).toHaveCount(by.length);
-    await expect(page.getByTestId('group-member-hold').first()).toBeHidden(); // folded: the phrases are inside
-    await page.getByTestId('group-member-holds-summary').first().click();
-    await expect(page.getByTestId('group-member-hold').first()).toBeVisible();
-    await expect(page.getByTestId('group-holds-failed')).toHaveCount(0);
+    const shown: (string | null)[][] = [];
+    const sizes: number[] = [];
+    let withHolds = 0;
+    let first = true;
+    for (const id of await page.getByTestId('balance-member').evaluateAll((els) => els.map((e) => e.getAttribute('data-member')!))) {
+      if (!first) await page.locator(`[data-testid="balance-member"][data-member="${id}"]`).click();
+      first = false;
+      const sheet = page.locator(`[data-testid="group-member-sheet"][data-member="${id}"]`);
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByTestId('group-holds-failed')).toHaveCount(0);
+      const hold = by.find((m) => m.member === id);
+      const holds = sheet.getByTestId('group-member-holds');
+      if (!hold) {
+        await expect(holds).toHaveCount(0);
+        continue;
+      }
+      withHolds++;
+      await expect(holds).toHaveCount(1);
+      await expect(sheet.getByTestId('group-member-hold').first()).toBeHidden(); // folded: the phrases are inside
+      await sheet.getByTestId('group-member-holds-summary').click();
+      await expect(sheet.getByTestId('group-member-hold').first()).toBeVisible();
+      shown.push(...(await sheet.getByTestId('group-member-hold').evaluateAll((els) => els.map((e) => [(e.textContent ?? '').split(' : ')[0], e.getAttribute('data-kind')]))));
+      sizes.push(await sheet.getByTestId('group-member-hold').count());
+    }
+    expect(withHolds).toBe(by.length);
     // The phrases of the members are the partitions of the response, each held by one member only, with the date told the way the response says it.
-    for (const s of await page.getByTestId('group-member-holds-summary').all()) if (!(await s.evaluate((e) => (e.parentElement as HTMLDetailsElement).open))) await s.click();
-    const shown = await page.getByTestId('group-member-hold').evaluateAll((els) => els.map((e) => [(e.textContent ?? '').split(' : ')[0], e.getAttribute('data-kind')]));
     const expected = got.holders.map((h) => [`${h.topic} p${h.partition}`, holdKind(h)]);
     expect(new Set(expected.map((e) => e[0])).size).toBe(got.holders.length);
     expect(shown.sort()).toEqual(expected.sort());
-    const sizes = await page.getByTestId('group-member-holds').evaluateAll((els) => els.map((e) => e.querySelectorAll('[data-testid="group-member-hold"]').length));
     expect(sizes.sort()).toEqual(by.map((m) => m.partitions.length).sort());
   });
 
@@ -245,38 +278,64 @@ test.describe('tenue', () => {
     const resumed = real.holders.filter((h) => h.since === last).length;
     await page.route('**/groups/checkout-api/holders*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...real, last_rebalance: last }) }));
     await page.goto('/c/clients/g/checkout-api?view=messages');
-    await expect(page.getByTestId('group-member-holds').first()).toBeVisible();
-    await expect(page.getByTestId('group-member-resumed')).toHaveCount(holdersByMember(real).filter((m) => m.partitions.some((p) => p.since === last)).length);
-    await expect(page.getByTestId('group-member-resumed').first()).toContainText('reprise la plus récente');
-    for (const s of await page.getByTestId('group-member-holds-summary').all()) await s.click();
-    await expect(page.getByTestId('group-hold-resumed')).toHaveCount(resumed);
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
+    let marks = 0;
+    let phrases = 0;
+    let withHolds = 0;
+    const holding = holdersByMember(real);
+    await eachMember(page, async (sheet, id) => {
+      const holds = sheet.getByTestId('group-member-holds');
+      if (!holding.some((m) => m.member === id)) return expect(holds).toHaveCount(0);
+      withHolds++;
+      await expect(holds).toBeVisible();
+      const resumedMark = sheet.getByTestId('group-member-resumed');
+      marks += await resumedMark.count();
+      if (await resumedMark.count()) await expect(resumedMark).toContainText('reprise la plus récente');
+      await sheet.getByTestId('group-member-holds-summary').click();
+      phrases += await sheet.getByTestId('group-hold-resumed').count();
+    });
+    expect(withHolds).toBeGreaterThan(0);
+    expect(marks).toBe(holdersByMember(real).filter((m) => m.partitions.some((p) => p.since === last)).length);
+    expect(marks).toBeGreaterThan(0);
+    expect(phrases).toBe(resumed);
     await expect(page.getByTestId('group-hold-resumed').first()).toHaveText('(reprise au dernier rééquilibrage : un retard récent est attendu)');
   });
 
   test('lecture en échec : « non lue », jamais « jamais », et la liste des partitions reste', async ({ page }) => {
     await page.route('**/groups/checkout-api/holders*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
     await page.goto('/c/clients/g/checkout-api?view=messages');
-    await expect(page.getByTestId('group-member')).toHaveCount(5);
-    await expect(page.getByTestId('group-holds-failed')).toHaveCount(5);
-    await expect(page.getByTestId('group-member-holds')).toHaveCount(0);
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
+    await eachMember(page, async (sheet) => {
+      await expect(sheet.getByTestId('group-holds-failed')).toHaveCount(1);
+      await expect(sheet.getByTestId('group-member-holds')).toHaveCount(0);
+    });
   });
 
   test('droit manquant : la réponse vide dit « non lu » et non « rien »', async ({ page }) => {
     await page.route('**/groups/checkout-api/holders*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ holders: [], from: 0, unread: true }) }));
     await page.goto('/c/clients/g/checkout-api?view=messages');
-    await expect(page.getByTestId('group-holds-unread')).toHaveCount(5);
-    await expect(page.getByTestId('group-member-holds')).toHaveCount(0);
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
+    await eachMember(page, async (sheet) => {
+      await expect(sheet.getByTestId('group-holds-unread')).toHaveCount(1);
+      await expect(sheet.getByTestId('group-member-holds')).toHaveCount(0);
+    });
   });
 
-  test('« Tenue depuis » n’est demandée que là où elle est montrée : les messages des membres', async ({ page }) => {
+  test('« Tenue depuis » n’est demandée que là où elle est montrée : la fiche d’un membre', async ({ page }) => {
     const asked: string[] = [];
     page.on('request', (r) => {
       if (r.url().includes('/groups/checkout-api/holders')) asked.push(r.url());
     });
-    await page.goto('/c/clients/g/checkout-api?view=members&sub=treemap');
+    await page.goto('/c/clients/g/checkout-api?view=members&sub=chain');
+    await expect(page.getByTestId('group-chain')).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(asked).toEqual([]);
-    await page.goto('/c/clients/g/checkout-api?view=members&sub=messages');
+    // The balance asks it only once a member is open (its sheet shows it).
+    await page.goto('/c/clients/g/checkout-api?view=members&sub=balance');
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
+    await page.waitForLoadState('networkidle');
+    expect(asked).toEqual([]);
+    await page.getByTestId('balance-member').first().click();
     await expect.poll(() => asked.length).toBeGreaterThan(0);
   });
 
@@ -284,10 +343,12 @@ test.describe('tenue', () => {
     await page.clock.install();
     await page.route('**/groups/checkout-api/holders*', () => undefined);
     await page.goto('/c/clients/g/checkout-api?view=messages');
-    await expect(page.getByTestId('group-member')).toHaveCount(5);
+    await expect(page.getByTestId('balance-member')).toHaveCount(5);
+    await page.getByTestId('balance-member').first().click();
+    await expect(page.getByTestId('group-member-sheet')).toBeVisible();
     await expect(page.getByTestId('group-holds-failed')).toHaveCount(0);
     await page.clock.runFor(61_000);
-    await expect(page.getByTestId('group-holds-failed')).toHaveCount(5);
+    await expect(page.getByTestId('group-member-sheet').getByTestId('group-holds-failed')).toHaveCount(1);
   });
 });
 
@@ -300,7 +361,7 @@ test.describe('frise', () => {
   for (const name of ['checkout-api', 'report-builder']) {
     test(`${name} : les mouvements de clients sont listés sous les courbes, lus des événements du serveur, sans cause affirmée`, async ({ page }) => {
       const asked = page.waitForResponse((r) => r.url().includes('/events?') && r.url().includes('group_clients_changed'));
-      await page.goto(`/c/clients/g/${name}?view=history&win=7d`);
+      await page.goto(`/c/clients/g/${name}?view=topics&sub=trajectory&win=7d`);
       const got = ((await (await asked).json()) as { items: { type: string; ts_lo: number; ts_hi: number; details: { new_total?: number; gone_total?: number; gone_min_ms?: number; gone_max_ms?: number } }[] | null }).items ?? [];
       const told = got.filter((e) => e.type === 'group_clients_changed');
       expect(told.length).toBeGreaterThan(0);
@@ -313,14 +374,13 @@ test.describe('frise', () => {
         : new RegExp(`^2 membres partis après (\\d+ à )?\\d+ (jours?|heures?|min) \\(constaté à ${shownTime(first.ts_hi)}\\)$`);
       if (name === 'report-builder') expect(first.details.gone_min_ms).toBeGreaterThan(0);
       await expect(lines.first()).toHaveText(sentence);
-      // Each movement is a bar on the curves (the mark of the event), never fewer bars than movements told.
-      await expect.poll(() => page.getByTestId('band').count()).toBeGreaterThanOrEqual(1);
+      // The Trajectory view (0.57) draws no event bars: the movements are the lines under it, the bars belong to the curves sub-view.
     });
   }
 
   test('un groupe sans mouvement de clients : inventory-sync n’en liste aucun', async ({ page }) => {
     const asked = page.waitForResponse((r) => r.url().includes('/events?') && r.url().includes('group_clients_changed'));
-    await page.goto('/c/clients/g/inventory-sync?view=history&win=7d');
+    await page.goto('/c/clients/g/inventory-sync?view=topics&sub=trajectory&win=7d');
     await asked;
     await expect(page.getByText('inventory-sync').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -358,9 +418,9 @@ test.describe('états', () => {
 
   test('groupe sans membre : les partis restent dits, aucune marque ni tenue', async ({ page }) => {
     await patch(page, 'checkout-api', (d) => { d.group.members = []; d.clients = { gone: ['checkout-api-1'], gone_total: 1, since_ms: FIXED - 3 * 864e5 }; });
-    await page.goto('/c/clients/g/checkout-api?view=messages');
-    await expect(page.getByTestId('group-member')).toHaveCount(0);
-    await expect(page.getByTestId('group-member-new')).toHaveCount(0);
+    await page.goto('/c/clients/g/checkout-api?view=members&sub=balance');
+    await expect(page.getByTestId('balance-empty')).toBeVisible();
+    await expect(page.getByTestId('balance-member')).toHaveCount(0);
     await page.goto('/c/clients/g/checkout-api?view=description'); // v34 C3a.12: the facts about the clients are a line of the summary
     await expect(page.getByTestId('group-clients-gone')).toContainText('Un membre parti');
   });
@@ -393,7 +453,7 @@ test.describe('captures', () => {
         ['topology', '/c/clients/org?tab=groups&as=topology', 'topo-nets'],
         ['members-new', '/c/clients/g/checkout-api?view=description', 'group-clients'],
         ['members-gone', '/c/clients/g/report-builder?view=description', 'group-clients'],
-        ['history', '/c/clients/g/checkout-api?view=history&win=7d', 'group-moments'],
+        ['history', '/c/clients/g/checkout-api?view=topics&sub=trajectory&win=7d', 'group-moments'],
       ];
       for (const [name, path, ready] of shots) {
         await page.goto(path);

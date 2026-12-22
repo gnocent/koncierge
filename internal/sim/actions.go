@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"koncierge/internal/kafkaclient"
 )
@@ -255,6 +256,51 @@ func (c *Cluster) SetGroupBehaviour(name string, b Behaviour) error {
 	was := g.behaviour
 	g.behaviour = b
 	c.regroup(g, was, now)
+	return nil
+}
+
+// SetGroupSlowHost makes the members of machine host (rank % hosts == host) read only factor of the production of their
+// partitions, from the simulated instant of the call and until it is lifted (factor >= 1). It does not depend on the
+// behaviour of the group. Limit: the partitions are listed at the call, as frozen ones are; a later rebalance does not
+// compute them again.
+func (c *Cluster) SetGroupSlowHost(name string, host int, factor float64) error {
+	c.sync()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g := c.byGroup[name]
+	if g == nil {
+		return fmt.Errorf("sim: unknown group %q", name)
+	}
+	hosts := max(1, g.hosts)
+	if host < 0 || host >= hosts {
+		return fmt.Errorf("sim: group %q: machine %d out of 0..%d", name, host, hosts-1)
+	}
+	if factor <= 0 {
+		return fmt.Errorf("sim: group %q: factor %v", name, factor)
+	}
+	now := c.now()
+	c.reanchor(g, now)
+	g.slow, g.slowFrom = nil, time.Time{}
+	if factor >= 1 {
+		return nil
+	}
+	var ranks []int
+	for r := host; r < max(1, g.members); r += hosts {
+		ranks = append(ranks, r)
+	}
+	parts := c.partitionsOfRanks(ranks, max(1, g.members), g.topics, g.idle)
+	g.slow = map[tpart]slowPart{}
+	sum := c.groupRate(g)
+	for _, tp := range parts {
+		t := c.byName[tp.topic]
+		for i := range t.parts {
+			if t.parts[i].id == tp.id {
+				a := c.anchorsFor(g, t, now)
+				g.slow[tp] = slowPart{base: g.commitAt(tp.topic, &t.parts[i], a[i], sum, now), factor: factor}
+			}
+		}
+	}
+	g.slowFrom = now
 	return nil
 }
 

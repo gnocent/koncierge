@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"koncierge/internal/diag"
 	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"sort"
@@ -54,7 +55,8 @@ func groupTools() []*Tool {
 				"one; critical when an operator marked it so in Koncierge; the session timeout of each member when the stream of __consumer_offsets gives it. " +
 				"For a group of the consumer protocol, lagging gives the members behind the epoch of the group, or holding what is no longer in their target, by member id with the date each was first seen so (live only; absent when none is; a member that only waits for partitions is never in it), and the member says its id; behind_epoch counts the members behind the epoch. A member behind also gives to_give_up, the partitions it must still give up by topic ({} for none), deduced from the last assignment Koncierge saw it hold while up to date, less its target; absent when Koncierge started during the move and never saw it up to date. " +
 				"Live, activity gives the last commit and the last member Koncierge saw, kept without a limit, and since when it watches the cluster (a signal with no date was not seen since then, not necessarily never). With topic, the verdict on that crossing. The first call to answer \"why is this group late?\". " +
-				"A group that reads two topics or more and is late has a flow: the lag by topic, from the topics to the group, a chart." + chartHint,
+				"A group that reads two topics or more and is late has a flow: the lag by topic, from the topics to the group, a chart. " +
+				"where_is_the_lag says where the lag sits (or, without lag, where the reading is unbalanced): a sentence, then the leading value of the first axes with its share and its load, and the axes that have a single value." + chartHint,
 			Params: object([]string{"group"}, map[string]any{"cluster": argCluster, "group": prop("string", "Name of the group."),
 				"topic":   prop("string", "One topic the group reads: adds its crossing, the verdict of Koncierge on the partition the group does not move on (kind blocked, hot, none, or unknown with its reason when it cannot tell: a group stopped, advances not known), what it ruled out, and the partitions that stand still with the date from which. Live only."),
 				"holders": prop("boolean", "Adds holders: for each partition the member that holds it and since when (at most 100, the longest held first), with holders_total. since is the date of the handover when exact, towards it otherwise, a lower bound when at_least (the history cannot go further back: held longer, perhaps). A group that is not described has none. Read from the history, 7 days at most."),
@@ -349,7 +351,9 @@ func groupDetail(x *exec, a args) (any, error) {
 		Roles    rolesIn              `json:"roles"`
 		Balance  balanceFullIn        `json:"balance"`
 		Timeouts map[string]timeoutIn `json:"timeouts"`
-		Group    struct {
+		// Axes: where the lag sits, as the route worked it out (nothing is recomputed here); absent for a route that does not give it.
+		Axes  *diag.Concentration `json:"axes"`
+		Group struct {
 			Coordinator int32 `json:"coordinator"`
 			// Epoch is the epoch of the group (consumer and share protocols), 0 for a classic group.
 			Epoch int32 `json:"epoch"`
@@ -626,6 +630,9 @@ func groupDetail(x *exec, a args) (any, error) {
 		ans[k] = v
 	}
 	ans["load_balance"] = g.Balance.out()
+	if w := whereIsTheLag(g.Axes, g.Summary.Members, x.env.Lang == "fr"); w != nil {
+		ans["where_is_the_lag"] = w
+	}
 	if g.Summary.Verdict != nil {
 		for _, p := range g.Summary.Verdict.Proofs {
 			if p.Code == "hot_partition" && p.Values["member"] != nil {
@@ -1432,4 +1439,54 @@ func sameAsAssigned(target map[string][]int32, assigned map[string]json.RawMessa
 		}
 	}
 	return got == nonEmpty
+}
+
+// whereIsTheLag words the radiography the route gives: its conclusion in a sentence (the one of the route, written in diag), the leading
+// value of the first three axes that are not common, and the common axes. Every figure is the one of the route; nil when the route gives none.
+func whereIsTheLag(c *diag.Concentration, members int, fr bool) map[string]any {
+	if c == nil || c.Conclusion == "" || len(c.Axes) == 0 {
+		return nil
+	}
+	var common []string
+	type lead struct {
+		Axis     string `json:"axis"`
+		Value    string `json:"value"`
+		SharePct int    `json:"share_pct"`
+		LoadPct  int    `json:"load_pct"`
+	}
+	leads := []lead{}
+	for _, a := range c.Axes {
+		if a.Common {
+			common = append(common, a.Axis)
+		} else if len(leads) < 3 && len(a.Values) > 0 {
+			v := a.Values[0]
+			for _, w := range a.Values { // the value the route designates, not the largest share
+				if w.Key == a.Top {
+					v = w
+					break
+				}
+			}
+			leads = append(leads, lead{a.Axis, v.Key, int(math.Round(v.Share * 100)), int(math.Round(v.Load * 100))})
+		}
+	}
+	say := c.Sentence
+	if say == nil {
+		w := c.Say(members)
+		say = &w
+	}
+	s := say.EN
+	if fr {
+		s = say.FR
+	}
+	if s == "" {
+		return nil
+	}
+	out := map[string]any{"sentence": s, "conclusion": c.Conclusion, "mode": c.Mode, "base": c.Base, "first_axes": leads}
+	if c.ConclusionAxis != "" {
+		out["axis"], out["value"] = c.ConclusionAxis, c.ConclusionValue
+	}
+	if len(common) > 0 {
+		out["common_axes"] = common
+	}
+	return out
 }

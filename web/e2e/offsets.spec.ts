@@ -154,9 +154,6 @@ test('the commits are a bar chart: a bar per slice on the band of the time, lowe
     { t: base - 90, v: 24 },
   ];
   await page.route(/\/curve\?.*kind=group_commits/, (route) => route.fulfill({ json: { speed: false, points: read } }));
-  // v34 L2.11 (M5): the lines are under Retard > Curves and the commits under Activité: the height of the lines is read on their page first.
-  await page.goto('/c/offsets/g/billing?view=topics&sub=curves&win=1h');
-  const tall = await page.getByTestId('curve-group_total').locator('svg[role="img"]').boundingBox();
   await page.goto('/c/offsets/g/billing?view=activity&win=1h');
   await expect(page.getByTestId('group-commits')).toHaveAttribute('data-source', 'stream');
   const curve = page.getByTestId('curve-group_commits');
@@ -166,13 +163,11 @@ test('the commits are a bar chart: a bar per slice on the band of the time, lowe
   await expect(curve.locator('path.line')).toHaveCount(0);
   await expect(curve.locator('polygon.area')).toHaveCount(0);
 
-  // About 60 % of the height of the lines of the same page.
+  // (0.57: the lines of the group, `curve-group_total`, are no longer drawn: the « about 60 % of the height of the lines » check has no reference left.)
   const plot = (c: typeof curve) => c.locator('svg[role="img"]').boundingBox();
   await curve.scrollIntoViewIfNeeded();
   const low = await plot(curve);
-  expect(low && tall).toBeTruthy();
-  expect(low!.height / tall!.height).toBeGreaterThan(0.5);
-  expect(low!.height / tall!.height).toBeLessThan(0.7);
+  expect(low).toBeTruthy();
 
   // The same band as the lines: the last five minutes are at the right end of the plot, and every bar is inside it.
   // (A bar at zero has no height: its box is read from the page, not from the layout of the test.)
@@ -218,10 +213,10 @@ test('the commits are a bar chart: a bar per slice on the band of the time, lowe
 
   // The axis and its graduation are those of the lines: the top of the scale, the highest bar reaching it.
   await expect(curve.getByTestId('curve-max')).toHaveText('40');
-  // The other curves of the group stay lines (v34 L2.11, M5: they are under Retard > Curves).
-  await page.goto('/c/offsets/g/billing?view=topics&sub=curves&win=1h');
-  await expect(page.getByTestId('curve-group_total').locator('path.line')).toHaveCount(1);
-  await expect(page.getByTestId('curve-group_total').locator('rect.bar')).toHaveCount(0);
+  // The trajectory of the group (0.57) draws its own bands, not the bars of the commits.
+  await page.goto('/c/offsets/g/billing?view=topics&sub=trajectory&win=1h');
+  await expect(page.getByTestId('group-trajectory')).toBeVisible();
+  await expect(page.getByTestId('curve-group_commits')).toHaveCount(0);
 });
 
 test('without the stream the page says that the commits are those of the captures', async ({ page }) => {
@@ -284,8 +279,8 @@ test('a stream that is denied says what is missing, and the page goes on with th
   await expect(page.getByTestId('group-commits-nocurve')).toBeVisible();
   await expect(page.getByTestId('curve-group_commits')).toHaveCount(0);
   // The rest of the page stands (v34 L2.11, M5: the curves of the group are under Retard).
-  await page.goto('/c/banc/g/billing?view=topics&sub=curves');
-  await expect(page.getByTestId('group-curves')).toBeVisible();
+  await page.goto('/c/banc/g/billing?view=topics&sub=trajectory');
+  await expect(page.getByTestId('group-trajectory')).toBeVisible();
 });
 
 test('a stream that has no room for every group says that this one may be among the others', async ({ page }) => {

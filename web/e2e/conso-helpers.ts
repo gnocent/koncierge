@@ -14,9 +14,9 @@ function withQuery(path: string, query: Record<string, string | undefined>): str
 
 // The views of a group that the v34 merges into a pane: where each one goes (the table of the redirections of the lot).
 const GROUP_VIEW_V34: Record<string, { view: string; sub?: string }> = {
-  retention: { view: 'topics', sub: 'retention' },
+  retention: { view: 'topics', sub: 'trajectory' },
   rebalances: { view: 'activity' },
-  history: { view: 'topics', sub: 'curves' },
+  history: { view: 'topics', sub: 'trajectory' },
 };
 
 /** A group: `view` is a view of the page (`flow`, `topics`, `members`, `access`…) or one the v34 merges (`retention`, `rebalances`, `history`: given its v34 address), `extra` any other parameter. */

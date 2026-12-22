@@ -8,10 +8,11 @@
   import { periodColumns } from '../../lib/period';
   import { Poll } from '../../lib/poll.svelte';
   import { windowMs } from '../TimeBand.svelte';
-  import { duration, num } from '../../lib/format';
+  import { duration, num, rate } from '../../lib/format';
   import { t, type Key } from '../../lib/i18n';
   import { crossing, router } from '../../lib/router.svelte';
   import { tip } from '../../lib/tip';
+  import { axisValueOf, type AxisCtx } from '../../lib/groupAxes';
 
   export type Col = 'topic' | 'partition' | 'member' | 'commit' | 'end' | 'lag' | 'time' | 'margin' | 'last';
 
@@ -24,6 +25,9 @@
     now,
     keep,
     trendTopics = [],
+    by,
+    ctx,
+    stuck,
   }: {
     positions: Position[];
     members: GroupMember[];
@@ -36,6 +40,11 @@
     keep: (path: string) => string;
     /** The topics whose trend is read (one `lagGrid` each, the page caps them); the others have no series. */
     trendTopics?: string[];
+    /** The axis the rows are grouped by, a subtotal line per value; without it, one flat table. */
+    by?: string | null;
+    ctx?: AxisCtx;
+    /** The partitions the stream saw no longer advance (`topic/partition`): marked on their row, next to their last advance. */
+    stuck?: Set<string>;
   } = $props();
 
   // The trend of each partition: the lag over the period of the strip, one request per topic, cancelled when the view is left.
@@ -142,6 +151,25 @@
       return c !== 0 ? c * dir : tie(x, y);
     });
   });
+  // With an axis, the rows are gathered per value (in order of appearance of the sort) under a subtotal line.
+  const groups = $derived.by(() => {
+    if (!by || !ctx) return [{ key: '', label: '', rows, n: 0, lag: 0, rate: 0 }];
+    const m = new Map<string, Row[]>();
+    for (const r of rows) {
+      const k = axisValueOf(r.p, by, ctx);
+      const a = m.get(k);
+      if (a) a.push(r);
+      else m.set(k, [r]);
+    }
+    return [...m].map(([key, g]) => ({
+      key,
+      label: by === 'broker' && key === '-1' ? t('group.axes.noLeader') : key || '·',
+      rows: g,
+      n: g.length,
+      lag: g.reduce((s, r) => s + (r.p.lag ?? 0), 0),
+      rate: g.reduce((s, r) => s + (r.p.rate ?? 0), 0),
+    }));
+  });
   // Ties fall back on the topic then the partition, so the order is stable.
   const tie = (x: Row, y: Row) => x.p.topic.localeCompare(y.p.topic) || x.p.partition - y.p.partition;
 
@@ -182,9 +210,11 @@
         </tr>
       </thead>
       <tbody>
-        {#each rows as r (r.key)}
+        {#each groups as g (g.key)}
+        {#if by}<tr class="subtotal" data-testid="lag-table-subtotal" data-value={g.key}><td colspan="10"><strong>{g.label}</strong> <span class="muted small">{t('group.lagtbl.subtotal', { n: g.n, lag: num(g.lag), rate: rate(g.rate) })}</span></td></tr>{/if}
+        {#each g.rows as r (r.key)}
           {@const tr = trendOf(r.p)}
-          <tr class={r.state} data-testid="group-lag-row" data-topic={r.p.topic} data-partition={r.p.partition} data-state={r.state}>
+          <tr class={r.state} data-testid="group-lag-row" data-topic={r.p.topic} data-partition={r.p.partition} data-state={r.state} data-stuck={stuck?.has(r.key) ? 'true' : 'false'}>
             <td class="name"><a href={keep(crossing(cluster, name, r.p.topic))} aria-label={t('group.lagtbl.cross', { topic: r.p.topic })}>{r.p.topic}</a></td>
             <td class="num">p{r.p.partition}</td>
             <td class="member">{#if r.member}<span class="mono">{r.member}</span>{#if r.host}<br /><span class="muted small">{r.host}</span>{/if}{:else}<span class="muted">{t('crossing.nobody')}</span>{/if}</td>
@@ -202,8 +232,9 @@
             <td class="margin" class:dash={r.margin === null} use:tip={r.marginWhy ? t(`group.lagtbl.${r.marginWhy}` as Key) : r.p.retention_left_open ? t('group.lagtbl.open') : undefined}>
               {#if r.margin === null}—{:else}{r.p.retention_left_open ? '≤ ' : ''}{duration(r.margin)}{/if}{#if r.margin !== null && r.p.retention_bytes_too}<button type="button" class="bytes" use:tip={t('group.lagtbl.bytes')} aria-label={t('group.lagtbl.bytes')} data-testid="group-lag-bytes">B</button>{/if}
             </td>
-            <td class="last" class:dash={r.p.last_advance === undefined} use:tip={r.p.last_advance === undefined ? t('group.lagtbl.noLast') : undefined}>{r.p.last_advance === undefined ? '—' : t('group.ago', { d: duration(Math.max(0, now - r.p.last_advance)) })}</td>
+            <td class="last" class:dash={r.p.last_advance === undefined} use:tip={r.p.last_advance === undefined ? t('group.lagtbl.noLast') : undefined}>{r.p.last_advance === undefined ? '—' : t('group.ago', { d: duration(Math.max(0, now - r.p.last_advance)) })}{#if stuck?.has(r.key)}{' · '}<span class="stuck" data-testid="group-lag-stuck">{t('group.stuckRow')}</span>{/if}</td>
           </tr>
+        {/each}
         {/each}
       </tbody>
     </table>
@@ -266,6 +297,10 @@
     height: 100%;
     background: var(--accent);
   }
+  tr.subtotal td {
+    background: var(--surface-2, transparent);
+    border-top: 1px solid var(--border, currentColor);
+  }
   tr.warn .track i {
     background: var(--warn);
   }
@@ -282,6 +317,9 @@
   td.margin,
   td.last {
     white-space: nowrap;
+  }
+  td.last .stuck {
+    color: var(--warn);
   }
   td.trend,
   th.trend {

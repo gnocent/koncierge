@@ -12,20 +12,24 @@
   import MemberFacts from '../../components/group/MemberFacts.svelte';
   import MemberHolders from '../../components/group/MemberHolders.svelte';
   import EpochRail from '../../components/group/EpochRail.svelte';
-  import MemberTarget from '../../components/group/MemberTarget.svelte';
   import TargetLegend from '../../components/group/TargetLegend.svelte';
-  import type { Closed } from '../../lib/actions';
-  import type { GroupDetail, GroupHolders, GroupTopic, Position, Stall } from '../../lib/api';
+  import type { GroupDetail, GroupHolders, GroupTopic, LagGrid, Position, Stall } from '../../lib/api';
+  import GroupChain from '../../components/group/GroupChain.svelte';
+  import { axisCtxOf } from '../../lib/groupAxes';
+  import { brokerHref } from '../../lib/topology';
   import { dateTime, duration, num, timeOfDay } from '../../lib/format';
   import { clientName, holdersByMember } from '../../lib/groupClients';
   import { groupTarget } from '../../lib/groupTarget';
   import { t, tn } from '../../lib/i18n';
-  import { crossing, enc } from '../../lib/router.svelte';
+  import { crossing, enc, router } from '../../lib/router.svelte';
   import { tip } from '../../lib/tip';
   import { MAX_ROWS, type Sub } from './shared';
-  let { balanceOn, cluster, base, name, at, keep, group, manual, share, streams, sub, setSub, partial, partialNote, memberStats, committed, matching, staleCount, stalledTopics, showStamps, ago, lagOf, advCol, scale, legendLine, bars, dot, shownMembers, ofMember, holders, holdersBy, shut, stuckIn, sum, lagWords, assigned, needle, members, positions, orphans, shownTopics, topics, dotOf, saidOf, beyondSaid, rowsOf, stopped, removing, onremove, memberPicked, pickMember }: {
-    /** The balance between the members has an object: it is the first view. */
-    balanceOn: boolean;
+  let { lagGrids = null, rebalances = [], pickPart, lag, cluster, base, name, at, keep, group, manual, share, streams, sub, setSub, partial, partialNote, memberStats, committed, matching, staleCount, stalledTopics, showStamps, ago, lagOf, advCol, scale, legendLine, bars, dot, shownMembers, ofMember, holders, holdersBy, stuckIn, sum, lagWords, assigned, needle, members, positions, orphans, shownTopics, topics, dotOf, saidOf, beyondSaid, rowsOf, stopped, memberPicked, pickMember }: {
+    /** The hourly lag grids of the most behind topics, over 24 h (balance only), and the instants of the rebalances, in seconds. */
+    lagGrids?: LagGrid[] | null;
+    rebalances?: number[];
+    pickPart?: (topic: string, partition: number) => void;
+    lag: number;
     cluster: string;
     base: string;
     name: string;
@@ -56,7 +60,6 @@
     ofMember: { by: Map<string, Position[]>; rest: Position[] };
     holders: GroupHolders | null | undefined;
     holdersBy: ReturnType<typeof holdersByMember>;
-    shut: Closed | null;
     stuckIn: (rows: Position[]) => number;
     sum: (rows: Position[]) => number;
     lagWords: (lag: number, rows: Position[]) => string;
@@ -72,9 +75,6 @@
     beyondSaid: (topic: string, r: GroupTopic | undefined) => boolean;
     rowsOf: Map<string, Position[]>;
     stopped: boolean;
-    removing: { id: string } | null;
-    /** The button of a static member opens (or closes) its removal, on the page. */
-    onremove: (m: NonNullable<GroupDetail['group']['members']>[number]) => void;
     /** The member whose sheet is open in the column on the right (its id), and the choice of one. */
     memberPicked: string | null;
     pickMember: (id: string) => void;
@@ -86,7 +86,6 @@
   const consumer = $derived(group.group.type === 'consumer');
   // The first reading that saw a member behind: the start of what the rail tells. The cause is not known to the server.
   const behindSince = $derived(Math.min(Infinity, ...Object.values(group.lagging ?? {})));
-  const targetOf = $derived(new Map((target?.members ?? []).map((x) => [x.id, x])));
   const nameOfMember = (id: string) => members.find((x) => x.id === id)?.client_id ?? id;
   // The bars of the table of the members (rule 17): the lag and the partitions of a member against the largest of the group, never a figure alone.
   const mostLag = $derived(Math.max(0, ...memberStats.map((m) => m.lag), sum(orphans)));
@@ -95,9 +94,12 @@
   const moving = $derived(new Set((target?.members ?? []).flatMap((x) => x.cells.filter((c) => c.kind !== 'kept').map((c) => `${c.topic}\u0000${c.partition}`))));
   const handover = $derived(orphans.length > 0 && orphans.every((p) => moving.has(`${p.topic}\u0000${p.partition}`)));
   const mostParts = $derived(Math.max(0, ...memberStats.map((m) => m.partitions)));
-  // The views of the members, the table last.
-  const views = $derived([
-    ...(balanceOn ? [{ id: 'balance', titre: t('group.members.view.balance'), picto: 'people' as const, testid: 'group-sub-balance' }] : []),
+  const axisCtx = $derived(axisCtxOf(members, group.brokers));
+  // The views of the members, the table last. A consumer group not manual reads two: the chain, then the balance.
+  const views = $derived(!manual && !share ? [
+    { id: 'chain', titre: t('group.members.view.chain'), picto: 'chain' as const, testid: 'group-sub-chain' },
+    { id: 'balance', titre: t('group.members.view.balance'), picto: 'people' as const, testid: 'group-sub-balance' },
+  ] : [
     { id: 'treemap', titre: t('group.members.view.treemap'), picto: 'overview' as const, testid: 'group-sub-treemap' },
     { id: 'machines', titre: t('group.members.view.machines'), picto: 'machine' as const, testid: 'group-sub-machines' },
     { id: 'time', titre: t('group.members.view.time'), picto: 'hourglass' as const, testid: 'group-sub-time' },
@@ -105,16 +107,78 @@
   ]);
 </script>
 
+{#snippet orph()}
+  {#if orphans.length}
+    <section class="panel zone orphans" data-testid="group-orphans" data-handover={handover ? '' : undefined} aria-label={t(handover ? 'group.handover' : 'group.orphans')}>
+      <header>
+        <h2>{t(handover ? 'group.handover' : 'group.orphans')}</h2>
+        <span class="spacer"></span>
+        <span class="muted small">{tn('unit.partitions', orphans.length)}</span>
+        <span class="total" class:late={sum(orphans) > 0}>{#if sum(orphans) > 0 && mostLag}<span class="barre" aria-hidden="true" data-testid="group-orphans-lag-bar"><i style:width={`${Math.max((sum(orphans) / mostLag) * 100, 2)}%`}></i></span>{/if}{lagWords(sum(orphans), orphans)}</span>
+      </header>
+      <p class="muted small why">{t(handover ? 'group.handoverHelp' : 'group.orphansHelp')}</p>
+      {@render bars(orphans)}
+    </section>
+  {/if}
+{/snippet}
+{#snippet topicsAside()}
+<aside class="panel zone" aria-label={t('group.topics')} data-testid="group-topics">
+  <header><h2>{t('group.topics')}</h2></header>
+  {#each shownTopics.slice(0, MAX_ROWS) as tp (tp.topic)}
+    {@const h = tp.reading?.health ?? 'none'}
+    <div class="topic {h}" data-testid={`group-topic-${tp.topic}`} data-health={h}>
+      <a class="name" href={keep(crossing(cluster, name, tp.topic))} data-testid={`group-crossing-${tp.topic}`}>{@render dot(dotOf(tp.topic, tp.reading, h))}{tp.topic}</a>
+      <span class="said small" class:beyond-end={beyondSaid(tp.topic, tp.reading)} data-testid="group-topic-said">{saidOf(tp.topic, tp.reading)} · {lagWords(tp.lag, rowsOf.get(tp.topic) ?? [])}</span>
+      <span class="links">
+        <a class="stop" href={keep(`${base}/t/${enc(tp.topic)}`, { tab: 'messages', group: name })} data-testid={`group-stop-${tp.topic}`}>
+          <Icon name="list" size={13} /> {stopped ? t('group.stopped') : t('group.position')}
+        </a>
+        {#if at === undefined}<a class="stop" href={keep(`${base}/messages`, { topic: tp.topic, group: name })} use:tip={t('group.aroundHelp')} data-testid={`group-around-${tp.topic}`}><Icon name="search" size={13} /> {t('group.around')}</a>{/if}
+        <a class="stop" href={keep(`${base}/t/${enc(tp.topic)}`)} data-testid={`group-topic-page-${tp.topic}`}><Icon name="topic" size={13} /> {t('group.topicPage')}</a>
+      </span>
+    </div>
+  {:else}
+    <p class="muted none">{topics.length ? t('group.nothing') : t('group.noPosition')}</p>
+  {/each}
+  {#if shownTopics.length > MAX_ROWS}<p class="muted small" data-testid="group-topics-more">{t('group.topicsMore', { n: num(shownTopics.length - MAX_ROWS) })}</p>{/if}
+</aside>
+{/snippet}
+
 {#if !manual}
   <div class="row subbar">
     <ViewSwitch items={views} valeur={sub} onchange={(id) => setSub(id as Sub)} />
   </div>
 {/if}
 <!-- Without a balance to show (manual, share or empty group), the brokers are told here, at the head of the default view; with one, under it. -->
-{#if !balanceOn && (manual || sub === 'treemap') && group.brokers?.length}<GroupBrokers brokers={group.brokers} {base} {keep} />{/if}
-{#if !manual && sub === 'balance' && group.balance}
-  <MemberBalance balance={group.balance} {members} topics={(group.topics ?? []).map((x) => x.topic)} live={group.live} {base} {keep} />
-  {#if group.brokers?.length}<GroupBrokers brokers={group.brokers} {base} {keep} />{/if}
+{#if (manual || sub === 'treemap') && group.brokers?.length}<GroupBrokers brokers={group.brokers} {base} {keep} />{/if}
+{#if !manual && sub === 'chain'}
+  <GroupChain {positions} ctx={axisCtx} usual={group.summary.usual?.read_p95?.value ?? null} {partial} filtered={needle !== ''} {partialNote} {lag} brokerHref={(id) => brokerHref(keep, base, id)} onPick={pickPart} onMember={pickMember} onMachine={() => router.set({ view: 'topics', sub: 'map', by: 'host' })} mapHref={keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'map' })} />
+{:else if !manual && sub === 'balance'}
+<div class="columns">
+  <div class="main" data-testid="group-positions">
+    <MemberBalance balance={group.balance} {members} topics={(group.topics ?? []).map((x) => x.topic)} live={group.live} {base} {keep} {positions} ctx={axisCtx} grids={lagGrids} {rebalances} onMember={pickMember} />
+    {#if group.brokers?.length}<GroupBrokers brokers={group.brokers} {base} {keep} />{/if}
+    {#if stalledTopics.length}
+      <ul class="stalled" data-testid="group-stalled-topics">
+        {#each stalledTopics as s (s.topic)}
+          <li data-testid="group-stalled-topic">
+            <a href={keep(crossing(cluster, name, s.topic))}>{s.topic}</a> · {t(s.no_commit ? 'group.staleTopicNever' : 'group.staleTopic', { since: timeOfDay(s.since) })}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if partial}<p class="muted small partial" data-testid="group-positions-partial">{partialNote}</p>{/if}
+    {#if target}<EpochRail model={target} nameOf={nameOfMember} since={Number.isFinite(behindSince) ? behindSince : undefined} />
+    {:else if consumer && at !== undefined}<p class="muted small" data-testid="group-target-note" data-why="dated">{t('group.target.dated')}</p>
+    {:else if consumer && !members.length}<p class="muted small" data-testid="group-target-note" data-why="empty">{t('group.target.empty')}</p>
+    {:else if !consumer && !share && !streams && members.length}<p class="muted small" data-testid="group-target-note" data-why="classic">{t('group.target.classic')}</p>
+    {:else if share && members.some((x) => x.member_epoch !== undefined)}<p class="muted small" data-testid="group-target-note" data-why="share">{t('group.target.share')}</p>{/if}
+    {#if target && target.members.some((x) => !x.bar && x.cells.length)}<TargetLegend />{/if}
+    {#if orphans.length}{@render legendLine()}{/if}
+    {@render orph()}
+  </div>
+  {@render topicsAside()}
+</div>
 {:else if !manual && sub === 'treemap'}
   {#if partial}<p class="muted small partial" data-testid="group-positions-partial">{partialNote}</p>{/if}
   <GroupTreemap
@@ -218,17 +282,11 @@
       </div>
       {@render legendLine()}
       {#if partial}<p class="muted small partial" data-testid="group-positions-partial">{partialNote}</p>{/if}
-      {#if target}<EpochRail model={target} nameOf={nameOfMember} since={Number.isFinite(behindSince) ? behindSince : undefined} />
-      {:else if consumer && at !== undefined}<p class="muted small" data-testid="group-target-note" data-why="dated">{t('group.target.dated')}</p>
-      {:else if consumer && !members.length}<p class="muted small" data-testid="group-target-note" data-why="empty">{t('group.target.empty')}</p>
-      {:else if !consumer && !share && !streams && members.length}<p class="muted small" data-testid="group-target-note" data-why="classic">{t('group.target.classic')}</p>
-      {:else if share && members.some((x) => x.member_epoch !== undefined)}<p class="muted small" data-testid="group-target-note" data-why="share">{t('group.target.share')}</p>{/if}
-      {#if target && target.members.some((x) => !x.bar && x.cells.length)}<TargetLegend />{/if}
+      {#if share && members.some((x) => x.member_epoch !== undefined)}<p class="muted small" data-testid="group-target-note" data-why="share">{t('group.target.share')}</p>{/if}
       {#each shownMembers as m (m.id)}
         {@const rows = ofMember.by.get(m.id) ?? []}
         <section class="panel zone" data-testid="group-member" aria-label={m.client_id}>
           <header>
-            {#if targetOf.get(m.id)}<span class="token" aria-label={t('group.target.token', { n: targetOf.get(m.id)!.token })} data-testid="group-target-token">{targetOf.get(m.id)!.token}</span>{/if}
             <h2>{m.client_id}</h2>
             <button type="button" class="act small" onclick={() => pickMember(m.id)} aria-pressed={memberPicked === m.id} aria-label={t('group.md.pick', { id: m.client_id })} data-testid="group-member-pick">{t('group.md.open')}</button>
             <span class="muted mono host">{m.client_host.replace(/^\//, '')}</span>
@@ -237,14 +295,10 @@
             {#if share && m.member_epoch !== undefined}<span class="badge" data-testid="group-member-epoch">{t('group.target.epoch', { epoch: m.member_epoch })}</span>{/if}
             <MemberFacts member={m} leader={group.roles?.leader?.member === m.id} timeouts={group.timeouts?.[m.id]} />
             <span class="spacer"></span>
-            {#if m.instance_id && shut === null && !streams && !share}
-              <button type="button" class="act small" onclick={() => onremove(m)} aria-pressed={removing?.id === m.id} data-testid="group-member-remove" data-instance={m.instance_id}><Icon name="trash" size={13} /> {t('action.memberRemove')}</button>
-            {/if}
             <span class="muted small">{#if mostParts}<span class="barre neutre" aria-hidden="true" data-testid="group-member-parts-bar"><i style:width={`${Math.max((rows.length / mostParts) * 100, 2)}%`}></i></span>{/if}{tn('unit.partitions', rows.length)}</span>
             {#if stuckIn(rows)}<span class="badge warn" data-testid="group-member-stuck">{tn('group.noAdvance', stuckIn(rows))}</span>{/if}
             <span class="total" class:late={sum(rows) > 0}>{#if sum(rows) > 0 && mostLag}<span class="barre" aria-hidden="true" data-testid="group-member-lag-bar"><i style:width={`${Math.max((sum(rows) / mostLag) * 100, 2)}%`}></i></span>{/if}{lagWords(sum(rows), rows)}</span>
           </header>
-          {#if target && targetOf.get(m.id)}<MemberTarget m={targetOf.get(m.id)!} epoch={target.epoch} nameOf={nameOfMember} />{/if}
           <MemberHolders {holders} by={holdersBy} id={m.id} instance={m.instance_id} />
           {#if rows.length}
             {@render bars(rows)}
@@ -258,44 +312,14 @@
         </section>
       {/each}
       {#if members.length > shownMembers.length}<p class="muted small" data-testid="group-members-more">{tn('group.membersMore', members.length - shownMembers.length)}</p>{/if}
-      {#if orphans.length}
-        <section class="panel zone orphans" data-testid="group-orphans" data-handover={handover ? '' : undefined} aria-label={t(handover ? 'group.handover' : 'group.orphans')}>
-          <header>
-            <h2>{t(handover ? 'group.handover' : 'group.orphans')}</h2>
-            <span class="spacer"></span>
-            <span class="muted small">{tn('unit.partitions', orphans.length)}</span>
-            <span class="total" class:late={sum(orphans) > 0}>{#if sum(orphans) > 0 && mostLag}<span class="barre" aria-hidden="true" data-testid="group-orphans-lag-bar"><i style:width={`${Math.max((sum(orphans) / mostLag) * 100, 2)}%`}></i></span>{/if}{lagWords(sum(orphans), orphans)}</span>
-          </header>
-          <p class="muted small why">{t(handover ? 'group.handoverHelp' : 'group.orphansHelp')}</p>
-          {@render bars(orphans)}
-        </section>
-      {/if}
+      {@render orph()}
       {#if !positions.length && !members.length}
         <section class="panel zone"><p class="muted none">{t('group.noPosition')}</p></section>
       {/if}
     </div>
   {/if}
 
-  <aside class="panel zone" aria-label={t('group.topics')} data-testid="group-topics">
-    <header><h2>{t('group.topics')}</h2></header>
-    {#each shownTopics.slice(0, MAX_ROWS) as tp (tp.topic)}
-      {@const h = tp.reading?.health ?? 'none'}
-      <div class="topic {h}" data-testid={`group-topic-${tp.topic}`} data-health={h}>
-        <a class="name" href={keep(crossing(cluster, name, tp.topic))} data-testid={`group-crossing-${tp.topic}`}>{@render dot(dotOf(tp.topic, tp.reading, h))}{tp.topic}</a>
-        <span class="said small" class:beyond-end={beyondSaid(tp.topic, tp.reading)} data-testid="group-topic-said">{saidOf(tp.topic, tp.reading)} · {lagWords(tp.lag, rowsOf.get(tp.topic) ?? [])}</span>
-        <span class="links">
-          <a class="stop" href={keep(`${base}/t/${enc(tp.topic)}`, { tab: 'messages', group: name })} data-testid={`group-stop-${tp.topic}`}>
-            <Icon name="list" size={13} /> {stopped ? t('group.stopped') : t('group.position')}
-          </a>
-          {#if at === undefined}<a class="stop" href={keep(`${base}/messages`, { topic: tp.topic, group: name })} use:tip={t('group.aroundHelp')} data-testid={`group-around-${tp.topic}`}><Icon name="search" size={13} /> {t('group.around')}</a>{/if}
-          <a class="stop" href={keep(`${base}/t/${enc(tp.topic)}`)} data-testid={`group-topic-page-${tp.topic}`}><Icon name="topic" size={13} /> {t('group.topicPage')}</a>
-        </span>
-      </div>
-    {:else}
-      <p class="muted none">{topics.length ? t('group.nothing') : t('group.noPosition')}</p>
-    {/each}
-    {#if shownTopics.length > MAX_ROWS}<p class="muted small" data-testid="group-topics-more">{t('group.topicsMore', { n: num(shownTopics.length - MAX_ROWS) })}</p>{/if}
-  </aside>
+  {@render topicsAside()}
 </div>
 {/if}
 

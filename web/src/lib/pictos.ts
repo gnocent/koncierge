@@ -241,6 +241,16 @@ export const pictos = {
     `<rect x="9.2" y="12.6" width="2.8" height="6" rx=".7" fill="${violet}" stroke="none"/>` +
     `<rect x="13.2" y="15.4" width="2.8" height="3.2" rx=".7" fill="${pink}" stroke="none"/>` +
     `<rect x="17" y="13.6" width="2" height="5" rx=".7" fill="${navy}" stroke="none"/>`,
+  // Three columns of nodes joined by ribbons: the chain machine, member, partition, broker.
+  chain:
+    '<rect class="k w" x="2.5" y="3" width="19" height="18" rx="2.6"/>' +
+    `<path d="M7 7.6C10 7.6 10 12 12 12S14 16.4 17 16.4" fill="none" stroke="${sky}" stroke-width="2.6" stroke-linecap="round"/>` +
+    `<path d="M7 16.4C10 16.4 10 12 12 12" fill="none" stroke="${fuchsiaSoft}" stroke-width="2" stroke-linecap="round"/>` +
+    `<rect class="k" x="4.6" y="5.6" width="2.8" height="4" rx=".8" fill="${blue}"/>` +
+    `<rect class="k" x="4.6" y="14.4" width="2.8" height="4" rx=".8" fill="${violet}"/>` +
+    `<rect class="k" x="10.6" y="9.8" width="2.8" height="4.4" rx=".8" fill="${fuchsia}"/>` +
+    `<rect class="k" x="16.6" y="14.2" width="2.8" height="4.4" rx=".8" fill="${navy}"/>` +
+    `<rect class="k" x="16.6" y="5.4" width="2.8" height="4.4" rx=".8" fill="${sea}"/>`,
   // A folder with its lines: a family of topics.
   folder:
     `<path class="k" d="M2.5 6.2A1.7 1.7 0 0 1 4.2 4.5H9.4L11.5 6.8H19.8A1.7 1.7 0 0 1 21.5 8.5V10H2.5Z" fill="${violetSoft}"/>` +

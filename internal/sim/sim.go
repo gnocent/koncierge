@@ -217,15 +217,16 @@ type group struct {
 	rackBase int
 	// offPart is the partition of __consumer_offsets that the name designates, -1 when the cluster has none: its leader
 	// is the coordinator (leader.go).
-	offPart   int32
-	host      string
-	hosts     int // machines of the members: addresses derived from host, no random draw
-	memberIDs []string
-	instances []string        // group.instance.id by rank of member, "" for a dynamic member
-	threads   int             // Kafka Streams threads by instance (streams33.go); 0: one consumer per member
-	insts     []int           // original rank of each instance still there, after a departure (nil: none left)
-	idle      map[string]bool // topics it still holds a position on, without a partition dealt: a repartition the new topology no longer reads (streams33_topics.go)
-	paused    []tpart         // partitions an instance that left held, frozen until ResumeInstance (streams33.go)
+	offPart     int32
+	host        string
+	hosts       int  // machines of the members: addresses derived from host, no random draw
+	rackPerHost bool // the rack of a member follows its machine (GroupSpec.RackPerHost)
+	memberIDs   []string
+	instances   []string        // group.instance.id by rank of member, "" for a dynamic member
+	threads     int             // Kafka Streams threads by instance (streams33.go); 0: one consumer per member
+	insts       []int           // original rank of each instance still there, after a departure (nil: none left)
+	idle        map[string]bool // topics it still holds a position on, without a partition dealt: a repartition the new topology no longer reads (streams33_topics.go)
+	paused      []tpart         // partitions an instance that left held, frozen until ResumeInstance (streams33.go)
 	// generation is the one of its last rebalance; it commits from commitsFrom until commitsTo (zero:
 	// still), for the stream of __consumer_offsets that offsets.go plays.
 	generation             int32
@@ -237,6 +238,9 @@ type group struct {
 	frozen map[tpart]bool
 	// frozenAt is the last round before a member was lost (LoseMember): the date of the last commit of its partitions.
 	frozenAt time.Time
+	// slow are the partitions that a slow machine reads at a fraction of their production since slowFrom (SetGroupSlowHost).
+	slow     map[tpart]slowPart
+	slowFrom time.Time
 	// rebal is how it rebalances (rebalance.go).
 	rebal rebalanceState
 	// stuckAt is the last round at which a Stuck group advanced, before it froze (stuck.go).
@@ -245,6 +249,12 @@ type group struct {
 	// share group is given (share.go).
 	typ   string
 	share shareState
+}
+
+// slowPart is a partition read slowly: its commit when the slowness began, and the share of the production it reads.
+type slowPart struct {
+	base   int64
+	factor float64
 }
 
 type anchor struct {
@@ -772,7 +782,7 @@ func (c *Cluster) addGroup(gs GroupSpec, now time.Time) error {
 		host:    fmt.Sprintf("10.%d.%d.%d", 1+c.rng.IntN(250), c.rng.IntN(250), 1+c.rng.IntN(250)),
 		anchors: map[string][]anchor{}, generation: 1,
 		offPart: c.offsetsPartitionOf(gs.Name),
-		manual:  gs.Manual, frozen: frozenOf(topics, gs.Frozen, c.partitionsOfRanks(gs.Gone, max(1, gs.Members), topics, nil)), hosts: max(1, gs.Hosts), instances: slices.Clone(gs.Instances), threads: max(0, gs.Threads), churn: gs.Churn, born: now.Add(-gs.Aged),
+		manual:  gs.Manual, frozen: frozenOf(topics, gs.Frozen, c.partitionsOfRanks(gs.Gone, max(1, gs.Members), topics, nil)), hosts: max(1, gs.Hosts), rackPerHost: gs.RackPerHost, instances: slices.Clone(gs.Instances), threads: max(0, gs.Threads), churn: gs.Churn, born: now.Add(-gs.Aged),
 	}
 	if gs.Host != "" {
 		g.host = gs.Host
@@ -862,6 +872,11 @@ func (c *Cluster) reanchor(g *group, now time.Time) {
 func (g *group) commitAt(topic string, p *partition, a anchor, sum float64, now time.Time) int64 {
 	if g.frozen[tpart{topic, p.id}] {
 		return a.commit
+	}
+	if sp, ok := g.slow[tpart{topic, p.id}]; ok && now.After(g.slowFrom) {
+		// Only the date read matters: commitAt is also called at past dates.
+		end := p.endAt(now)
+		return min(end, max(sp.base, sp.base+int64(sp.factor*float64(end-p.endAt(g.slowFrom)))))
 	}
 	switch g.behaviour {
 	case CaughtUp:

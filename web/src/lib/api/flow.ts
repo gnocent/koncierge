@@ -99,6 +99,8 @@ export interface FlowNode {
   id: string;
   kind: 'producers' | 'family' | 'topic' | 'rack' | 'broker' | 'partition' | 'group_family' | 'group' | 'member' | 'others';
   name: string;
+  /** Nature of a group node: absent for an application. */
+  nature?: 'connect' | 'streams';
   /** Topics, brokers or groups behind the node; the producers counted for a producers node; 1 for a partition and a
    *  member, 0 for the member node that stands for what no member of a group holds (it carries the name of its group). */
   count: number;

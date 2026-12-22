@@ -23,6 +23,7 @@ et la recherche atteint les autres. Une animation suit le débit. Une **Liste** 
   réplication, les partitions et les producteurs, avec une courbe sur la période de la barre du temps, et la dernière
   écriture d'un topic.
 - **Zoomer ici** ou **Filtrer sur lui** depuis le panneau ; recherche par nom, conservée dans l'adresse.
+- **Filtres** : en plus des filtres usuels, **Topics sans lecteur** garde les topics qu'aucun groupe ne lit, et **Nature du groupe** garde les groupes Applications, Connect ou Streams. Une option à 0 est grisée.
 - Compare deux dates : ce qui a disparu depuis la plus ancienne est listé.
 
 ## Raccourcis

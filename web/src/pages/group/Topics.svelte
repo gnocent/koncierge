@@ -3,6 +3,11 @@
   // them. Nothing is read here: the page gives the reading of the group and the figures derived from it.
   import type { Snippet } from 'svelte';
   import ViewSwitch from '../../components/frame/ViewSwitch.svelte';
+  import GroupRadiography from '../../components/group/GroupRadiography.svelte';
+  import GroupAxisMap from '../../components/group/GroupAxisMap.svelte';
+  import GroupTrajectory from '../../components/group/GroupTrajectory.svelte';
+  import Blocks from '../../components/Blocks.svelte';
+  import { AXES, axisCtxOf, pickAxis, type AxisCtx } from '../../lib/groupAxes';
   import GroupTreemap from '../../components/GroupTreemap.svelte';
   import LagTable from '../../components/group/LagTable.svelte';
   import PartitionMap from '../../components/group/PartitionMap.svelte';
@@ -12,7 +17,7 @@
   import { behindWords } from '../../lib/flow';
   import { delayScale } from '../../lib/heat';
   import { DELAY_BAD, DELAY_WARN } from '../../lib/lag';
-  import { t, tn } from '../../lib/i18n';
+  import { t, tn, type Key } from '../../lib/i18n';
   import type { ReadRef } from '../../lib/lagtime';
   import { slopeLine } from '../../lib/lagtrendText';
   import { crossing, enc, router } from '../../lib/router.svelte';
@@ -37,16 +42,9 @@
   // The topics a card is drawn for, when the lag in messages is by topic: the most wrong first, as the list of topics has them.
   const TOPIC_CARDS = 30;
   // The views of the lag, the table last (the retention, the curves and the heatmap before it); the lag by topic in messages is the table.
-  const views = $derived([
-    { id: 'treemap', titre: t('group.topics.view.treemap'), picto: 'overview' as const, testid: 'group-sub-treemap' },
-    { id: 'time', titre: t('group.topics.view.time'), picto: 'hourglass' as const, testid: 'group-sub-time' },
-    { id: 'retention', titre: t('group.topics.view.retention'), picto: 'disk' as const, testid: 'group-sub-retention' },
-    { id: 'curves', titre: t('group.topics.view.curves'), picto: 'chart-line' as const, testid: 'group-sub-curves' },
-    { id: 'heatmap', titre: t('group.topics.view.heatmap'), picto: 'gauge' as const, testid: 'group-sub-heatmap' },
-    { id: 'messages', titre: t('group.topics.view.messages'), picto: 'configuration' as const, testid: 'group-sub-messages' },
-  ]);
-
-  let { retentionView, curvesView, heatmapView, cluster, base, name, at, keep, group, share, topic, flow, part, sub, subChoices, setSub, partial, partialNote, sharePartitions, shareRows, shareTopicsOnly, causeOf, keptLagOf, assignedCount, members, shownTopics, topics, timed, topicStats, sumOf, rowsOf, partsOf, partSeconds, clientOf, scale, span, at01, openTime, toggleTime, ago, dot, saidOf, lagWords, partPicked, pickPart }: {
+  let { by, retentionView, momentsView, curvesView, heatmapView, cluster, base, name, at, keep, group, share, topic, flow, part, sub, form, subChoices, setSub, partial, partialNote, sharePartitions, shareRows, shareTopicsOnly, causeOf, keptLagOf, assignedCount, members, shownTopics, topics, timed, topicStats, sumOf, rowsOf, partsOf, partSeconds, clientOf, scale, span, at01, openTime, toggleTime, ago, dot, saidOf, lagWords, partPicked, pickPart }: {
+    /** The axis asked by by= (null: the one the server proposes). */
+    by?: string | null;
     cluster: string;
     base: string;
     name: string;
@@ -61,9 +59,11 @@
     /** With a topic: the page of the group draws this component twice around the block of the topic, `bar` (the switch) above it and `tree` (the treemap) under it. */
     part?: 'bar' | 'tree';
     retentionView: Snippet;
+    momentsView: Snippet;
     curvesView: Snippet;
     heatmapView: Snippet;
     sub: Sub;
+    form?: 'map' | 'table';
     subChoices: { value: Sub; text: string }[];
     setSub: (v: Sub) => void;
     partial: boolean;
@@ -96,6 +96,32 @@
     partPicked: { topic: string; partition: number } | null;
     pickPart: (topic: string, partition: number) => void;
   } = $props();
+  const lagTwo = $derived(!share && topic === undefined);
+  // The consumer group with no topic open reads two pages: the map (the drawing, or the table) and the trajectory.
+  const views = $derived(lagTwo ? [
+    { id: 'map', titre: t('group.topics.view.map'), picto: 'overview' as const, testid: 'group-sub-map' },
+    { id: 'trajectory', titre: t('group.topics.view.trajectory'), picto: 'chart-line' as const, testid: 'group-sub-trajectory' },
+  ] : [
+    { id: 'treemap', titre: t('group.topics.view.treemap'), picto: 'overview' as const, testid: 'group-sub-treemap' },
+    { id: 'time', titre: t('group.topics.view.time'), picto: 'hourglass' as const, testid: 'group-sub-time' },
+    { id: 'retention', titre: t('group.topics.view.retention'), picto: 'disk' as const, testid: 'group-sub-retention' },
+    { id: 'curves', titre: t('group.topics.view.curves'), picto: 'chart-line' as const, testid: 'group-sub-curves' },
+    { id: 'heatmap', titre: t('group.topics.view.heatmap'), picto: 'gauge' as const, testid: 'group-sub-heatmap' },
+    { id: 'messages', titre: t('group.topics.view.messages'), picto: 'configuration' as const, testid: 'group-sub-messages' },
+  ]);
+  // Until the real views come: the map reads as the treemap (or the table), the trajectory as the curves then the heatmap.
+  // What the axes read a position by: the members by id, the racks of the brokers by id.
+  const axisCtx = $derived<AxisCtx>(axisCtxOf(members, group.brokers));
+  const axisBy = $derived(pickAxis(by, group.axes));
+  const allPositions = $derived(group.positions ?? []);
+  // The same « Regrouper par » serves the map and the trajectory (GroupRadiography draws it for the map alone); it is kept in the address.
+  const axisChoices = AXES.map((a) => ({ value: a.axis, text: t(a.key as Key), testid: `group-by-${a.axis}` }));
+  const formChoices = $derived([
+    { value: 'map' as const, text: t('group.form.map'), testid: 'group-form-map' },
+    { value: 'table' as const, text: t('group.form.table'), testid: 'group-form-table' },
+  ]);
+  const cur = $derived<Sub>(sub === 'map' ? (form === 'table' ? 'messages' : 'treemap') : sub);
+
 
   // The class of colour of a partition: its lag in time, on the scale of the map (the rate of the topic shared among its partitions); null without a rate.
   const levelOf = (topic: string) => {
@@ -222,11 +248,20 @@
 {:else if !share}
   {#if part !== 'tree'}<div class="row subbar">
     <ViewSwitch items={views} valeur={sub} onchange={(id) => setSub(id as Sub)} />
-    {#if sub === 'treemap' && !flow && topic === undefined}<span class="muted small" data-testid="group-map-count">{t('group.map.count', { topics: tn('unit.topics', shownTopics.length), parts: tn('unit.partitions', mapParts) })}</span>{/if}
+    {#if cur === 'treemap' && !flow && topic === undefined}<span class="muted small" data-testid="group-map-count">{t('group.map.count', { topics: tn('unit.topics', shownTopics.length), parts: tn('unit.partitions', mapParts) })}</span>{/if}
   </div>{/if}
-  {#if part === 'bar' || (sub === 'treemap' && flow)}
+  {#if sub === 'map' && topic === undefined && group.axes}<GroupRadiography axes={group.axes} {by} />{/if}
+  {#if sub === 'trajectory' && topic === undefined && group.axes}<Blocks label={t('group.axes.by')} choices={axisChoices} value={axisBy} onchange={(v) => router.set({ by: v })} name="group-by" />{/if}
+  {#if sub === 'map' && topic === undefined}<Blocks label={t('group.form.label')} choices={formChoices} value={form === 'table' ? 'table' : 'map'} onchange={(v) => router.set({ form: v })} name="group-form" />{/if}
+  {#if part === 'bar' || (cur === 'treemap' && flow)}
     <!-- The flow of the topic is the block's alone. -->
-  {:else if sub === 'treemap' && topic === undefined}
+  {:else if sub === 'map' && form !== 'table' && topic === undefined && group.axes}
+    {#if partial}<p class="muted small partial" data-testid="group-positions-partial">{partialNote}</p>{/if}
+    {#if beyondCount > 0}<p class="muted small" data-testid="group-pg-note-beyond">{tn('group.pg.note.beyond', beyondCount)}</p>{/if}
+    {#if manual}<p class="muted small" data-testid="group-pg-note-manual">{t('group.pg.note.manual')}</p>{/if}
+    {#if noPositionCount > 0}<p class="muted small" data-testid="group-pg-note-nopos">{tn('group.pg.note.noPosition', noPositionCount)}</p>{/if}
+    <GroupAxisMap positions={allPositions} by={axisBy} ctx={axisCtx} axes={group.axes} usualRate={group.summary.usual?.read_p95?.value ?? null} retentionMs={group.summary.retention_left?.retention_ms ?? null} now={group.at ?? Date.now()} onPick={pickPart} {manual} picked={partPicked} />
+  {:else if cur === 'treemap' && topic === undefined}
     <!-- The map by partition, grouped by topic: a frame per topic, a cell per partition; a cell opens its sheet on the right. -->
     <div class="pgrids" data-testid="group-pgrids">
       <h3 class="maptitle" data-testid="group-map-title-block">{t('group.map.title')}</h3>
@@ -248,7 +283,7 @@
         refOf={(x) => topicStats.get(x)?.ref ?? null}
         height={oneTopic ? 380 : mapTopics.length > 12 ? 520 : 440} />
     </div>
-  {:else if sub === 'treemap'}
+  {:else if cur === 'treemap'}
     <GroupTreemap
       current={topic}
       fill={mapFill}
@@ -262,17 +297,21 @@
       ]} />
   {:else if topic !== undefined}
     <!-- The time, the retention and the table of the topic are the block's alone. -->
-  {:else if sub === 'retention'}
+  {:else if cur === 'retention'}
     {@render retentionView()}
-  {:else if sub === 'curves'}
+  {:else if sub === 'trajectory'}
+    <GroupTrajectory {cluster} {name} {at} win={router.query.get('win') ?? ''} summary={group.summary} by={axisBy} positions={allPositions} ctx={axisCtx} axes={group.axes ?? null} topicsTotal={(group.topics ?? []).length} />
+    {@render momentsView()}
+    {@render retentionView()}
+  {:else if cur === 'curves'}
     {@render curvesView()}
-  {:else if sub === 'heatmap'}
+  {:else if cur === 'heatmap'}
     {@render heatmapView()}
-  {:else if sub === 'messages'}
+  {:else if cur === 'messages'}
     {#if partial}<p class="muted small partial" data-testid="group-positions-partial">{partialNote}</p>{/if}
-      <LagTable positions={tableRows} members={members} {cluster} {name} {at} now={group.at ?? Date.now()} {keep} trendTopics={tableTopics.map((x) => x.topic)} />
+      <LagTable positions={tableRows} members={members} {cluster} {name} {at} now={group.at ?? Date.now()} {keep} trendTopics={tableTopics.map((x) => x.topic)} by={sub === 'map' && group.axes ? axisBy : null} ctx={axisCtx} stuck={new Set((group.summary.stalled ?? []).filter((s) => s.partition !== undefined).map((s) => `${s.topic}/${s.partition}`))} />
     {#if shownTopics.length > TOPIC_CARDS}<p class="muted small" data-testid="group-topics-more">{t('group.topicsMore', { n: num(shownTopics.length - TOPIC_CARDS) })}</p>{/if}
-  {:else if sub === 'time'}
+  {:else if cur === 'time'}
   <section class="panel zone" aria-label={t('group.view.time')} data-testid="group-time">
     <header><h2>{t('group.time.title')}</h2></header>
     <p class="muted small why">{t('group.time.help')}</p>

@@ -185,9 +185,9 @@ test('a coordinated group keeps its page: members, bars, no manual badge', async
   await expect(page.getByTestId('group-manual')).toHaveCount(0);
   await expect(page.getByTestId('group-manual-banner')).toHaveCount(0);
   await expect(page.getByTestId('group-members-figure')).toHaveCount(0);
-  await page.goto('/c/banc/g/analytics?view=messages');
+  await page.goto('/c/banc/g/analytics?view=members&sub=balance');
   await expect(page.getByTestId('group-positions')).toBeVisible();
-  await expect(page.getByTestId('group-scale')).toBeVisible();
+  await expect(page.getByTestId('group-balance')).toBeVisible();
   await expect(page.getByTestId('group-committed')).toHaveCount(0);
   // No member and a lag: stopped, as ever.
   await expect(page.getByTestId('group-stop-orders')).toContainText('Là où il s’est arrêté');

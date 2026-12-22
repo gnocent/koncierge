@@ -618,6 +618,14 @@ clusters:
     sim: demo
     sim_replay: 240h
     sim_speed: 100000
+  # The v57 (group-retard-057.spec.ts, group-membres-057.spec.ts): the Paris cluster of the demo video, replayed over 15 days in about 2 s, whose group
+  # eta-predictor-consumer (8 members on 4 machines) reads half as fast on its machine 0 from 3 hours before the end of the replay. At the end of the list.
+  - id: lente
+    name: Lente
+    sim: video-prod-par1
+    sim_replay: 360h
+    sim_speed: 200000
+    retention: {aggregates: 480h, topology: 480h}
 EOF
 
 # Three days of readings of two disks that fill (broker 5 and the file system /data/broker-5 of

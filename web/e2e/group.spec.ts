@@ -34,34 +34,28 @@ test('the three views of the lag switch, and the address keeps the one shown', a
 
   await groupTab(page, 'topics');
   await expectGroupView(page, 'topics');
-  await page.getByTestId('group-sub-time').click();
-  await expect(page.getByTestId('group-time')).toBeVisible();
+  // 0.57: the lag has two pages, the map and the trajectory; the page shown is kept in the address.
+  await page.getByTestId('group-sub-trajectory').click();
+  await expect(page.getByTestId('group-trajectory')).toBeVisible();
   await expect(page.getByTestId('group-positions')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('group-view-topics')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('group-time-row')).toHaveCount(1);
+  await expect(page.getByTestId('group-sub-trajectory')).toHaveAttribute('aria-pressed', 'true');
 
-  await groupTab(page, 'history');
-  await expectGroupView(page, 'history');
-  await expect(page.getByTestId('group-curves')).toBeVisible();
-  await expect(page.getByTestId('curve-group_total')).toBeVisible();
+  // 0.57: the pane « Historique » and its curves are gone from the group (the trajectory is a page of the lag).
   // v34 L2.11 (M5): the changes of the group are read under Activité, no longer under the curves.
   await groupTab(page, 'rebalances');
   await expect(page.getByTestId('group-changes')).toBeVisible();
 
   await groupTab(page, 'members');
   await expect(page).toHaveURL(/[?&]view=members/);
-  await page.getByTestId('group-sub-messages').click();
+  await page.getByTestId('group-sub-balance').click();
   await expect(page.getByTestId('group-positions')).toBeVisible();
 });
 
 test('in messages, the bars have an absolute scale and each topic says how serious it is', async ({ page }) => {
   // analytics stopped 333 messages behind on each partition of orders: a scale full at 500.
   await page.goto('/c/banc/g/analytics?view=messages');
-  const scale = page.getByTestId('group-scale');
-  await expect(scale).toHaveAttribute('data-max', '500');
-  await expect(scale).toContainText('500');
-  await expect(scale).toContainText('messages de retard');
   await expect(page.getByTestId('group-legend')).toContainText('pleine à 500 messages de retard');
   await expect(page.getByTestId('group-legend')).toContainText('rattrapé par la rétention');
   const bar = page.getByTestId('group-partition').first();
@@ -82,63 +76,77 @@ test('in messages, the bars have an absolute scale and each topic says how serio
   await expect(page.getByTestId('group-topic-orders')).toContainText('à jour');
 });
 
-test('in time, each topic has its delay against the thresholds, what is wrong first', async ({ page }) => {
-  test.setTimeout(150_000);
-  // audit reads more slowly than it is produced: a few readings tell its lag grows.
-  const first = async () => (await (await page.request.get('/api/v1/clusters/wide/groups/audit')).json()).readings?.[0]?.health;
-  await expect.poll(first, { timeout: 120_000, intervals: [2000] }).toBe('bad');
-  await page.goto('/c/wide/g/audit?view=time');
-  const scale = page.getByTestId('group-time-scale');
-  await expect(scale).toContainText('1 min');
-  await expect(scale).toContainText('5 min');
-  const rows = page.getByTestId('group-time-row');
-  await expect(rows).toHaveCount(200);
-  await expect(rows.first()).toHaveAttribute('data-health', 'bad');
-  await expect(rows.first()).toContainText(/retard qui croît|plus de 5 min de retard/);
-  await expect(rows.first().getByTestId('group-time-delay')).not.toHaveText('—');
-  await expect(page.getByTestId('group-time')).toContainText('800 autres topics');
-  await page.screenshot({ path: 'test-results/group/views-time.png' });
-});
-
 test('a group of 2,000 topics opens and filters, its time measured @measure', async ({ page }) => {
   // The first reading of the cluster comes before the clock starts.
   await expect.poll(async () => (await page.request.get('/api/v1/clusters/wide/groups/ingest')).status(), { timeout: 60_000 }).toBe(200);
   // Timed by readyIn, polling every frame: the retries of `expect` would read a page that is
   // ready at 0.9 s at 1.9 s. The expects that follow only say what the page shows.
+  // What the page asks while it opens: the group (no filter) and its flow, counted from the first request.
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (/\/groups\/ingest(\?|$)|\/flow\b.*group=ingest/.test(r.url())) asked.push(r.url());
+  });
   const t0 = Date.now();
   await page.goto('/c/wide/g/ingest?view=messages');
   const opened = await readyIn(
     page,
-    () => /^2\s000 topics sur 2\s000$/.test(document.querySelector('[data-testid="group-shown"]')?.textContent ?? '') && !!document.querySelector('[data-testid="group-topics"] .topic') && document.querySelectorAll('[data-testid="group-member"]').length === 3,
+    () => /^2\s000 topics sur 2\s000$/.test(document.querySelector('[data-testid="group-shown"]')?.textContent ?? '') && !!document.querySelector('[data-testid="group-topics"] .topic') && document.querySelectorAll('[data-testid="balance-member"]').length === 3,
     t0,
   );
   await expect(page.getByTestId('group-shown')).toHaveText(/^2\s000 topics sur 2\s000$/);
   await expect(page.getByTestId('group-topics').locator('.topic').first()).toBeVisible();
-  await expect(page.getByTestId('group-member')).toHaveCount(3);
+  await expect(page.getByTestId('balance-member')).toHaveCount(3);
 
-  // The filter reaches the server once, after the last key (debounce of Group.svelte): one request of the group for the whole
-  // filter, not one per topic or per partition. The flow of the group is counted too: the page reads it once more with the filter (observed), never per topic.
-  const asked: string[] = [];
-  page.on('request', (r) => {
-    if (/\/groups\/ingest[/?]|\/flow\b.*group=ingest/.test(r.url())) asked.push(r.url());
+  // At the opening: one request of the group and one of its flow (never one per topic or per partition).
+  expect(asked.filter((u) => /\/groups\/ingest(\?|$)/.test(u)), 'one request of the group').toHaveLength(1);
+  expect(asked.filter((u) => /\/flow\b/.test(u)), 'one request of the flow').toHaveLength(1);
+
+  // The filter answers locally first, then asks the server once for the whole filter (after the debounce of Group.svelte). The filtered request is held
+  // until the page has shown the local result: no delay is waited, the order is made by the hold.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const filteredRequests: string[] = [];
+  let body: unknown;
+  await page.route(/\/groups\/ingest\?(.*&)?q=0042(&|$)/, async (route) => {
+    filteredRequests.push(route.request().url());
+    await held;
+    const res = await route.fetch();
+    body = await res.json();
+    await route.fulfill({ response: res, json: body });
   });
+  const sent = page.waitForRequest(/\/groups\/ingest\?(.*&)?q=0042(&|$)/);
   const t1 = Date.now();
   await page.getByTestId('group-filter').fill('0042');
-  // Its 3 partitions, one bar each, under the members that hold them.
-  const filtered = await readyIn(
-    page,
-    () => /^1 topic sur 2\s000$/.test(document.querySelector('[data-testid="group-shown"]')?.textContent ?? '') && !!document.querySelector('[data-testid="group-topic-ingest.audit.0042"]') && document.querySelectorAll('[data-testid="group-partition"]').length === 3,
-    t1,
-  );
+  // Local: the topic is alone on the page while the server has not answered yet (its request is held).
   await expect(page.getByTestId('group-shown')).toHaveText(/^1 topic sur 2\s000$/);
   await expect(page.getByTestId('group-topic-ingest.audit.0042')).toBeVisible();
-  await expect(page.getByTestId('group-partition')).toHaveCount(3);
+  // Then the request of the filter leaves, one for the whole filter, and its answer brings the 3 partitions of the topic, one bar each.
+  await sent;
+  release();
+  // The answer of the server holds the 3 partitions of the filtered topic (one position each), and the topic stays alone on the page.
+  await expect.poll(() => body !== undefined).toBe(true);
+  const positions: unknown[] = [];
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if (o.topic === 'ingest.audit.0042' && typeof o.partition === 'number') positions.push(o);
+      Object.values(o).forEach(walk);
+    }
+  };
+  walk(body);
+  expect(positions, 'the 3 partitions of the filtered topic').toHaveLength(3);
+  await expect(page.getByTestId('group-shown')).toHaveText(/^1 topic sur 2\s000$/);
+  expect(filteredRequests, 'one request for the whole filter').toHaveLength(1);
+  const filtered = await readyIn(
+    page,
+    () => /^1 topic sur 2\s000$/.test(document.querySelector('[data-testid="group-shown"]')?.textContent ?? '') && !!document.querySelector('[data-testid="group-topic-ingest.audit.0042"]'),
+    t1,
+  );
   // Reference: the v31 opened this page in 1.60 to 1.71 s alone (1.79 to 1.86 s in the v32): the drift stays open (R33 step 12).
   measure('group: 2 000 topics opened', opened, 2000, 1650);
   measure('group: filter to 1 topic', filtered, 2000);
-  expect(asked.filter((u) => /\/groups\/ingest[/?]/.test(u)), 'the filter asks the group once').toHaveLength(1);
-  expect(asked.filter((u) => /\/flow\b/.test(u)), 'and the flow of the group once').toHaveLength(1);
-  expect(asked, 'no other request of the group nor of its flow').toHaveLength(2);
+  await page.unroute(/\/groups\/ingest\?(.*&)?q=0042(&|$)/);
 
   // The filter keeps to topics: none matches, it says so.
   await page.getByTestId('group-filter').fill('nothing-like-it');

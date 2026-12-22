@@ -175,19 +175,21 @@ test('the page of a stuck group says since when, who is there, and marks the par
   await page.goto(groupUrl('verdicts', 'commandes-facturation', 'topics'));
   await expect(page.getByTestId('group-last-commit')).toContainText('Dernière avancée');
   await expect(page.getByTestId('group-last-commit')).toContainText('il y a');
-  await page.goto('/c/verdicts/g/commandes-facturation?view=messages');
+  await page.goto('/c/verdicts/g/commandes-facturation?view=topics&sub=map&form=table');
 
-  // The frozen partitions are those the server counts, in amber, with their last advance.
+  // The frozen partitions are those the server counts, marked on their row of the table, with their last advance.
   const summary = (await (await page.request.get('/api/v1/clusters/verdicts/groups/commandes-facturation')).json()).summary;
   const frozen = summary.stalled.length as number;
   expect(frozen).toBeGreaterThan(0);
-  const stuck = page.locator('[data-testid="group-partition"][data-stuck="true"]');
+  const stuck = page.locator('[data-testid="group-lag-row"][data-stuck="true"]');
   await expect(stuck).toHaveCount(frozen);
-  await expect(stuck.first().getByTestId('group-advance')).toContainText(/il y a .* · n’avance plus/);
-  await expect(page.getByTestId('group-member-stuck').first()).toContainText('n’avance');
-  // The column of the last advances, for a coordinated group, with its head.
-  await expect(page.getByTestId('group-scale')).toContainText('Dernière avancée');
-  await expect(page.getByTestId('group-partition').first().getByTestId('group-advance')).toBeVisible();
+  await expect(stuck.first().locator('td.last')).toContainText(/il y a .* · n’avance plus/);
+  // The column of the last advances is in the table; a member that holds frozen partitions says so on its sheet.
+  await expect(page.getByTestId('group-lag-table')).toContainText('Dernière validation');
+  const holder = (await stuck.first().locator('td.member .mono').textContent())!.trim();
+  await page.goto('/c/verdicts/g/commandes-facturation?view=members&sub=balance');
+  await page.getByTestId('balance-member').filter({ hasText: holder }).first().click();
+  await expect(page.getByTestId('group-member-stuck')).toContainText('n’avance');
 });
 
 test('a group that assigns its partitions itself says its verdict, and its partition that no longer commits stays marked', async ({ page }) => {

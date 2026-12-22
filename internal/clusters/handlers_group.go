@@ -23,7 +23,9 @@ type positionOut struct {
 	End       *int64   `json:"end,omitempty"`
 	Lag       *int64   `json:"lag,omitempty"`
 	Rate      *float64 `json:"rate,omitempty"`
-	Member    string   `json:"member,omitempty"`
+	// Produced is the rate at which the partition is written (msg/s), live and measured; left out otherwise.
+	Produced *float64 `json:"produced,omitempty"`
+	Member   string   `json:"member,omitempty"`
 	// Leader is the broker that leads the partition (the way from the logical side to the physical one); left out when it has none online.
 	Leader *int32 `json:"leader,omitempty"`
 	// StartOffset and Members: for a share group, which has no commit, where the broker holds the
@@ -144,6 +146,8 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		o := v.Snapshot.Offsets
 		withRetentionLeft(all, rows, func(topic string) map[int32]collector.Bracket { return c.commitDatesOf(g.Name, topic) }, o.At, cmp.Or(o.Done, o.At))
 	}
+	withProduced(all, v.partitionRate())
+	axes := concentrationOf(g, v.Topology, all)
 	byTopic := sumByTopic(all)
 	if v.Live {
 		withWindowRates(byTopic, g.Name, in.Lags)
@@ -214,8 +218,10 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		SessionTimeouts map[string]int32  `json:"session_timeouts,omitempty"`
 		// Roles are the coordinator (a broker) and the leader (a member); Balance how evenly the load is shared between the members;
 		// Timeouts the delays that each member declared, live, classic protocol.
-		Roles    rolesOut                  `json:"roles"`
-		Balance  diag.Balance              `json:"balance"`
+		Roles   rolesOut     `json:"roles"`
+		Balance diag.Balance `json:"balance"`
+		// Axes is where the lag of the group sits, by machine, rack, subnet, broker and topic, on all the positions (not the page).
+		Axes     *diag.Concentration       `json:"axes,omitempty"`
 		Timeouts map[string]memberTimeouts `json:"timeouts,omitempty"`
 		// OffsetsAt is when the offsets the figures stand on were read (live): the hour a catch-up ends at counts from it.
 		OffsetsAt int64 `json:"offsets_at,omitempty"`
@@ -223,7 +229,7 @@ func (h *handlers) group(w http.ResponseWriter, r *http.Request) {
 		CoordLost *coordLostOut `json:"coord_lost,omitempty"`
 		groupSuite
 	}{v.At, v.Live, summary, g, laggingOf(v, in, g.Name), pageOfPositions(all, strings.ToLower(r.URL.Query().Get("q")), limit, offset),
-		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, sessions, roles, balance, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, suite})
+		len(all), byTopic, diag.GroupTopics(in, g.Name), streamsApp, sessions, roles, balance, axes, c.timeoutsOf(v, g.Name), offsetsAtOf(v), lost, suite})
 }
 
 // withToGiveUp gives g with, for each member behind whose last stable assignment the collection saw, what it must still give

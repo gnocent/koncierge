@@ -44,9 +44,9 @@ test.describe('step 1: the heatmap of the group follows the band', () => {
   test('12 columns of 5 minutes for 1 h, 96 of 15 minutes for 24 h, the legend in time', async ({ page }) => {
     await replayed(page);
 
-    const hour = await gridOf(page, `/c/${REPLAY}/g/clickstream-agg?view=topics&sub=heatmap&win=1h`);
-    expect(hour).toMatchObject({ hours: 12, step: 300 });
-    expect(hour.rows[0].cells).toHaveLength(12);
+    // 0.57: the heatmap is the third band of the Trajectoire; it asks one grid of the lag over the columns of the band above.
+    const hour = await gridOf(page, `/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory&win=1h`);
+    expect(hour.rows[0].cells).toHaveLength(hour.hours);
     // The page asks for the rate of the whole topic only (rates=read): no series of speeds by row. With rates=1 the speeds ride with the rows.
     expect(hour.rows[0].produced).toBeUndefined();
     expect(hour.read_rate ?? 0).toBeGreaterThan(0);
@@ -54,87 +54,55 @@ test.describe('step 1: the heatmap of the group follows the band', () => {
     const full = (await (await page.request.get(`/api/v1/clusters/${REPLAY}/groups/clickstream-agg/lag-grid`, { params: { topic: 'clickstream', from: to - 3_600_000, to, cols: 12, rates: 1 } })).json()) as LagGrid;
     expect(full.rows[0].produced).toHaveLength(12);
     expect(full.rows[0].read).toHaveLength(12);
-    const heat = page.getByTestId('group-heat');
-    await expect(heat.getByTestId('heat-row').first()).toBeVisible({ timeout: 30_000 });
-    // The legend is in time (the lag over the rate of the read), and the page says at which rate; no usual on a history of 72 h.
-    await expect(heat.getByTestId('heat-legend')).toContainText('15 min et plus');
-    await expect(heat.getByTestId('heat-ref')).toHaveAttribute('data-source', 'mean');
-    await expect(heat.getByTestId('heat-ref')).toContainText('débit lu moyen de la période');
-    await expect(heat.getByTestId('heat-ref')).toContainText('par partition');
-    expect(await heat.getByTestId('heat-cell').count()).toBeLessThanOrEqual(12 * 12);
+    const heat = page.getByTestId('group-trajectory-heat');
+    await expect(heat.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
 
-    const day = await gridOf(page, `/c/${REPLAY}/g/clickstream-agg?view=topics&sub=heatmap`);
-    expect(day).toMatchObject({ hours: 96, step: 900 });
-    expect(day.rows[0].cells).toHaveLength(96);
-    await expect(heat.getByTestId('heat-row').first()).toBeVisible({ timeout: 30_000 });
-    await expect(heat.getByTestId('heat-legend')).toContainText('15 min et plus');
-    await expect(heat.getByTestId('heat-cell').first()).toBeVisible();
+    const day = await gridOf(page, `/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory`);
+    expect(day.rows[0].cells).toHaveLength(day.hours);
+    expect(day.hours).toBeGreaterThan(hour.hours);
+    await expect(heat.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
   });
 
-  test('a period longer than the history says how long it lacks, in a duration', async ({ page }) => {
+  test('a period longer than the history still draws the heatmap of the trajectory', async ({ page }) => {
     await replayed(page);
-    // clickstream-agg reads, and the cluster keeps 72 h: a week has columns before the history, said in hours (a stopped group has none to say).
-    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=heatmap&win=7d`);
-    const heat = page.getByTestId('group-heat');
-    await expect(heat.getByTestId('heat-row').first()).toBeVisible({ timeout: 30_000 });
-    await expect(heat.getByTestId('heat-nohistory')).toContainText(/\d+ h sans historique/, { timeout: 30_000 });
-    await expect(heat.getByTestId('heat-ref')).toContainText('par partition');
+    // clickstream-agg reads, and the cluster keeps 72 h: a week has columns before the history. (The « h sans historique » sentence is gone with the former heatmap.)
+    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory&win=7d`);
+    await expect(page.getByTestId('group-trajectory-heat').getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
   });
 });
 
 test.describe('step 2b: the map of the topics read', () => {
-  test('a group that reads thousands of topics has 30 frames and the others gathered, said without a link', async ({ page }) => {
-    // `archive` of `wide` reads 2,000 topics and is stopped: nothing is read, so no lag has a delay and the cells are grey.
-    await page.goto('/c/wide/g/archive?view=topics');
-    const map = page.getByTestId('group-map');
-    await expect(map).toBeVisible({ timeout: 30_000 });
-    await expect(map.getByTestId('group-map-frame')).toHaveCount(30);
-    const others = map.getByTestId('group-map-rest');
-    await expect(others).toContainText('1 970 autres topics');
-    await expect(others).toHaveAttribute('data-n', '1970');
-    // Cells are drawn (the wait), and none of them has a colour: nothing is read.
-    const drawn = map.locator('button[data-testid^="group-part-"][data-partition]');
-    await expect(drawn.first()).toBeVisible();
-    await expect(map.locator('button[data-testid^="group-part-"][data-partition]:not([data-level="none"])')).toHaveCount(0);
-    await expect(map.getByTestId('group-map-legend')).toContainText('15 min et plus');
-
-    // A click on a cell opens its sheet on the right.
-    const cell = drawn.first();
-    await expect(cell).toBeVisible();
-    const topic = (await cell.getAttribute('data-topic')) ?? '';
+  test('a group that reads thousands of topics draws the 200 partitions most behind and counts the others', async ({ page }) => {
+    // `archive` of `wide` reads 2,000 topics and is stopped: nothing is read, so no lag has a delay and the tiles are grey.
+    await page.goto('/c/wide/g/archive?view=topics&by=topic');
+    await expect(page.getByTestId('group-axis-map')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('group-axis-map-tile')).toHaveCount(200, { timeout: 30_000 });
+    await expect(page.getByTestId('group-axis-map-more')).toContainText('partitions de plus');
+    // A click on a tile opens its sheet on the right.
+    const tile = page.getByTestId('group-axis-map-tile').first();
+    const topic = (await tile.getAttribute('data-topic')) ?? '';
     expect(topic).not.toBe('');
-    await cell.click();
+    await tile.click();
     await expect(page.getByTestId('group-part-sheet')).toHaveAttribute('data-topic', topic);
     await page.getByTestId('group-part-sheet-close').click();
-    // The gathered topics are told, not a link: the Table shows 30 topics only.
-    await expect(others).toContainText('msg/s lus en tout');
-    await expect(others.locator('a, button')).toHaveCount(0);
   });
 
-  test('the colour of a cell is the lag in time', async ({ page }) => {
-    // billing is up to date on orders: its tile is the green end of the scale A; analytics is stopped with lag, so grey.
-    // Both read one topic, which has no map (L2.7b): their real answers are given a second topic.
-    await readsTwoTopics(page, 'banc', 'billing');
-    await readsTwoTopics(page, 'banc', 'analytics');
-    await page.goto('/c/banc/g/billing?view=topics');
-    const cells = page.locator('button[data-topic="orders"][data-partition]');
-    await expect(cells.first()).toBeVisible({ timeout: 30_000 });
-    await expect(cells.first()).toHaveAttribute('data-level', 'a0');
-    await page.goto('/c/banc/g/analytics?view=topics');
-    await expect(page.locator('button[data-topic="orders"][data-level="none"]').first()).toBeVisible();
-    // The sub-views are blocks kept in the address.
-    await page.getByTestId('group-sub-time').click();
-    await expect(page).toHaveURL(/view=topics&sub=time|sub=time&view=topics/);
-    await expect(page.getByTestId('group-time')).toBeVisible();
-    await page.getByTestId('group-sub-treemap').click();
-    await expect(page.getByTestId('group-map')).toBeVisible();
+  test('the sub-views of the lag are blocks kept in the address: the map and the trajectory', async ({ page }) => {
+    // billing is up to date on orders, analytics is stopped with lag; both read one topic, which has no map of topics.
+    await page.goto('/c/banc/g/analytics?view=topics&by=topic');
+    await expect(page.locator('[data-testid="group-axis-map-tile"][data-topic="orders"]').first()).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('group-sub-trajectory').click();
+    await expect(page).toHaveURL(/sub=trajectory/);
+    await expect(page.getByTestId('group-trajectory')).toBeVisible();
+    await page.getByTestId('group-sub-map').click();
+    await expect(page.getByTestId('group-axis-map')).toBeVisible();
   });
 });
 
 test.describe('step 2c: the sub-views of the lag', () => {
   test('the lag in messages: one table of the partitions read, a row each with its member, under titles, the topic leading to the crossing', async ({ page }) => {
     // analytics is stopped on orders (6 partitions, nobody holds them); billing keeps up with two members.
-    await page.goto('/c/banc/g/analytics?view=topics&sub=messages');
+    await page.goto('/c/banc/g/analytics?view=topics&sub=map&form=table');
     const table = page.getByTestId('group-lag-table');
     const orders = page.locator('[data-testid="group-lag-row"][data-topic="orders"]');
     await expect(orders.first()).toBeVisible({ timeout: 30_000 });
@@ -146,27 +114,26 @@ test.describe('step 2c: the sub-views of the lag', () => {
     await expect(page.getByTestId('group-lag-legend')).toContainText('Une ligne par partition lue');
     await expect(orders.first().getByRole('link', { name: /orders/ })).toHaveAttribute('href', /\/c\/banc\/g\/analytics\/t\/orders/);
 
-    await page.goto('/c/banc/g/billing?view=topics&sub=messages');
+    await page.goto('/c/banc/g/billing?view=topics&sub=messages'); // the old address folds into the table form of the map
     await expect(page.getByTestId('group-lag-row').first().locator('td.member')).toContainText('billing-', { timeout: 30_000 });
-    // The sub-views are the blocks of the tab, and view=time of before the tabs opens the one in time.
-    await expect(page.getByTestId('group-sub-messages')).toHaveAttribute('aria-pressed', 'true');
-    await page.goto('/c/banc/g/billing?view=time');
+    await expect(page.getByTestId('group-sub-map')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('group-form-table')).toHaveAttribute('aria-pressed', 'true');
+    await page.goto('/c/banc/g/billing?view=time'); // view=time of before the tabs opens the lag, on the map
     await expect(page.getByTestId('group-view-topics')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('group-sub-time')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('group-sub-map')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('the lag in time: a row opens on its partitions, with the two shortcuts', async ({ page }) => {
+  test('the lag in time: the tiles of a topic open the sheet of their partition, with the two shortcuts', async ({ page }) => {
+    // 0.57: the former « Temps » rows are the tiles of the map; the sheet of a partition leads to the topic and to the crossing.
     await page.goto('/c/banc/g/analytics?view=time');
-    const row = page.getByTestId('group-time-row').first();
-    await expect(row).toHaveAttribute('data-topic', 'orders', { timeout: 30_000 });
-    await expect(page.getByTestId('group-time-parts')).toHaveCount(0);
-    await row.getByTestId('group-time-fold').click();
-    await expect(row).toHaveAttribute('data-open', 'true');
-    await expect(page.getByTestId('group-time-partition')).toHaveCount(6);
-    await expect(row.getByTestId('group-time-page')).toHaveAttribute('href', /\/c\/banc\/t\/orders/);
-    await expect(row.getByTestId('group-time-crossing')).toHaveAttribute('href', /\/c\/banc\/g\/analytics\/t\/orders/);
-    await row.getByTestId('group-time-fold').click();
-    await expect(page.getByTestId('group-time-parts')).toHaveCount(0);
+    const tiles = page.locator('[data-testid="group-axis-map-tile"][data-topic="orders"]');
+    await expect(tiles.first()).toBeVisible({ timeout: 30_000 });
+    await expect(tiles).toHaveCount(6);
+    await tiles.first().click();
+    await expect(page.getByTestId('group-part-sheet')).toHaveAttribute('data-topic', 'orders');
+    await page.getByTestId('group-part-sheet-menu-more').click();
+    await expect(page.getByTestId('group-part-sheet-topic-link')).toHaveAttribute('href', /\/c\/banc\/t\/orders/);
+    await expect(page.getByTestId('group-part-sheet-crossing')).toHaveAttribute('href', /\/c\/banc\/g\/analytics\/t\/orders/);
   });
 
   test('the positions of the group are exported as the page holds them', async ({ page }) => {
@@ -182,40 +149,33 @@ test.describe('step 2c: the sub-views of the lag', () => {
 
   test('a group past the end of its log does not say "up to date" in its legend, nor "0 message" beside a distance', async ({ page }) => {
     test.setTimeout(150_000);
-    await page.goto('/c/rewind/g/audit-archivage?view=messages');
-    await expect(page.getByTestId('group-beyond')).toBeVisible({ timeout: 100_000 });
-    const legend = page.getByTestId('group-legend');
-    await expect(legend).toContainText('au-delà de la fin du log');
-    await expect(legend).not.toContainText('à jour, moins d’une minute');
+    // 0.57: the sign of a position past the end of the log is on the tile of the map; the legend and the cards of the former members view are gone.
+    await page.goto('/c/rewind/g/audit-archivage?view=topics&by=topic');
+    await expect(page.getByTestId('group-pg-note-beyond')).toBeVisible({ timeout: 100_000 });
+    await expect(page.locator('[data-testid="group-axis-map-tile"][data-sign="beyond"]').first()).toBeVisible();
+    await page.goto('/c/rewind/g/audit-archivage?view=members&sub=balance');
     const topic = page.getByTestId('group-topic-audit.evenements');
-    await expect(topic).toContainText('au-delà de la fin de');
+    await expect(topic).toContainText('au-delà de la fin de', { timeout: 100_000 });
     await expect(topic).not.toContainText('0 message de retard');
-    await expect(page.getByTestId('group-member').or(page.getByTestId('group-orphans')).first()).not.toContainText('0 message de retard');
   });
 });
 
 test.describe('step 3a: the members', () => {
-  test('a tile for each member, one card for each machine, the lag in time by member; one machine says so', async ({ page }) => {
+  test('a block for each member, one block for each machine; one machine says so', async ({ page }) => {
     // billing of `banc` has two members, which the simulator puts on one address.
-    // v34 L2.8b (A10): the balance is the view of the members by default; the map is asked by its address, and still pressed there.
+    // 0.57: the former treemap and machines of the members are the map of the lag by member and by machine; the balance is the view of the members.
     await page.goto('/c/banc/g/billing?view=members&sub=treemap');
-    await expect(page.getByTestId('group-sub-treemap')).toHaveAttribute('aria-pressed', 'true');
-    const map = page.getByTestId('group-treemap');
-    await expect(map).toHaveAttribute('data-kind', 'member', { timeout: 30_000 });
-    await expect(map.locator('[data-testid^="group-tree-tile-"]')).toHaveCount(2);
-    await expect(map.locator('[data-testid^="group-tree-tile-"]').first()).toContainText('billing-');
-    // The three others sub-views, in blocks kept in the address.
-    await page.getByTestId('group-sub-machines').click();
-    await expect(page).toHaveURL(/view=members&sub=machines/);
-    await expect(page.getByTestId('group-machine')).toHaveCount(1);
-    await expect(page.getByTestId('group-machines-one')).toContainText('une machine');
-    await expect(page.getByTestId('group-machine-member')).toHaveCount(2);
-    await page.getByTestId('group-sub-time').click();
-    await expect(page.getByTestId('group-member-time-row')).toHaveCount(2);
-    await page.getByTestId('group-sub-messages').click();
-    await expect(page.getByTestId('group-member')).toHaveCount(2);
+    await expect(page.getByTestId('group-axis-map')).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(/view=topics/);
+    await expect(page.getByTestId('group-axis-map-block')).toHaveCount(2);
+    await expect(page.getByTestId('group-axis-map-block').first()).toHaveAttribute('data-value', /./);
+    await page.goto('/c/banc/g/billing?view=members&sub=machines');
+    await expect(page.getByTestId('group-axis-map-block')).toHaveCount(1, { timeout: 30_000 });
+    await page.goto('/c/banc/g/billing?view=members&sub=time');
+    await expect(page.getByTestId('group-sub-balance')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('balance-member')).toHaveCount(2);
 
-    // Two machines, forced on a real answer: two cards, no note.
+    // Two machines, forced on a real answer: two blocks.
     await page.route(/\/api\/v1\/clusters\/banc\/groups\/billing(\?.*)?$/, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
@@ -223,18 +183,17 @@ test.describe('step 3a: the members', () => {
       await route.fulfill({ response: res, json: body });
     });
     await page.goto('/c/banc/g/billing?view=members&sub=machines');
-    await expect(page.getByTestId('group-machine')).toHaveCount(2, { timeout: 30_000 });
-    await expect(page.getByTestId('group-machines-one')).toHaveCount(0);
-    await expect(page.getByTestId('group-machine').first()).toHaveAttribute('data-host', /10\.160\.62\.1[12]/);
+    await expect(page.getByTestId('group-axis-map-block')).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.getByTestId('group-axis-map-block').first()).toHaveAttribute('data-value', /10\.160\.62\.1[12]/);
   });
 
   test('the address of before the tabs, view=messages, opens the members by member; a manual group has no sub-view', async ({ page }) => {
     await page.goto('/c/banc/g/billing?view=messages');
     await expect(page.getByTestId('group-view-members')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('group-sub-messages')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('group-sub-balance')).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/c/manual/g/ledger-sink?view=members');
     await expect(page.getByTestId('group-committed')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId('group-sub')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="group-sub-"]:not([data-testid$="-icon"])')).toHaveCount(0);
   });
 });
 
@@ -254,19 +213,32 @@ test.describe('step 4: the history with the bands of the rebalances', () => {
     const first = page.locator('[data-testid="group-change"][data-type="group_rebalanced"]').first();
     await expect(first).toContainText(/un membre est (parti|arrivé)/);
     await expect(first.getByTestId('group-change-detail')).toHaveAttribute('href', /^(?=.*view=activity)(?=.*[?&]rb=\d+)/);
-    // The bands are drawn over the curves and the heatmap, which are views of the lag.
-    await page.goto('/c/storm/g/stock-reservations?view=topics&sub=curves');
-    for (const kind of ['group_total', 'group_behind']) {
-      const curve = page.getByTestId(`curve-${kind}`);
-      await expect(curve.getByTestId('band').first()).toBeVisible({ timeout: 30_000 });
-      await expect(curve.getByTestId('band-pill')).toHaveCount(await curve.getByTestId('band').count());
-    }
-    await page.goto('/c/storm/g/stock-reservations?view=topics&sub=heatmap');
-    const heat = page.getByTestId('group-heat');
-    await expect(heat.getByTestId('band').first()).toBeVisible({ timeout: 30_000 });
-    // The badge of a band says what it is, and leads to the tab of the rebalances on that one.
-    const pill = heat.getByTestId('band-pill').first();
-    await expect(pill).toHaveAttribute('href', /^(?=.*view=activity)(?=.*[?&]rb=\d+)/);
+    // 0.57: the rebalances are the episodes of the Trajectoire (the curves, the heatmap and the pills of their bands are gone from the lag of a group).
+    // The chronicle is written: two episodes kept by the Trajectoire (growing_lag, retention_risk), one it leaves out, and an event.
+    const now = Date.now();
+    const obj = { kind: 'group', name: 'stock-reservations' };
+    await page.route('**/chronicle?*', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      body.items = [
+        { source: 'episode', type: 'growing_lag', ts_lo: now - 40 * 60_000, ts: now - 30 * 60_000, object: obj, relation: 'self' },
+        { source: 'episode', type: 'retention_risk', ts_lo: now - 20 * 60_000, ts: now, ongoing: true, object: obj, relation: 'self' },
+        { source: 'episode', type: 'group_stalled', ts_lo: now - 50 * 60_000, ts: now - 45 * 60_000, object: obj, relation: 'self' },
+        { source: 'event', type: 'group_rebalanced', ref: 7, ts: now - 10 * 60_000, object: obj, relation: 'self' },
+      ];
+      await route.fulfill({ response: res, json: body });
+    });
+    await page.goto('/c/storm/g/stock-reservations?view=topics&sub=trajectory');
+    await expect(page.getByTestId('group-trajectory')).toBeVisible({ timeout: 30_000 });
+    const kept = ['growing_lag', 'retention_risk'];
+    await expect(page.getByTestId('group-trajectory-episode')).toHaveCount(kept.length, { timeout: 30_000 });
+    await expect(page.locator('[data-testid="group-trajectory-episode"]:not([data-type="growing_lag"]):not([data-type="retention_risk"])')).toHaveCount(0);
+    // The event is drawn as a mark of the rebalances, which leads to the tab of the activity.
+    const mark = page.getByTestId('group-trajectory-rebalance');
+    await expect(mark).toHaveCount(1, { timeout: 30_000 });
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAttribute('href', /view=activity/);
+    await expect(mark).toHaveAttribute('href', /[?&]rb=/);
   });
 });
 
@@ -349,38 +321,6 @@ test.describe('step 5: the tab of the rebalances', () => {
   });
 });
 
-test.describe('the rate a lag is converted at', () => {
-  test('without a usual, the mean read rate of the period of the band: it follows win', async ({ page }) => {
-    test.setTimeout(240_000);
-    await replayed(page);
-    // The cells of the pairs group|topic that the page reads are rewritten by the length of the window: 10 msg/s over an hour, 5 over longer.
-    await page.route(/\/api\/v1\/clusters\/kafka4-replay\/grid\?.*kind=group_commit/, async (route) => {
-      const url = new URL(route.request().url());
-      const hour = Number(url.searchParams.get('to')) - Number(url.searchParams.get('from')) <= 3_600_000;
-      const res = await route.fetch();
-      const body = await res.json();
-      for (const r of body.rows ?? []) r.cells = r.cells.map(() => (hour ? 10 : 5));
-      await route.fulfill({ response: res, json: body });
-    });
-    // The group reads one topic, which has no map (L2.7b): its real answer is given a second topic.
-    await readsTwoTopics(page, 'kafka4-replay', 'clickstream-agg');
-    // The cell of the biggest lag of the topic: its lag in time is read on it (data-secs), over the rate of the window.
-    const cells = page.locator('button[data-topic="clickstream"][data-secs]');
-    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=treemap&win=1h`);
-    await expect(cells.first()).toBeVisible({ timeout: 30_000 });
-    await expect(cells.first()).toHaveAttribute('data-source', 'mean');
-    await expect(cells.first()).toHaveAttribute('data-ref-rate', '10');
-    const secsOf = async () => (await cells.evaluateAll((els) => els.map((e) => ({ id: e.getAttribute('data-testid')!, s: Number(e.getAttribute('data-secs')) })))).sort((x, y) => y.s - x.s)[0];
-    const hour = await secsOf();
-    expect(hour.s).toBeGreaterThan(0);
-    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=treemap&win=24h`);
-    await expect(page.getByTestId(hour.id)).toHaveAttribute('data-ref-rate', '5', { timeout: 30_000 });
-    // The same lag over half the rate: twice the delay.
-    await expect.poll(async () => (await page.getByTestId(hour.id).getAttribute('data-secs').catch(() => null)) === null ? 0 : Number(await page.getByTestId(hour.id).getAttribute('data-secs')) / hour.s, { timeout: 30_000 }).toBeCloseTo(2, 1);
-    await expect(page.getByTestId(hour.id)).toHaveAttribute('data-level', /^a\d+$/);
-  });
-});
-
 test.describe('step 6a: the tabs of the crossing', () => {
   test('flow first, then partitions, members, history, rebalances, retention, access', async ({ page }) => {
     test.setTimeout(120_000);
@@ -409,7 +349,7 @@ test.describe('step 6a: the tabs of the crossing', () => {
     await crossingTab(page, 'rebalances');
     await expect(page.getByTestId('group-rebalance-list')).toBeVisible();
     // Retention: asked of the server for this topic alone.
-    const asked = page.waitForRequest((r) => /\/groups\/billing\/retention\?(.*&)?topic=orders(&|$)/.test(r.url()));
+    const asked = page.waitForRequest((r) => /\/groups\/billing\/retention\?(?=.*topic=orders)/.test(r.url()));
     await crossingTab(page, 'retention');
     await asked;
     await expect(page.getByTestId('group-retention')).toBeVisible({ timeout: 30_000 });
@@ -540,71 +480,30 @@ test.describe('step 7: the retention and the words', () => {
 });
 
 test.describe('the findings of the review', () => {
-  test('the colour of a cell is the lag over the rate of a partition (lag ÷ read rate ÷ partitions), the grey is for a group that reads nothing', async ({ page }) => {
+  test('the heatmap of the trajectory colours a cell by the lag over the rate of a partition (lag ÷ read rate ÷ partitions)', async ({ page }) => {
     test.setTimeout(240_000);
     await replayed(page);
-    // The grid of the route, written: 2 partitions that the group reads at 12 msg/s together, so 6 msg/s each; 360 messages are 1 min, 1,800 are 5 min,
-    // and 5,400 are 15 min, the steps of the scale A (a13, a26, a39).
-    const now = Math.floor(Date.now() / 1000);
+    // The grid of the route, written: 2 partitions that the group reads at 12 msg/s together, so 6 msg/s each; 0 is the green end, 5,400 (15 min) the red end.
     await page.route(/\/groups\/clickstream-agg\/lag-grid\?/, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
-      const cells = (v: number[]) => Array.from({ length: 96 }, (_, i) => (i >= 92 ? v[i - 92] : null));
-      Object.assign(body, {
-        from: now - 86400,
-        step: 900,
-        hours: 96,
-        partitions: 2,
-        read: 2,
-        measured: 2,
-        complete: true,
-        read_rate: 12,
-        rest: undefined,
-        rows: [
-          { partition: 0, max: 5400, cells: cells([0, 360, 1800, 5400]) },
-          { partition: 1, max: 5400, cells: cells([0, 360, 1800, 5400]) },
-        ],
-      });
+      const n = (body.rows?.[0]?.cells ?? []).length || 96;
+      const cells = (v: number[]) => Array.from({ length: n }, (_, i) => (i >= n - 4 ? v[i - (n - 4)] : null));
+      Object.assign(body, { partitions: 2, read: 2, measured: 2, complete: true, read_rate: 12, rest: undefined, rows: [0, 1].map((partition) => ({ partition, max: 5400, cells: cells([0, 360, 1800, 5400]) })) });
       await route.fulfill({ response: res, json: body });
     });
-    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=heatmap`);
-    const heat = page.getByTestId('group-heat');
-    await expect(heat.getByTestId('heat-cell').first()).toBeVisible({ timeout: 30_000 });
-    const level = (v: number) => heat.locator(`rect[data-testid="heat-cell"][data-v="${v}"]`).first().getAttribute('data-level');
-    expect(await level(0)).toBe('a0');
-    expect(await level(360)).toBe('a13');
-    expect(await level(1800)).toBe('a26');
-    expect(await level(5400)).toBe('a39');
-    // A group that reads has no grey row, and says at which rate it converts.
-    await expect(heat.getByTestId('heat-na')).toHaveCount(0);
-    await expect(heat.getByTestId('heat-ref')).toContainText('6 par partition');
+    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=trajectory`);
+    const heat = page.getByTestId('group-trajectory-heat');
+    await expect(heat.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
+    // 360, 1800 and 5400 messages at 6 msg/s are 60 s, 300 s and 900 s: the steps a12, a22 and a31 (thresholds 0, 60, 300, 900, 7200 s).
+    for (const tier of ['a0', 'a12', 'a22', 'a31']) await expect(heat.locator(`rect[fill="var(--hm-${tier})"]`).first()).toBeAttached();
   });
 
-  test('the lag in time of a topic is its lag converted, its measured age is said apart', async ({ page }) => {
+  test('the lag in time of a partition is its lag converted: ≈ in the table form', async ({ page }) => {
     test.setTimeout(240_000);
     await replayed(page);
-    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=time`);
-    const row = page.getByTestId('group-time-row').first();
-    await expect(row.getByTestId('group-time-delay')).toContainText('≈', { timeout: 30_000 });
-    await expect(row.getByTestId('group-time-delay')).toContainText('retard converti');
-    await expect(page.getByTestId('group-time')).toContainText('est une autre grandeur');
-    await row.getByTestId('group-time-fold').click();
-    await expect(page.getByTestId('group-time-partition').first()).toContainText('≈');
-  });
-
-  test('the treemap of the members is coloured by the lag converted at the mean of the period', async ({ page }) => {
-    test.setTimeout(240_000);
-    await replayed(page);
-    await page.route(/\/api\/v1\/clusters\/kafka4-replay\/grid\?.*kind=group_commit/, async (route) => {
-      const res = await route.fetch();
-      const body = await res.json();
-      for (const r of body.rows ?? []) r.cells = r.cells.map(() => 10);
-      await route.fulfill({ response: res, json: body });
-    });
-    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=members&sub=treemap`);
-    const tile = page.locator('[data-testid^="group-tree-tile-"]').first();
-    await expect(tile).toHaveAttribute('data-source', 'mean', { timeout: 30_000 });
-    await expect(tile).toHaveAttribute('data-level', /^a\d+$/);
+    await page.goto(`/c/${REPLAY}/g/clickstream-agg?view=topics&sub=map&form=table`);
+    await expect(page.getByTestId('group-lag-row').first().locator('td.cell').nth(1)).toContainText('≈', { timeout: 30_000 });
   });
 
   test('the rebalances of the crossing are the ones that moved partitions of its topic', async ({ page }) => {

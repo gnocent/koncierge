@@ -396,6 +396,8 @@ export interface Position {
   end?: number;
   lag?: number;
   rate?: number;
+  /** Live only: the rate produced on the partition, msg/s. */
+  produced?: number;
   member?: string;
   /** The broker that leads the partition; absent when none is online. */
   leader?: number;
@@ -485,6 +487,8 @@ export interface GroupDetail extends Dated {
   positions: Position[] | null;
   /** All the positions of the group, whatever the page and the filter. */
   positions_total: number;
+  /** The load and the lag of the group shared along each axis it can be read by; absent when the server gives none. */
+  axes?: GroupAxes;
   /** Every topic it has positions on, by name, whatever the page and the filter. */
   topics: TopicPositions[] | null;
   /** The topics it has positions on, what is wrong first. */
@@ -575,6 +579,41 @@ export interface Reprocess {
 
 /** Why the window of reprocessing is not known: the stream is not read, it holds no offsets, it left the group out, or it has not seen two validations that moved forward. */
 export type ReprocessReason = 'stream_off' | 'capped' | 'untracked' | 'unseen' | 'idle';
+
+/** One value of an axis: its partitions, its lag and rates (`produced`, `read`: msg/s), and its shares (0 to 1): `load` of the load, `share` of the lag
+ * (mode lag) or of the rate read (mode read). A bar is drawn from `load` and `share`, never from `read`, which is a rate. */
+export interface GroupAxisValue {
+  key: string;
+  partitions: number;
+  lag: number;
+  produced: number;
+  read: number;
+  load: number;
+  share: number;
+}
+
+/** One axis the partitions of a group are grouped by, with how far the lag stands from the load. */
+export interface GroupAxis {
+  axis: string;
+  values: GroupAxisValue[];
+  excess: number;
+  top: string;
+  gap: number;
+  common: boolean;
+}
+
+/** The reading of the axes of a group, computed by the server: what the sentence of the page says comes from `conclusion`. */
+export interface GroupAxes {
+  mode: 'lag' | 'read';
+  base: 'produced' | 'partitions';
+  axes: GroupAxis[];
+  conclusion: 'spread' | 'one_value' | 'all_on_one' | 'unbalanced' | '';
+  conclusion_axis: string;
+  conclusion_value: string;
+  default_axis: string;
+  /** The lead sentence, written once by the server in both languages; absent when it concluded nothing. */
+  sentence?: { fr: string; en: string };
+}
 
 /** What a group asks of one broker: the partitions it reads that the broker leads, and their lag. */
 export interface GroupBroker {

@@ -481,14 +481,16 @@ test('what a hovered copy says stands above the map, never over a copy it lights
 
 test('the page of a group shows its state, its members and its lag by partition', async ({ page }) => {
   const s = await scenario(page);
-  await page.goto('/c/demo/g/billing?view=messages');
+  // Its members are the rows of the Balance, its partitions the rows of the table of the map.
+  await page.goto('/c/demo/g/billing?view=members&sub=balance');
   await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'ok');
-  await expect(page.getByTestId('group-member')).toHaveCount(2);
-  await expect(page.getByTestId('group-partition')).toHaveCount(6);
-  await page.goto(`/c/demo/g/analytics?at=${behind(s)}&view=messages`);
+  await expect(page.getByTestId('balance-member')).toHaveCount(2);
+  await page.goto('/c/demo/g/billing?view=topics&sub=map&form=table');
+  await expect(page.getByTestId('group-lag-row')).toHaveCount(6);
+  await page.goto(`/c/demo/g/analytics?at=${behind(s)}&view=topics&sub=map&form=table`);
   // Stopped with a lag, the retention far: to watch (v0.42, choice A).
   await expect(page.getByTestId('group-state')).toHaveAttribute('data-state', 'warn');
-  const widths = await page.locator('[data-testid="group-partition"] .track i').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+  const widths = await page.locator('[data-testid="group-lag-row"] .track i').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
   expect(Math.max(...widths)).toBeGreaterThan(20);
   // « Ouvrir dans Flux » is a shortcut of the tab Description (where the flow of the group lives), not a button of the head.
   await page.getByTestId('group-view-description').click();

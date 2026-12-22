@@ -17,11 +17,17 @@ The page of one group; the reading of one topic by the group opens under it. Six
   members, with a side panel), the coordinator and the leader, the clients and mentions (Connect, Streams), the
   **Assignment** (one cell per partition of a topic, coloured by member), the essential settings (protocol, strategy, session
   timeout), and the Access and Team cards. A share group has no Description.
-- **Lag**: opens on the verdict ("Healthy" or what is wrong) and a band of figures, then the lag by topic, on one absolute
-  scale: **Map** (by partition, grouped by topic), **Time**, **Retention** (a group the retention is catching up with is flagged
-  before it loses messages), **Curves**, **Heatmap**, **Table**.
-- **Members**: **Balance** (the share each member carries against the fair share), **Map**, **Machines**, **Time**, **Table**.
-  Groups that assign their own partitions are recognized, and judged by their positions.
+- **Lag**: two views, **Map** and **Trajectory**.
+  - **Map** is an X-ray of the lag along seven axes: member, machine, client rack, sub-network, broker, broker rack and topic. It
+    opens on the most telling axis, with a head sentence such as "100 % of the lag on machine X, for 27 % of the load", and lists the
+    axes that have a single value (they explain nothing). Without a lag, it compares the share of partitions with the share of the
+    rate read. When no value stands out, it says so. Two forms: **Map** and **Table**; "Group by" changes the axis.
+  - **Trajectory** puts on one time axis the rate produced and the rate read, the lag, the age of the oldest unread message, the
+    projection (catches up or diverges) and the lanes of retention. The partitions in time are grouped by the same axis. Beyond the
+    retention the lag is written in messages, and the loss is said.
+- **Members**: two views. **Chain** follows the data from machine to member, partition and broker. **Balance** gives the share each
+  member carries against the fair share, and marks the equal one. Groups that assign their own partitions are recognized, and
+  judged by their positions.
 - **Settings**: "Who has access" (the ACLs that touch the group, as Kafka computes them), the alert rules that watch it
   with a link to create one, and a link to the saved positions.
 - **History**: commits (Bars or Table), rebalances in full (Ribbon) and events; the exact dates come from the internal offsets

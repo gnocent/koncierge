@@ -19,7 +19,7 @@ Connect appears only when the cluster declares a Kafka Connect cluster.
 
 - **Flow** (sankey): the width of a band is a rate, the colour says what is wrong. Produced on the left, read on the right.
 - **Blocks and maps**: area follows the measure, colour the level (healthy, to watch, to handle, no measure).
-- **Heatmap**: the lag of each partition of a group, hour by hour over 72 hours.
+- **Map of a group**: the lag of a group along seven axes (member, machine, rack, sub-network, broker, topic), with the most telling one first.
 - **Curves**: always over the period of the time bar.
 
 ## See also

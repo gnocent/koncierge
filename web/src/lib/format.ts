@@ -92,6 +92,14 @@ export function num(n: number | undefined | null): string {
   return n.toLocaleString(locale());
 }
 
+/** A count, short: 9 800, 41,9 M, 1,2 G. */
+export function shortCount(n: number): string {
+  const f = (v: number, unit: string) => `${v.toLocaleString(locale(), { maximumFractionDigits: v < 100 ? 1 : 0 })} ${unit}`;
+  if (n >= 1e9) return f(n / 1e9, 'G');
+  if (n >= 1e6) return f(n / 1e6, 'M');
+  return num(n);
+}
+
 export function pct(n: number | undefined | null): string {
   if (n === undefined || n === null || n < 0) return '—';
   if (n > 0 && n < 1) return '< 1 %';

@@ -19,7 +19,7 @@ Connect n'apparaît que si le cluster déclare un cluster Kafka Connect.
 
 - **Flux** (sankey) : la largeur d'une bande est un débit, la couleur dit ce qui ne va pas. Produit à gauche, lu à droite.
 - **Blocs et cartes** : la surface suit la mesure, la couleur le niveau (sain, à surveiller, à traiter, sans mesure).
-- **Heatmap** : le retard de chaque partition d'un groupe, heure par heure sur 72 heures.
+- **Carte d'un groupe** : le retard d'un groupe selon sept axes (membre, machine, rack, sous-réseau, broker, topic), le plus parlant en premier.
 - **Courbes** : toujours sur la période de la barre du temps.
 
 ## Voir aussi

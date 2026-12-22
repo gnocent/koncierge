@@ -17,11 +17,18 @@ La page d'un groupe ; la lecture d'un topic par le groupe s'ouvre dessous. Six v
   membres, avec un volet de droite), le coordinateur et le leader, les clients et mentions (Connect, Streams),
   l'**Assignation** (une case par partition d'un topic, colorée par membre), les réglages essentiels (protocole, stratégie,
   session timeout), et les cartes Accès et Équipe. Un groupe share n'a pas de volet Description.
-- **Retard** : s'ouvre sur le verdict (« Sain » ou ce qui ne va pas) et une bande de chiffres, puis le retard par topic, sur une
-  seule échelle absolue : **Carte** (par partition, groupé par topic), **Temps**, **Rétention** (un groupe que la rétention
-  rattrape est signalé avant qu'il perde des messages), **Courbes**, **Heatmap**, **Tableau**.
-- **Membres** : **Répartition** (la part que porte chaque membre face à la part équitable), **Carte**, **Machines**,
-  **Temps**, **Tableau**. Les groupes qui s'assignent eux-mêmes leurs partitions sont reconnus, et jugés sur leurs positions.
+- **Retard** : deux vues, **Carte** et **Trajectoire**.
+  - La **Carte** est une radiographie du retard selon sept axes : membre, machine, rack client, sous-réseau, broker, rack du broker
+    et topic. Elle s'ouvre sur l'axe le plus parlant, avec une phrase de tête comme « 100 % du retard sur la machine X, pour 27 % de
+    la charge », et liste les axes qui n'ont qu'une valeur (ils n'expliquent rien). Sans retard, elle compare la part des partitions
+    à la part du débit lu. Quand aucune valeur ne se détache, elle le dit. Deux formes : **Carte** et **Tableau** ; « Regrouper par »
+    change l'axe.
+  - La **Trajectoire** met sur un même axe de temps le débit produit et le débit lu, le retard, l'âge du plus vieux message non
+    lu, la projection (rattrape ou diverge) et les couloirs de rétention. Les partitions dans le temps sont regroupées par le même
+    axe. Au-delà de la rétention, le retard s'écrit en messages et la perte est dite.
+- **Membres** : deux vues. La **Chaîne** suit la donnée de la machine au membre, à la partition et au broker. La **Répartition**
+  donne la part que porte chaque membre face à la part équitable, et marque la part égale. Les groupes qui s'assignent eux-mêmes
+  leurs partitions sont reconnus, et jugés sur leurs positions.
 - **Réglages** : « Qui y a accès » (les ACL qui touchent le groupe, comme Kafka les calcule), les règles d'alerte qui le
   surveillent avec un lien pour en créer une, et un lien vers les positions enregistrées.
 - **Historique** : les commits (**Barres** ou **Tableau**), les rééquilibrages en entier (**Ruban**) et les événements ; les

@@ -284,6 +284,8 @@ func videoPar1() videoCluster {
 				{Name: "order-analytics-consumer", Topics: []string{"orders.created.v1", "orders.status-changed.v1"}, Members: 2}, // the third reader of orders.* (dashboard video)
 				{Name: "payment-processor-consumer", Topics: []string{"payments.authorized.v1"}, Members: 3, Hosts: 2, Behaviour: Draining, Lag: 200},
 				{Name: "fraud-scoring-consumer", Topics: []string{"payments.authorized.v1"}, Members: 4, Hosts: 2, Behaviour: Draining, Lag: 200},
+				// Case 0.57: one slow machine; 8 members on 4 machines, one rack per machine (RackPerHost), so the lag is on the machine 0 alone and the machine, not the rack, is what the radiography keeps.
+				{Name: "eta-predictor-consumer", Topics: []string{"shipments.tracking-events.v1"}, Members: 8, Hosts: 4, RackPerHost: true},
 				{Name: "inventory-sync-consumer", Topics: []string{"inventory.stock-levels.v1"}, Members: 2},
 				{Name: "shipment-tracker-consumer", Topics: []string{"shipments.tracking-events.v1"}, Members: 3, Hosts: 3},
 				{Name: "clickstream-enricher-consumer", Topics: []string{"web.clickstream.raw.v1"}, Members: 3, Hosts: 3, Behaviour: Draining, Lag: 200},
@@ -372,6 +374,9 @@ func videoPar1() videoCluster {
 			// Cases 11 and 12: the members change in the step of the change of pace.
 			evAt(3, 11, 0, func(c *Cluster) { _ = c.SetGroupMembers("fraud-scoring-consumer", 3) }),
 			evAt(2, 16, 0, func(c *Cluster) { _ = c.SetGroupMembers("clickstream-enricher-consumer", 5) }),
+			// Case 0.57: from 3 hours before the end, the machine 0 of the eta predictor reads half as fast.
+			{At: func(v videoCtx) time.Time { return v.end.Add(-3 * time.Hour) },
+				Do: func(c *Cluster) { _ = c.SetGroupSlowHost("eta-predictor-consumer", 0, 0.5) }},
 			// Case 8.
 			evAt(12, 7, 0, func(c *Cluster) { _ = c.SetGroupBehaviour("legacy-order-importer", Stopped) }),
 		},

@@ -4,7 +4,7 @@ import { groupUrl } from './conso-helpers';
 
 // v34 L2.5b (A9b): the Tableau of Retard › Tableau, one row per partition read, all topics together. The cases of the margin are built on the
 // real answer of the group (one position of it modified), as the spec of the members does: the retention of the demo cluster is not tight.
-const URL = groupUrl('demo', 'billing') + '?view=topics&sub=messages';
+const URL = groupUrl('demo', 'billing') + '?view=topics&sub=map&form=table'; // 0.57: the Tableau is the table form of Retard › Carte
 const rows = (page: Page) => page.getByTestId('group-lag-row');
 
 test.beforeEach(async ({ page }) => {
@@ -91,17 +91,26 @@ test('a row carries the trend of its partition, read by one lag grid per topic',
   expect(new Set(asked).size).toBe(asked.length);
 });
 
-// v34 L2.7b (A9d), hd: a group that reads one topic has no map of topics: its only frame fills the block, with its title in place of a phrase.
-test('a group that reads one topic shows one frame of partitions alone, without a phrase', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics');
-  await expect(page.getByTestId('group-map-frame')).toHaveCount(1);
-  await expect(page.getByTestId('group-one-topic')).toHaveCount(0);
+// 0.57 (was v34 L2.7b, hd): a group that reads one topic has no map of topics: its only block fills the map, and the former frames are gone.
+test('a group that reads one topic shows one block of partitions alone, without the map of topics', async ({ page }) => {
+  await page.goto(groupUrl('demo', 'billing') + '?view=topics&by=topic');
+  await expect(page.getByTestId('group-axis-map-block')).toHaveCount(1);
+  await expect(page.getByTestId('group-map-frame')).toHaveCount(0);
   await expect(page.getByTestId('group-treemap')).toHaveCount(0);
 });
 
-test('a group that reads several topics has the map by partition, titled « Retard par partition, groupé par topic »', async ({ page }) => {
-  await page.goto('/c/wide/g/archive?view=topics');
-  await expect(page.getByTestId('group-map-title-block')).toHaveText('Retard par partition, groupé par topic');
+// 0.57 (was: titled « Retard par partition, groupé par topic »): the map of a group of several topics sits under its radiography, one block per topic.
+test('a group that reads several topics has the radiography and the map by topic, with no title of the former map', async ({ page }) => {
+  await page.goto('/c/wide/g/archive?view=topics&by=topic');
+  await expect(page.getByTestId('group-radiography')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('group-axis-map-block').nth(1)).toBeVisible();
+  await expect(page.getByTestId('group-map-title-block')).toHaveCount(0);
   await expect(page.getByTestId('group-treemap')).toHaveCount(0);
-  await expect(page.getByTestId('group-one-topic')).toHaveCount(0);
+});
+
+// 0.57: the table form carries a subtotal line per value of the axis chosen.
+test('the table form has a subtotal line per topic when the axis is the topic', async ({ page }) => {
+  await page.goto(URL + '&by=topic');
+  await expect(rows(page).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('lag-table-subtotal').first()).toBeVisible();
 });

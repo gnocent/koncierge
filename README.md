@@ -65,15 +65,15 @@ a rack and a machine.
 
 <p align="center"><img src="docs/assets/topic-fil.png" alt="The first view of a topic: produced and read rates over time with the lag between them, its consumer groups, its partitions and its size"></p>
 
-**Ask the assistant.** A question in plain words, typed or [spoken hands-free](docs/en/4-use/voice-dictation.md), an answer with the cluster's figures and a chart.
-
-<p align="center"><img src="docs/assets/assistant.gif" width="360" alt="The assistant answers a question with the cluster's figures and a chart"></p>
-
 **A dashboard of your own.** Say what you want to watch, by keyboard or by voice, then move and resize the blocks by hand, or add and change a block from a menu. Fifteen
 drawings, among them the topics as a treemap, the racks and their brokers, the thread of a topic and the days left before a disk is full;
 each change can be undone. [My dashboard](docs/en/4-use/dashboard.md) says how.
 
 <p align="center"><img src="docs/assets/dashboard-menu.gif" width="760" alt="The add menu of the dashboard: a topic, a measure and a window, the drawing previewed live, then the block placed"></p>
+
+**Ask the assistant.** A question in plain words, typed or [spoken hands-free](docs/en/4-use/voice-dictation.md), an answer with the cluster's figures and a chart, or a whole dashboard built for you.
+
+<p align="center"><img src="docs/assets/assistant.gif" width="760" alt="The assistant answers a question with the cluster's figures and a chart, then builds a whole dashboard"></p>
 
 **What no longer serves, what has drifted.** [Cleanup](docs/en/4-use/operations/cleanup.md) lists the topics and consumer groups with no sign
 of life and files their deletion for approval; [Checks](docs/en/4-use/operations/config-checks.md) shows the settings that differ from the rest of the cluster.
@@ -126,16 +126,15 @@ itself in a container: nothing to install but Docker.
 
 ## Status
 
-Version 0.56, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
+Version 0.57, a beta, checked by its test suites (Go and interface) on a simulator and on Docker labs; the last full pass on the
 bench of 12 brokers dates from version 0.34, the last run of the whole interface suite from version 0.54. It has not run on a production cluster yet:
 [limits](docs/en/1-understand/limits.md) says what remains to be seen, and the [releases](https://github.com/gnocent/koncierge/releases)
 say what each version brought.
 
 ## What's next
 
+- An assistant that adds a cluster step by step: a welcome without cluster, the addresses, the security broker by broker, the rights, the metrics, the name, then the addition with an automatic restart.
 - One short video per use case, shot on the lab.
-- The sheet of a consumer group with fewer views, each crossing several measures and axes (machine, rack, broker) to find what a lag has in common.
-- An assistant that adds a cluster step by step, checking each broker, its rights and its metrics.
 
 Small, frequent versions. Feedback is welcome: [discussions](https://github.com/gnocent/koncierge/discussions) for opinions and
 questions, [issues](https://github.com/gnocent/koncierge/issues) for bugs.

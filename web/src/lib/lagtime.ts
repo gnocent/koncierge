@@ -31,3 +31,13 @@ export function readRef(a: { usual?: Pick<GroupUsual, 'read'>; share?: number; p
   if (a.period !== undefined && a.period !== null && a.period > 0) return { rate: a.period, source: 'mean' };
   return null;
 }
+
+/** The retention taken when a topic's is not known: Kafka's default, 7 days. */
+export const DEFAULT_RETENTION_MS = 7 * 24 * 3600 * 1000;
+
+/** What a lag is told in: a time, or, when that time exceeds the retention (the messages would be purged before), its messages.
+ * `retentionMs` is the retention of the topic read closest to loss (`retention_left`); unknown (or not positive), 7 days. */
+export function lagShown(lag: number, seconds: number, retentionMs?: number | null): { kind: 'time'; seconds: number } | { kind: 'messages'; lag: number } {
+  const limit = retentionMs !== undefined && retentionMs !== null && retentionMs > 0 ? retentionMs : DEFAULT_RETENTION_MS;
+  return seconds * 1000 > limit ? { kind: 'messages', lag } : { kind: 'time', seconds };
+}

@@ -143,6 +143,9 @@ type GroupSpec struct {
 	Topics  []string
 	Members int // default 1
 	Hosts   int // machines the members are spread over, round-robin; default 1 (all on the address of the group)
+	// RackPerHost: the members of one machine declare its rack (the rack follows the machine, not the rank), so that two
+	// machines can share a rack and a machine never shows two racks.
+	RackPerHost bool
 	// Instances are the group.instance.id of the members, by rank: "" (or no entry) is a dynamic member, a name a static one
 	// (KIP-345). The instance stays when the member comes back under another id.
 	Instances []string

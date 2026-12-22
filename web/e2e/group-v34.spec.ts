@@ -176,48 +176,45 @@ test('the node chosen in « Partitions et membres » opens its panel on the righ
   await expect(page.getByTestId('flow-panel')).toHaveCount(0);
 });
 
-// v34 C3a.17, L2.10 (A11): the lag opens on the partitions; six views as icons, the table last; the retention, the curves and the heatmap are among them.
-test('the lag opens on « Cartographie », offers six views with « Tableau » last, and the retention is one of them', async ({ page }) => {
+// 0.57: the lag of a consumer group opens on the map and offers two pages, the map and the trajectory; the retention stands at the foot of the trajectory.
+test('the lag opens on « Carte », offers two views, and the retention is at the foot of « Trajectoire »', async ({ page }) => {
   await page.goto(groupUrl('demo', 'billing') + '?view=topics');
   const subs = page.locator('[data-testid^="group-sub-"]:not([data-testid$="-icon"])');
-  await expect(subs).toHaveCount(6);
-  await expect(subs.nth(0)).toHaveAttribute('aria-label', 'Cartographie');
-  await expect(subs.nth(1)).toHaveAttribute('aria-label', 'Temps');
-  await expect(subs.nth(2)).toHaveAttribute('aria-label', 'Rétention');
-  await expect(subs.nth(3)).toHaveAttribute('aria-label', 'Courbes');
-  await expect(subs.nth(4)).toHaveAttribute('aria-label', 'Heatmap');
-  await expect(subs.nth(5)).toHaveAttribute('aria-label', 'Tableau');
-  await expect(page.getByTestId('group-sub-treemap')).toHaveAttribute('aria-pressed', 'true');
+  await expect(subs).toHaveCount(2);
+  await expect(subs.nth(0)).toHaveAttribute('aria-label', 'Carte');
+  await expect(subs.nth(1)).toHaveAttribute('aria-label', 'Trajectoire');
+  await expect(page.getByTestId('group-sub-map')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('group-retention')).toHaveCount(0);
-  await page.getByTestId('group-sub-retention').click();
-  await expect(page).toHaveURL((u) => u.searchParams.get('view') === 'topics' && u.searchParams.get('sub') === 'retention');
-  await expect(page.getByTestId('group-sub-retention')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('group-sub-trajectory').click();
+  await expect(page).toHaveURL((u) => u.searchParams.get('view') === 'topics' && u.searchParams.get('sub') === 'trajectory');
+  await expect(page.getByTestId('group-sub-trajectory')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('group-trajectory')).toBeVisible();
   await expect(page.getByTestId('group-retention')).toBeVisible();
 });
 
-// v34 C3a.19, hd: Retard › Cartographie: one frame per topic read, a cell per partition in it, a cell opens the sheet on the right.
-test('Retard › Cartographie: one frame per topic read, a cell opens the sheet on the right and the sheet leads to the crossing', async ({ page }) => {
+// 0.57: Retard › Carte (by topic): one block per topic read, a tile per partition, a tile opens the sheet on the right and the sheet leads to the crossing; the Tableau form lists the same topics.
+test('Retard › Carte: one block per topic read, a tile opens the sheet on the right and the sheet leads to the crossing', async ({ page }) => {
   // The demo group reads one topic: its real answer is given a second topic.
   await readsTwoTopics(page, 'demo', 'billing');
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics');
-  const map = page.getByTestId('group-map');
-  const frames = page.getByTestId('group-map-frame');
+  await page.goto(groupUrl('demo', 'billing') + '?view=topics&by=topic');
+  const map = page.getByTestId('group-axis-map');
+  const blocks = page.getByTestId('group-axis-map-block');
   await expect(map).toBeVisible();
-  await expect(frames.first()).toBeVisible();
-  // One frame per topic, the topics being those of the table.
-  const topics = await frames.evaluateAll((els) => els.map((e) => e.getAttribute('data-topic')));
+  await expect(blocks.first()).toBeVisible();
+  // One block per topic, the topics being those of the table.
+  const topics = await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('data-value')));
   expect(new Set(topics).size).toBe(topics.length);
-  await page.getByTestId('group-sub-messages').click();
+  await page.getByTestId('group-form-table').click();
   const cards = await page.getByTestId('group-lag-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-topic')));
   expect([...topics].sort()).toEqual([...new Set(cards)].sort());
-  await page.getByTestId('group-sub-treemap').click();
-  // A cell carries its topic and its partition; a click opens the sheet and presses it; a second click closes it.
-  const tile = page.locator('[data-testid^="group-part-"][data-topic]').first();
+  await page.getByTestId('group-form-map').click();
+  // A tile carries its topic and its partition; a click opens the sheet; a second click closes it.
+  const tile = page.getByTestId('group-axis-map-tile').first();
   const topic = (await tile.getAttribute('data-topic'))!;
   await expect(tile).toHaveAttribute('data-partition', /^\d+$/);
-  await expect(tile).toHaveAttribute('aria-pressed', 'false');
+  await expect(tile).not.toHaveAttribute('data-picked', 'true');
   await tile.click();
-  await expect(tile).toHaveAttribute('aria-pressed', 'true');
+  await expect(tile).toHaveAttribute('data-picked', 'true');
   const sheet = page.getByTestId('group-part-sheet');
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveAttribute('data-topic', topic);
@@ -228,10 +225,10 @@ test('Retard › Cartographie: one frame per topic read, a cell opens the sheet 
   await page.keyboard.press('Escape');
   await tile.click();
   await expect(sheet).toHaveCount(0);
+  await expect(tile).not.toHaveAttribute('data-picked', 'true');
   await tile.click();
   await page.getByTestId('group-part-sheet-close').click();
   await expect(sheet).toHaveCount(0);
-  await expect(tile).toHaveAttribute('aria-pressed', 'false');
 });
 
 // v34 C3a.20 (GP-20, GP-21): one line over the grids for each particular situation, and the tiles concerned marked with a sign.
@@ -241,20 +238,20 @@ test.describe('Retard › Partitions: the particular situations are told in one 
   test('a position past the end of the log: the line is read, the tile is marked and its bubble gives the reason', async ({ page }) => {
     await page.goto('/c/rewind/g/audit-archivage?view=topics');
     await expect(page.getByTestId('group-pg-note-beyond')).toBeVisible({ timeout: 100_000 });
-    const tile = page.locator('[data-testid^="group-part-"][data-sign="beyond"]').first();
+    const tile = page.locator('[data-testid="group-axis-map-tile"][data-sign="beyond"]').first();
     await expect(tile).toBeVisible();
     await expect(tile).toContainText('»');
-    await expect(tile).toHaveAttribute('title', /au-delà de la fin du log/);
+    await expect(tile.locator('title')).toHaveText(/au-delà de la fin du log/);
   });
 
   test('partitions assigned by hand: the line is read and every tile of the grid is marked', async ({ page }) => {
     await page.goto('/c/manual/g/ledger-sink?view=topics');
     await expect(page.getByTestId('group-pg-note-manual')).toBeVisible({ timeout: 100_000 });
-    const tiles = page.locator('[data-testid^="group-part-"][data-sign]');
+    const tiles = page.locator('[data-testid="group-axis-map-tile"][data-sign]');
     await expect(tiles.first()).toBeVisible();
     await expect(tiles.first()).toContainText('✎');
-    await expect(tiles.first()).toHaveAttribute('title', /affectée à la main/);
-    expect(await tiles.count()).toBe(await page.locator('[data-testid^="group-part-"]:not([data-testid*="sheet"])').count());
+    await expect(tiles.first().locator('title')).toHaveText(/affectée à la main/);
+    expect(await tiles.count()).toBe(await page.getByTestId('group-axis-map-tile').count());
   });
 
   test('a group without position on a topic: the line is read and the grid of the topic says so', async ({ page }) => {
@@ -273,7 +270,7 @@ test.describe('Retard › Partitions: the particular situations are told in one 
 
 // v34 C3a.22: Retard › Tableau: a bar of lag beside every figure, the figure still read; Retard › Partitions: the map of one topic is small.
 test('Retard › Tableau: every partition line carries its bar of lag and keeps its figure', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=messages');
+  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=map&form=table');
   const lines = page.getByTestId('group-lag-row');
   await expect(lines.first()).toBeVisible();
   const n = await lines.count();
@@ -291,7 +288,7 @@ test('Retard › Tableau: every partition line carries its bar of lag and keeps 
     }
   }
   // `analytics` of banc is stopped on orders with a lag: its partitions behind have their bar filled.
-  await page.goto(groupUrl('banc', 'analytics') + '?view=topics&sub=messages');
+  await page.goto(groupUrl('banc', 'analytics') + '?view=topics&sub=map&form=table');
   const orders = page.locator('[data-testid="group-lag-row"][data-topic="orders"]');
   await expect(orders.first()).toBeVisible({ timeout: 30_000 });
   const m = await orders.count();
@@ -306,44 +303,50 @@ test('Retard › Tableau: every partition line carries its bar of lag and keeps 
   expect(behind, 'a partition behind in the table').toBeGreaterThan(0);
 });
 
-test('Retard › Cartographie: a group of one topic has its only frame in the window at 1280 x 800, without scrolling and without the map of the topics', async ({ page }) => {
+test('Retard › Carte: a group of one topic has its only block, by topic, without the map of the topics, and the page does not scroll sideways at 1280 x 800', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics');
-  const grid = page.getByTestId('group-map');
-  await expect(page.getByTestId('group-map-frame')).toHaveCount(1);
-  await expect(grid).toBeVisible();
+  await page.goto(groupUrl('demo', 'billing') + '?view=topics&by=topic');
+  await expect(page.getByTestId('group-axis-map-block')).toHaveCount(1);
+  await expect(page.getByTestId('group-axis-map')).toBeVisible();
   await expect(page.getByTestId('group-treemap')).toHaveCount(0);
-  const box = (await grid.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(800);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
-// v34 C3a.23: the views « Temps » and « Rétention » follow the master strip of the foot: the period (win) and the date (at) are read from the address.
-test('Retard › Temps shows the period of the strip given in the address, and says until when', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=time&win=1h');
-  const win = page.getByTestId('group-time-window');
-  await expect(win).toHaveAttribute('data-ms', '3600000');
-  await expect(win).toHaveAttribute('data-at', 'now');
-  await expect(win).toContainText('jusqu’à maintenant');
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=time&win=7d');
-  await expect(page.getByTestId('group-time-window')).toHaveAttribute('data-ms', '604800000');
+// 0.57: the Trajectoire follows the master strip of the foot: the period (win) of the address is the one it asks the series for. (The view « Temps » and its sentence of the window are gone with the six views.)
+test('Retard › Trajectoire asks the series for the period of the strip given in the address', async ({ page }) => {
+  const spans: number[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.endsWith('/clusters/demo/flow') && u.searchParams.get('group') === 'billing' && u.searchParams.get('series') === '1') spans.push(Number(u.searchParams.get('to')) - Number(u.searchParams.get('from')));
+  });
+  const spanFor = async (win: string) => {
+    spans.length = 0;
+    await page.goto(groupUrl('demo', 'billing') + `?view=topics&sub=trajectory&win=${win}`);
+    await expect(page.getByTestId('group-trajectory')).toBeVisible();
+    await expect.poll(() => spans.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    return Math.min(...spans);
+  };
+  const one = await spanFor('1h');
+  const week = await spanFor('7d');
+  expect(week).toBeGreaterThan(one);
 });
 
 test('Retard › Rétention says its own window against the strip, and says once that a past date projects nothing', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=retention&win=7d');
+  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=trajectory&win=7d');
   const own = page.getByTestId('retention-window');
   await expect(own).toHaveAttribute('data-follows', 'false');
   await expect(own).toHaveAttribute('data-live', 'true');
   await expect(page.getByTestId('retention-past')).toHaveCount(0);
   // The date is posed from the server's own date of answer, ten minutes back: a date in the history of the simulator.
   const live = (await (await page.request.get('/api/v1/clusters/demo/groups/billing/retention')).json()) as { at: number };
-  await page.goto(groupUrl('demo', 'billing') + `?view=topics&sub=retention&at=${live.at - 600_000}`);
+  await page.goto(groupUrl('demo', 'billing') + `?view=topics&sub=trajectory&at=${live.at - 600_000}`);
   await expect(page.getByTestId('retention-window')).toHaveAttribute('data-live', 'false');
   await expect(page.getByTestId('retention-past')).toHaveText('Vue à une date passée : le couloir finit à cette date, rien n’est projeté.');
 });
 
 // v34 C3a.23b: the cells of a row of the Tableau stand on one line, left to right (a table now: the rules of the grid live with the markup).
 test('Retard › Tableau: the titles and a row of partitions lay their cells on one line', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=messages');
+  await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=map&form=table');
   const row = page.getByTestId('group-lag-row').first();
   await expect(row).toBeVisible();
   const titles = page.getByTestId('group-lag-table').locator('thead tr').first();
@@ -358,30 +361,26 @@ test('Retard › Tableau: the titles and a row of partitions lay their cells on 
 // v34 C3a.25: a member chosen in the members of a group opens its sheet in the column on the right.
 test.describe('Membres: the sheet of a member', () => {
   const open = async (page: import('@playwright/test').Page) => {
-    await page.goto(groupUrl('demo', 'billing', 'members'));
-    await page.getByTestId('group-sub-messages').click();
-    return page.getByTestId('group-member-pick').first();
+    await page.goto(groupUrl('demo', 'billing', 'members', { sub: 'balance' }));
+    return page.getByTestId('balance-member').first();
   };
 
   test('a member opens its sheet on the right with its client, its partitions and the shortcut to its machine; a second choice closes it', async ({ page }) => {
     const pick = await open(page);
-    await expect(pick).toHaveAttribute('aria-pressed', 'false');
     await pick.click();
-    await expect(pick).toHaveAttribute('aria-pressed', 'true');
     const sheet = page.getByTestId('side-detail').getByTestId('group-member-sheet');
     await expect(sheet).toBeVisible();
     for (const k of ['client', 'host', 'count', 'lag', 'facts', 'parts']) await expect(sheet.getByTestId(`group-member-sheet-${k}`)).toBeVisible();
     await expect(sheet).toContainText('Partitions tenues');
     await expect(sheet).toContainText('Retard cumulé');
     await openMenu(sheet);
-    await expect(sheet.getByTestId('group-member-sheet-machine')).toHaveAttribute('href', /\/c\/demo\/g\/billing\?.*view=members.*sub=machines/);
+    await expect(sheet.getByTestId('group-member-sheet-machine')).toHaveAttribute('href', /\/c\/demo\/g\/billing\?(?=.*view=(members|topics))(?=.*sub=(machines|map))/);
     await expect(sheet.getByTestId('group-member-sheet-machine-icon')).toBeVisible();
     await pick.click();
     await expect(sheet).toHaveCount(0);
     await pick.click();
     await sheet.getByTestId('group-member-sheet-close').click();
     await expect(sheet).toHaveCount(0);
-    await expect(pick).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('the sheet closes when the pane changes', async ({ page }) => {
@@ -410,20 +409,18 @@ test.describe('Membres: the sheet of a member', () => {
   });
 });
 
-// v34 C3a.26: Membres › Tableau, rule 17: no figure alone, the lag and the partitions of a member carry their bar; the figure stays.
-test('Membres › Tableau: every member carries a bar of partitions and a bar of lag beside its figure', async ({ page }) => {
-  await page.goto(groupUrl('demo', 'billing', 'members'));
-  await page.getByTestId('group-sub-messages').click();
-  const members = page.getByTestId('group-member');
+// 0.57: Membres › Répartition, rule 17: no figure alone, each member of the table carries its bars of partitions, of read rate and of lag, each with its figure.
+test('Membres › Répartition: every member carries a bar of partitions, of rate and of lag beside its figure', async ({ page }) => {
+  await page.goto(groupUrl('demo', 'billing', 'members', { sub: 'balance' }));
+  const members = page.getByTestId('balance-member');
   await expect(members.first()).toBeVisible();
   const n = await members.count();
   for (let i = 0; i < n; i++) {
     const m = members.nth(i);
-    await expect(m.getByTestId('group-member-parts-bar')).toHaveCount(1);
-    await expect(m.locator('.total')).toContainText(/\d/);
-    // A bar of lag only where there is a lag: it is never the figure's replacement.
-    const late = await m.locator('.total.late').count();
-    await expect(m.getByTestId('group-member-lag-bar')).toHaveCount(late);
+    for (const k of ['partitions', 'rate', 'lag']) {
+      await expect(m.getByTestId(`balance-bar-${k}`)).toHaveCount(1);
+      await expect(m.getByTestId(`balance-bar-${k}`).locator('em')).toHaveText(/\S/);
+    }
   }
 });
 
@@ -451,39 +448,39 @@ test.describe('critères de l’écran', () => {
     expect(desc!.y + desc!.height, 'bottom of the Description, above the foot').toBeLessThanOrEqual(foot!.y);
   });
 
-  // v34 L2.8b (A10): the balance joins the views of the Members, first and by default; the test still proves « Tableau » last and the order of the rest, the first view being the one pressed.
-  test('Membres offers five views with « Tableau » last, the balance first', async ({ page }) => {
+  // 0.57: the Members of a consumer group offer two views, the chain first and by default, then the balance.
+  test('Membres offers two views, the chain first and pressed', async ({ page }) => {
     await page.goto(groupUrl('demo', 'billing', 'members'));
     const subs = page.locator('[data-testid^="group-sub-"]:not([data-testid$="-icon"])');
-    await expect(subs).toHaveCount(5);
-    await expect(subs.nth(0)).toHaveAttribute('aria-label', 'Répartition');
-    await expect(subs.nth(1)).toHaveAttribute('aria-label', 'Carte');
-    await expect(subs.nth(2)).toHaveAttribute('aria-label', 'Machines');
-    await expect(subs.nth(3)).toHaveAttribute('aria-label', 'Temps');
-    await expect(subs.nth(4)).toHaveAttribute('aria-label', 'Tableau');
-    await expect(page.getByTestId('group-sub-balance')).toHaveAttribute('aria-pressed', 'true');
+    await expect(subs).toHaveCount(2);
+    await expect(subs.nth(0)).toHaveAttribute('aria-label', 'Chaîne');
+    await expect(subs.nth(1)).toHaveAttribute('aria-label', 'Répartition');
+    await expect(page.getByTestId('group-sub-chain')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  // v34 L2.8b (A10): a coordinated group opens on the balance, which is the first block under the line of the object; a manual one, or one whose balance has no object, does not offer it.
-  test('Membres › a coordinated group opens on the balance, under the switch and nothing above it', async ({ page }) => {
+  // The Members open on the chain; the balance is under the switch and nothing is above it.
+  test('Membres › a coordinated group opens on the chain, and the balance is the first block under the switch', async ({ page }) => {
     await page.goto(groupUrl('demo', 'billing', 'members'));
+    await expect(page.getByTestId('group-sub-chain')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('group-chain')).toBeVisible();
+    await expect(page.getByTestId('group-treemap')).toHaveCount(0);
+    await page.getByTestId('group-sub-balance').click();
     await expect(page.getByTestId('group-sub-balance')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('group-balance')).toBeVisible();
-    await expect(page.getByTestId('group-treemap')).toHaveCount(0);
     const [a, b] = [(await page.getByTestId('group-sub-balance').boundingBox())!, (await page.getByTestId('group-balance').boundingBox())!];
     expect(a.y + a.height).toBeLessThanOrEqual(b.y);
   });
 
-  test('Membres › a group whose balance does not apply opens on the map, without the view « Répartition »', async ({ page }) => {
+  test('Membres › a group whose balance does not apply still opens on the chain, with both views', async ({ page }) => {
     await page.route(/\/api\/v1\/clusters\/demo\/groups\/billing(\?.*)?$/, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
       return route.fulfill({ response: res, json: { ...body, balance: { ...(body.balance ?? {}), state: 'not_applicable' } } });
     });
     await page.goto(groupUrl('demo', 'billing', 'members'));
-    await expect(page.getByTestId('group-sub-treemap')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('group-sub-balance')).toHaveCount(0);
-    await expect(page.getByTestId('group-balance')).toHaveCount(0);
+    await expect(page.getByTestId('group-sub-chain')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('group-sub-balance')).toHaveCount(1);
+    await expect(page.getByTestId('group-chain')).toBeVisible();
   });
 
   test('Membres › a manual group has no switch and no balance', async ({ page }) => {
@@ -508,15 +505,14 @@ test.describe('critères de l’écran', () => {
     await expect(page.getByTestId('group-go-balance')).toHaveCount(0);
   });
 
-  // v34 L2.9: without a balance to show, the brokers block stays in the default view of the Members.
-  test('Membres › a group whose balance does not apply keeps its brokers block', async ({ page }) => {
+  // 0.57: the brokers block is under the balance; without a balance to show it is still there.
+  test('Membres › a group whose balance does not apply keeps its brokers block under the balance', async ({ page }) => {
     await page.route(/\/api\/v1\/clusters\/demo\/groups\/billing(\?.*)?$/, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
       return route.fulfill({ response: res, json: { ...body, balance: { ...(body.balance ?? {}), state: 'not_applicable' } } });
     });
-    await page.goto(groupUrl('demo', 'billing', 'members'));
-    await expect(page.getByTestId('group-sub-treemap')).toHaveAttribute('aria-pressed', 'true');
+    await page.goto(groupUrl('demo', 'billing', 'members', { sub: 'balance' }));
     await expect(page.getByTestId('group-brokers')).toBeVisible();
   });
 
@@ -539,9 +535,9 @@ test.describe('critères de l’écran', () => {
     const live = (await (await page.request.get('/api/v1/clusters/demo/groups/billing/retention')).json()) as { at: number };
     const at = String(live.at - 600_000);
     const cases: [string, string, string | null][] = [
-      ['retention', 'topics', 'retention'],
+      ['retention', 'topics', 'trajectory'],
       ['rebalances', 'activity', null],
-      ['history', 'topics', 'curves'],
+      ['history', 'topics', 'trajectory'],
     ];
     for (const [old, view, sub] of cases) {
       await page.goto(`/c/demo/g/billing?view=${old}&at=${at}`);
@@ -599,16 +595,16 @@ test.describe('C3a.31: presentation defects of the group sheet', () => {
   });
 
   test('Membres › the views switch is the first thing of the pane, above the brokers block', async ({ page }) => {
-    await page.goto(groupUrl('demo', 'billing') + '?view=members');
+    await page.goto(groupUrl('demo', 'billing') + '?view=members&sub=balance');
     const brokers = page.getByTestId('group-brokers');
     await expect(brokers).toBeVisible();
-    const sw = page.getByTestId('group-sub-treemap');
+    const sw = page.getByTestId('group-sub-balance');
     const [a, b] = [(await sw.boundingBox())!, (await brokers.boundingBox())!];
     expect(a.y + a.height).toBeLessThanOrEqual(b.y);
   });
 
   test('Membres › the figure after a broker bar says what it is: the lag, in a bubble', async ({ page }) => {
-    await page.goto(groupUrl('demo', 'billing') + '?view=members');
+    await page.goto(groupUrl('demo', 'billing') + '?view=members&sub=balance');
     const lag = page.getByTestId('group-brokers-lag').first();
     await expect(lag).toBeVisible();
     await lag.hover();
@@ -616,7 +612,7 @@ test.describe('C3a.31: presentation defects of the group sheet', () => {
   });
 
   test('Retard › Tableau: « Partition » is a title of its own, not cut and not over the next one', async ({ page }) => {
-    await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=messages');
+    await page.goto(groupUrl('demo', 'billing') + '?view=topics&sub=map&form=table');
     const cells = page.getByTestId('group-lag-table').locator('thead th');
     await expect(cells.first()).toBeVisible();
     const g = await cells.evaluateAll((els) => els.map((e) => ({ r: e.getBoundingClientRect(), ok: e.scrollWidth <= e.clientWidth + 1 })));
@@ -632,7 +628,8 @@ test('Réglages: « Positions enregistrées » leads to the table of the lag, an
   await expect(link).toBeVisible();
   await expect(page.getByTestId('group-settings-topic-access')).toHaveCount(0);
   await link.click();
-  await expect(page).toHaveURL(/view=topics&sub=messages/);
+  await expect(page).toHaveURL(/view=topics/);
+  await expect(page.getByTestId('group-lag-table')).toBeVisible();
 });
 
 test('Réglages with a topic open: « Accès du topic » leads to the access panel of the topic, the access shown stays the group’s', async ({ page }) => {
@@ -657,14 +654,14 @@ test.describe('Activité', () => {
     await expect(page.getByTestId('group-sub-events')).toHaveCount(0);
     await expect(page.getByTestId('group-sub-curves')).toHaveCount(0);
     await expect(page.getByTestId('group-curves')).toHaveCount(0);
-    // The old address of the curves leaves for Retard › Courbes, by a replace: no entry of the history is left behind.
+    // The curves are under Retard › Trajectoire; the old address of the history leads there.
     await page.goto(groupUrl('banc', 'analytics', 'topics'));
     await page.goto(groupUrl('banc', 'analytics', 'history'));
-    await expect(page).toHaveURL(/view=topics.*sub=curves|sub=curves.*view=topics/);
-    await expect(page.getByTestId('group-curves')).toBeVisible();
+    await expect(page).toHaveURL(/view=topics.*sub=trajectory|sub=trajectory.*view=topics/);
+    await expect(page.getByTestId('group-trajectory')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/view=topics/);
-    await expect(page).not.toHaveURL(/sub=curves/);
+    await expect(page).not.toHaveURL(/sub=trajectory/);
   });
 
   test('Activité: « Ce qui s’est passé » ends on a link to the events of the group, and the explanation is a bubble', async ({ page }) => {
@@ -781,17 +778,17 @@ test.describe('Membres: « Retirer ce membre… » of the sheet', () => {
     const ms = ((await (await page.request.get(`/api/v1/clusters/gestes/groups/${GROUP}`)).json()) as { group: { members: { client_id: string; instance_id?: string }[] } }).group.members;
     return { fixed: ms.find((m) => m.instance_id)!, free: ms.find((m) => !m.instance_id) };
   };
-  const pick = (page: import('@playwright/test').Page, clientId: string) => page.getByTestId('group-member').filter({ has: page.getByTestId('group-member-pick') }).filter({ hasText: clientId }).getByTestId('group-member-pick').first();
+  const pick = (page: import('@playwright/test').Page, clientId: string) => page.getByTestId('balance-member').filter({ hasText: clientId }).first();
 
   test('on a static member of an active group the link leads to the preview of the removal, and nothing is written', async ({ page }) => {
     const { fixed } = await staticMember(page);
     expect(fixed).toBeTruthy();
-    await page.goto(groupUrl('gestes', GROUP, 'members', { sub: 'messages' }));
+    await page.goto(groupUrl('gestes', GROUP, 'members', { sub: 'balance' }));
     await pick(page, fixed.client_id).click();
     await openMenu(page.getByTestId('group-member-sheet'));
     await expect(link(page)).toHaveAttribute('href', new RegExp(`remove=${encodeURIComponent(fixed.instance_id!)}`));
-    // Members › Table: the row of the button stays in sight once the preview is open.
-    await expect(link(page)).toHaveAttribute('href', /[?&]sub=messages(&|$)/);
+    // Members › Répartition: the row of the button stays in sight once the preview is open.
+    await expect(link(page)).toHaveAttribute('href', /[?&]sub=balance(&|$)/);
     const writes: string[] = [];
     page.on('request', (r) => {
       if (r.method() !== 'GET' && !r.url().includes('/events')) writes.push(`${r.method()} ${r.url()}`);
@@ -809,7 +806,7 @@ test.describe('Membres: « Retirer ce membre… » of the sheet', () => {
   test('the member without an instance id has no link', async ({ page }) => {
     const { free } = await staticMember(page);
     expect(free, 'the preset group has a member that is not static').toBeTruthy();
-    await page.goto(groupUrl('gestes', GROUP, 'members', { sub: 'messages' }));
+    await page.goto(groupUrl('gestes', GROUP, 'members', { sub: 'balance' }));
     await pick(page, free!.client_id).click();
     await expect(page.getByTestId('group-member-sheet')).toBeVisible();
     await expect(link(page)).toHaveCount(0);
@@ -818,7 +815,7 @@ test.describe('Membres: « Retirer ce membre… » of the sheet', () => {
   test('at a past date there is no link', async ({ page }) => {
     const { fixed } = await staticMember(page);
     const at = (await (await page.request.get('/api/v1/clusters/gestes/summary')).json()).at;
-    await page.goto(groupUrl('gestes', GROUP, 'members', { sub: 'messages', at: String(at) }));
+    await page.goto(groupUrl('gestes', GROUP, 'members', { sub: 'balance', at: String(at) }));
     await pick(page, fixed.client_id).click();
     await expect(page.getByTestId('group-member-sheet')).toBeVisible();
     await expect(page.getByTestId('group-member-remove')).toHaveCount(0);
@@ -941,18 +938,18 @@ test.describe('Réglages et Activité: le contenu du volet', () => {
     await expect(page.getByTestId('group-curves')).toHaveCount(0);
   });
 
-  test('Courbes: the curves are asked for the period of the band, and the period follows the band', async ({ page }) => {
+  test('Trajectoire: the curve is asked for the period of the band, and the period follows the band', async ({ page }) => {
     const spans: Record<string, number> = {};
     page.on('request', (r) => {
       const u = new URL(r.url());
-      if (u.pathname.endsWith('/clusters/banc/curve') && u.searchParams.get('kind') === 'group_total' && u.searchParams.get('key') === 'analytics') {
+      if (u.pathname.endsWith('/clusters/banc/curve') && u.searchParams.get('kind') === 'group_behind' && u.searchParams.get('key') === 'analytics') {
         spans[u.searchParams.get('to')! + '/' + u.searchParams.get('from')!] = Number(u.searchParams.get('to')) - Number(u.searchParams.get('from'));
       }
     });
     const spanFor = async (win: string) => {
       for (const k of Object.keys(spans)) delete spans[k];
-      await page.goto(groupUrl('banc', 'analytics', 'activity', { sub: 'curves', win }));
-      await expect(page.getByTestId('group-curves')).toBeVisible();
+      await page.goto(groupUrl('banc', 'analytics', 'topics', { sub: 'trajectory', win }));
+      await expect(page.getByTestId('group-trajectory')).toBeVisible();
       await expect.poll(() => Object.keys(spans).length, { timeout: 30_000 }).toBeGreaterThan(0);
       return Math.min(...Object.values(spans));
     };
@@ -1007,8 +1004,8 @@ test.describe('Réglages et Activité: cas gênants I', () => {
     await page.goto(groupUrl('gestes', 'legacy-reporting', 'activity'));
     await expect(page.getByTestId('group-ribbon')).toBeVisible();
     await expect(page.getByTestId('group-activity-block')).toBeVisible();
-    await page.goto(groupUrl('gestes', 'legacy-reporting', 'topics', { sub: 'curves' }));
-    await expect(page.getByTestId('group-curves')).toBeVisible();
+    await page.goto(groupUrl('gestes', 'legacy-reporting', 'topics', { sub: 'trajectory' }));
+    await expect(page.getByTestId('group-trajectory')).toBeVisible();
     expect((await over(page)).w).toBeLessThanOrEqual(0);
   });
 
@@ -1080,7 +1077,7 @@ test.describe('Réglages et Activité: cas gênants II', () => {
     await page.goto(groupUrl('banc', 'analytics', 'activity', { at: String(at) }));
     await expect(page.getByTestId('group-ribbon')).toBeVisible();
     await page.goto(groupUrl('banc', 'analytics', 'history', { at: String(at) }));
-    await expect(page.getByTestId('group-curves')).toBeVisible();
+    await expect(page.getByTestId('group-trajectory')).toBeVisible();
     // The commits at a past date are the curve of the band alone: no source line from the stream, no table, no view switch.
     await expect(page.getByTestId('group-commits-source')).toHaveCount(0);
     await expect(page.getByTestId('group-commits-view-table')).toHaveCount(0);
@@ -1093,8 +1090,8 @@ test.describe('Réglages et Activité: cas gênants II', () => {
     await page.goto(groupUrl('banc', 'analytics', 'activity'));
     await expect(page.getByTestId('group-activity-block')).toBeVisible();
     await expect(page.getByTestId('group-ribbon-last')).toHaveCount(0);
-    await page.goto(groupUrl('banc', 'analytics', 'topics', { sub: 'curves' }));
-    await expect(page.getByTestId('group-curves')).toBeVisible();
+    await page.goto(groupUrl('banc', 'analytics', 'topics', { sub: 'trajectory' }));
+    await expect(page.getByTestId('group-trajectory')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

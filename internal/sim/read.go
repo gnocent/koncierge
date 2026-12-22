@@ -277,7 +277,11 @@ func (c *Cluster) moveCoordinator(g *group) {
 func (c *Cluster) members(g *group) []source.Member {
 	out := make([]source.Member, g.members)
 	for i, id := range g.memberIDs {
-		rack := c.racks[(g.rackBase+i)%len(c.racks)]
+		k := i
+		if g.rackPerHost {
+			k = g.machineOf(i) % max(1, g.hosts)
+		}
+		rack := c.racks[(g.rackBase+k)%len(c.racks)]
 		inst := ""
 		if i < len(g.instances) {
 			inst = g.instances[i]

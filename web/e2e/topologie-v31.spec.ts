@@ -315,7 +315,7 @@ test.describe('répartition', () => {
   });
 
   test('orders-enricher : 4 partitions pour 3 membres, la cause est le découpage, pas l’assignor ; les options d’égalité sont dites', async ({ page }) => {
-    await page.goto(groupUrl('topologie', 'orders-enricher', 'members'));
+    await page.goto(groupUrl('topologie', 'orders-enricher', 'members', { sub: 'balance' }));
     const banner = page.getByTestId('group-balance-banner');
     await expect(banner).toContainText('Répartition entre membres déséquilibrée');
     await expect(page.getByTestId('group-balance-head')).toContainText('fois sa part équitable');
@@ -323,16 +323,16 @@ test.describe('répartition', () => {
     await expect(page.getByTestId('group-balance-cause')).toContainText('pas un défaut de l’assignor');
     await expect(page.getByTestId('group-balance-even')).toContainText('6 partitions sur le topic commandes');
     await expect(page.getByTestId('group-balance-topic')).toHaveAttribute('href', /\/t\/commandes/);
-    // Three bars, one of them (the busiest) in the warning colour, and the dash of the fair share on each.
-    await expect(page.getByTestId('group-balance-member')).toHaveCount(3);
-    await expect(page.locator('[data-testid="group-balance-member"][data-worst="true"]')).toHaveCount(1);
-    await expect(page.getByTestId('group-balance-fair')).toHaveCount(3);
+    // 0.57: the bars are those of the table by machine: a row per member, the rate bar of the busiest in the warning colour, and the dash of the fair share on each.
+    await expect(page.getByTestId('balance-member')).toHaveCount(3);
+    await expect(page.locator('[data-testid="balance-bar-rate"] i.hi')).toHaveCount(1);
+    for (const k of ['partitions', 'rate', 'lag']) await expect(page.getByTestId(`balance-bar-${k}`).locator('.fair')).toHaveCount(3);
   });
 
   test('12 membres pour 6 partitions : six n’ont rien à lire ; un groupe équilibré le dit en une ligne', async ({ page }) => {
-    await page.goto(groupUrl('topologie', 'notifications-dispatcher', 'members'));
+    await page.goto(groupUrl('topologie', 'notifications-dispatcher', 'members', { sub: 'balance' }));
     await expect(page.getByTestId('group-balance-idle')).toContainText('6 membres sur 12 n’ont aucune partition');
-    await page.goto(groupUrl('topologie', 'edge-gateway', 'members'));
+    await page.goto(groupUrl('topologie', 'edge-gateway', 'members', { sub: 'balance' }));
     await expect(page.getByTestId('group-balance-ok')).toBeVisible();
     await expect(page.getByTestId('group-balance-banner')).toHaveCount(0);
   });
@@ -344,20 +344,40 @@ test.describe('membres', () => {
   });
 
   test('un délai de rééquilibrage de 30 min est souligné et dit ce qu’il coûte ; le leader porte la couronne ; chaque partition mène à son broker', async ({ page }) => {
-    await page.goto('/c/topologie/g/report-builder?view=members&sub=messages');
-    const long = page.getByTestId('group-member-rebalance').first();
-    await expect(long).toContainText('rééquilibrage 30 min');
-    await expect(long).toHaveAttribute('data-high', 'true');
-    await expect(page.getByTestId('group-member-session').first()).toContainText('session 90 s');
-    await expect(page.getByTestId('group-member-session').first()).toHaveAttribute('data-high', 'true');
-    await long.hover();
-    await expect(page.locator('.tip-bubble')).toContainText('peut durer jusqu’à 30 min');
-    await page.goto('/c/topologie/g/orders-enricher?view=members&sub=messages');
-    await expect(page.getByTestId('group-member-leader')).toHaveCount(1);
-    await expect(page.getByTestId('group-partition-leader').first()).toHaveAttribute('href', /\/b\/\d+/);
-    // « Par machine » crowns the leader too.
-    await page.goto('/c/topologie/g/orders-enricher?view=members&sub=machines');
-    await expect(page.getByTestId('group-machine-leader')).toHaveCount(1);
+    // 0.57: the facts of a member (delays, crown) are in its sheet, opened by a click on its row of the balance table.
+    const sheetOf = async (i: number) => {
+      const row = page.getByTestId('balance-member').nth(i);
+      const id = (await row.getAttribute('data-member'))!;
+      await row.click();
+      const sheet = page.locator(`[data-testid="group-member-sheet"][data-member="${id}"]`);
+      await expect(sheet).toBeVisible();
+      return sheet;
+    };
+    await page.goto('/c/topologie/g/report-builder?view=members&sub=balance');
+    const rows = page.getByTestId('balance-member');
+    await expect(rows.first()).toBeVisible();
+    let found = false;
+    for (let i = 0, n = await rows.count(); i < n && !found; i++) {
+      const sheet = await sheetOf(i);
+      const long = sheet.getByTestId('group-member-rebalance');
+      if ((await long.count()) === 0 || (await long.getAttribute('data-high')) !== 'true') continue;
+      found = true;
+      await expect(long).toContainText('rééquilibrage 30 min');
+      await expect(sheet.getByTestId('group-member-session')).toContainText('session 90 s');
+      await expect(sheet.getByTestId('group-member-session')).toHaveAttribute('data-high', 'true');
+      await long.hover();
+      await expect(page.locator('.tip-bubble')).toContainText('peut durer jusqu’à 30 min');
+    }
+    expect(found).toBe(true);
+    await page.goto('/c/topologie/g/orders-enricher?view=members&sub=balance');
+    await expect(rows.first()).toBeVisible();
+    let crowns = 0;
+    for (let i = 0, n = await rows.count(); i < n; i++) crowns += await (await sheetOf(i)).getByTestId('group-member-leader').count();
+    expect(crowns).toBe(1);
+    // Each partition leads to its leader broker: the last column of the chain.
+    await page.goto('/c/topologie/g/orders-enricher?view=members&sub=chain');
+    await expect(page.getByTestId('group-chain')).toBeVisible();
+    await expect(page.locator('[data-testid="group-chain-node"][data-col="broker"] a').first()).toHaveAttribute('href', /\/b\/\d+/);
   });
 
   test('la preuve « partition chaude » nomme le membre qui la tient, sa machine et son rack, avec le chemin vers « Par machine »', async ({ page }) => {

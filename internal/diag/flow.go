@@ -415,6 +415,8 @@ type FlowNode struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	Name string `json:"name"`
+	// Nature is that of a group node: "connect" or "streams"; absent for an application and for the other nodes.
+	Nature string `json:"nature,omitempty"`
 	// Count is the number of topics, brokers or groups behind the node, the
 	// producers counted for a producers node; a member is 1, and 0 stands for what no member of a group holds.
 	// Partitions are those of the topics, those a broker leads, or those a member reads (those that no member holds,

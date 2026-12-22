@@ -201,8 +201,9 @@ test('a classic group of the same cluster keeps its page, and so does a streams 
   await expect(page.getByTestId('group-share-banner')).toHaveCount(0);
   await expect(page.getByTestId('group-share-view')).toHaveCount(0);
   await expect(page.getByTestId('group-view-topics')).toBeVisible();
+  // 0.57: view=messages opens the balance of the members (the table by machine) in place of the old cards.
   await expect(page.getByTestId('group-positions')).toBeVisible();
-  await expect(page.getByTestId('group-member').first()).toBeVisible();
+  await expect(page.getByTestId('balance-member').first()).toBeVisible();
   await expect(page.getByTestId('group-orphans')).toHaveCount(0);
 });
 
@@ -222,17 +223,18 @@ test('the curves of a share group stay under Activité: the address under Retard
   }
 });
 
-test('the curves of a consumer group are under Retard: the address under Activité is sent there', async ({ page }) => {
+test('the curves of a consumer group are under Retard › Trajectoire: the address under Activité is sent there', async ({ page }) => {
   await page.goto('/c/kafka4/g/fraud-scorer?view=activity');
   await expect(page.getByTestId('group-activity-block')).toBeVisible();
   await page.goto('/c/kafka4/g/fraud-scorer?view=activity&sub=curves');
+  // 0.57: the curves of a consumer group are the Trajectoire of the lag.
   await expect(page).toHaveURL(/view=topics/);
-  await expect(page).toHaveURL(/sub=curves/);
-  await expect(page.getByTestId('group-curves')).toBeVisible();
+  await expect(page).toHaveURL(/sub=trajectory/);
+  await expect(page.getByTestId('group-trajectory')).toBeVisible();
   await expect(page.getByTestId('group-activity-block')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/view=activity/);
-  await expect(page).not.toHaveURL(/sub=curves/);
+  await expect(page).not.toHaveURL(/sub=(curves|trajectory)/);
 });
 
 // v34 L2.11 review: opened straight on its curves, a share group stays there (the group is not loaded yet when the page first reads the address).

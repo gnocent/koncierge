@@ -445,8 +445,9 @@ test.describe.serial('retirer un membre statique', () => {
       if (plan.kind === 'group.remove_member' && plan.after) plan.after.stalled_since = Date.now() - (2 * 3600 + 41 * 60) * 1000;
       await route.fulfill({ response: real, json: plan });
     });
-    await page.goto(`${base}/g/${group}?view=messages`);
+    await page.goto(`${base}/g/${group}?view=members&sub=balance`);
     const mine = (await members(page)).find((m) => m.instance_id)!;
+    await page.getByTestId('balance-member').and(page.locator(`[data-member="${mine.id}"]`)).click(); // the removal is on the sheet of the member
     await page.locator(`[data-testid="group-member-remove"][data-instance="${mine.instance_id}"]`).click();
     await expect(page.getByTestId('member-remove-stalled')).toContainText('Ses partitions n’avancent plus depuis 2 h 41');
     await expect(page.getByTestId('member-remove-preview')).not.toContainText('absent depuis');
@@ -460,7 +461,8 @@ test.describe.serial('retirer un membre statique', () => {
     expect(all.length).toBeGreaterThan(1);
     const held = Object.entries(all.reduce<Record<string, number[]>>((acc, m) => (Object.entries(m.assigned ?? {}).forEach(([t, ids]) => (acc[t] = [...(acc[t] ?? []), ...ids])), acc), {}));
     const positions = await commits(page, group);
-    await page.goto(`${base}/g/${group}?view=messages`);
+    await page.goto(`${base}/g/${group}?view=members&sub=balance`);
+    await page.getByTestId('balance-member').and(page.locator(`[data-member="${mine!.id}"]`)).click(); // the removal is on the sheet of the member
     await expect(page.getByTestId('group-member-static').first()).toContainText(mine!.instance_id!);
     const sent = await planSent(page, () => page.locator(`[data-testid="group-member-remove"][data-instance="${mine!.instance_id}"]`).click());
     expect(sent).toMatchObject({ kind: 'group.remove_member', group, member: mine!.id, instance: mine!.instance_id });

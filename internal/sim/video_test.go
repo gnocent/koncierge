@@ -2,6 +2,7 @@ package sim
 
 import (
 	"context"
+	"koncierge/internal/diag"
 	"slices"
 	"strings"
 	"testing"
@@ -75,7 +76,7 @@ func TestVideoPresetsHaveTheNamesOfThePlan(t *testing.T) {
 			"inventory.stock-levels.v1", "customers.profiles.v1", "shipments.tracking-events.v1", "web.clickstream.raw.v1", "notifications.email.outbox.v1",
 			"audit.user-actions.v1", "orders.created.v0-legacy"},
 			[]string{"order-service-consumer", "payment-processor-consumer", "fraud-scoring-consumer", "inventory-sync-consumer", "shipment-tracker-consumer",
-				"clickstream-enricher-consumer", "notification-sender-consumer", "audit-archiver-consumer", "order-analytics-consumer"}},
+				"clickstream-enricher-consumer", "notification-sender-consumer", "audit-archiver-consumer", "order-analytics-consumer", "eta-predictor-consumer"}},
 		VideoAms1: {nil, []string{"par1.orders.created.v1", "par1.payments.authorized.v1", "par1.customers.profiles.v1", "mm2-offset-syncs.par1.internal", "heartbeats"},
 			[]string{"dr-order-service-consumer", "mirrormaker2-par1-consumer"}},
 		VideoStaging: {nil, []string{"orders.created.v1", "payments.authorized.v1", "notifications.email.outbox.v1"},
@@ -326,5 +327,56 @@ func TestVideoCasesBeginAtTheirInstants(t *testing.T) {
 	l1 := r2.lag("audit-archiver-consumer")
 	if l1 < 20*l0+100_000 {
 		t.Errorf("case 4: the lag of the archiver is %d at J-6 0:00 and %d at J-5 12:00", l0, l1)
+	}
+}
+
+func TestVideoEtaPredictorSlowMachine(t *testing.T) {
+	r := newVideoRun(t, VideoPar1)
+	r.to(r.end)
+	const group, topic = "eta-predictor-consumer", "shipments.tracking-events.v1"
+	s, err := r.c.Offsets(context.Background(), nil, []string{group})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g *source.Group
+	topo := read(t, r.c)
+	for i := range topo.Groups {
+		if topo.Groups[i].Name == group {
+			g = &topo.Groups[i]
+		}
+	}
+	if g == nil || len(g.Members) != 8 {
+		t.Fatalf("group %+v", g)
+	}
+	var lagHost [4]int64
+	for rank, m := range g.Members {
+		for _, p := range m.Assigned[topic] {
+			lagHost[rank%4] += s.End[topic][p] - s.Commits[group][topic][p]
+		}
+	}
+	t.Logf("lag by machine: %v", lagHost)
+	if lagHost[0] < 1000 || max(lagHost[1], lagHost[2], lagHost[3]) > lagHost[0]/20 {
+		t.Errorf("lag by machine: %v, want the machine 0 behind and the others about even", lagHost)
+	}
+	// The radiography keeps the machine (not the rack of the client, which coincides with it here) for the lag.
+	var parts []diag.ConcentrationPart
+	for _, m := range g.Members {
+		for _, p := range m.Assigned[topic] {
+			parts = append(parts, diag.ConcentrationPart{Topic: topic, Partition: int(p), Member: m.ClientID, Host: m.ClientHost, ClientRack: m.Rack,
+				Broker: -1, Lag: s.End[topic][p] - s.Commits[group][topic][p], Produced: 10, Read: 10})
+		}
+	}
+	if c := diag.Concentrate(parts, true); c.Conclusion != diag.ConcOneValue || c.ConclusionAxis != diag.AxisHost || c.DefaultAxis != diag.AxisHost {
+		t.Errorf("radiography: %q on %q (default %q), want the machine", c.Conclusion, c.ConclusionAxis, c.DefaultAxis)
+	}
+	racks := map[string]string{}
+	for _, m := range g.Members {
+		if r, ok := racks[m.ClientHost]; ok && r != m.Rack {
+			t.Errorf("machine %s declares the racks %s and %s", m.ClientHost, r, m.Rack)
+		}
+		racks[m.ClientHost] = m.Rack
+	}
+	if total := lagHost[0] + lagHost[1] + lagHost[2] + lagHost[3]; total > 1_000_000 {
+		t.Errorf("total lag %d, more than the topic keeps", total)
 	}
 }

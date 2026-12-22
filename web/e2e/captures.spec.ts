@@ -123,7 +123,7 @@ test('captures of the messages, the configuration and the group', async ({ brows
     await expect(page.getByTestId('config-list')).toBeVisible();
     await shot('configuration');
     await page.goto('/c/banc/g/billing?view=messages');
-    await expect(page.getByTestId('group-member').first()).toBeVisible();
+    await expect(page.getByTestId('balance-member').first()).toBeVisible();
     await shot('groupe');
     await page.goto('/c/banc/g/analytics?view=messages');
     await expect(page.getByTestId('group-orphans')).toBeVisible();

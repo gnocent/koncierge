@@ -61,7 +61,7 @@
   import MemberDetail from '../components/group/MemberDetail.svelte';
   import FlowPanel from '../components/FlowPanel.svelte';
   import { groupSankey } from '../lib/groupSankey';
-  import { api, type ActionBody, type Behind, type ChronicleItem, type Flow, type GroupCommits, type GroupDetail, type GroupHolders, type GroupRetention as Corridor, type GroupTopic, type Position, type Stall, type StoredEvent } from '../lib/api';
+  import { api, type ActionBody, type Behind, type ChronicleItem, type Flow, type GroupCommits, type GroupDetail, type GroupHolders, type GroupRetention as Corridor, type GroupTopic, type LagGrid, type Position, type Stall, type StoredEvent } from '../lib/api';
   import { clusters } from '../lib/clusters.svelte';
   import { ruleLines } from '../lib/clusterRules.svelte';
   import { preparedPlan } from '../lib/plan.svelte';
@@ -100,6 +100,7 @@
   import { Poll } from '../lib/poll.svelte';
   import { tip } from '../lib/tip';
   import { crossing, enc, href, router } from '../lib/router.svelte';
+  import { formOf, lagSubOf, LAG_SUBS, MEMBER_SUBS, memberSubOf } from '../lib/groupViews';
   import { crossingParams, type CrossingName } from '../lib/crossing-places';
 
   let {
@@ -156,11 +157,16 @@
   let nodePicked = $state<string | null>(null);
   // The partition open in the column on the right (Retard › Partitions): local, not in the address; a second click or the cross closes it.
   let partPicked = $state<{ topic: string; partition: number } | null>(null);
-  const pickPart = (topic: string, partition: number) =>
-    (partPicked = partPicked?.topic === topic && partPicked.partition === partition ? null : { topic, partition });
+  const pickPart = (topic: string, partition: number) => {
+    memberPicked = null;
+    partPicked = partPicked?.topic === topic && partPicked.partition === partition ? null : { topic, partition };
+  };
   // The member open in the column on the right (the members of the group): local, not in the address; a second choice or the cross closes it.
   let memberPicked = $state<string | null>(null);
-  const pickMember = (id: string) => (memberPicked = memberPicked === id ? null : id);
+  const pickMember = (id: string) => {
+    partPicked = null;
+    memberPicked = memberPicked === id ? null : id;
+  };
   let scoped = $state<ReturnType<typeof ScopedFlow>>();
   const skNode = $derived(skPicked && sankey ? ([...sankey.machines, ...sankey.topics].find((n) => n.id === skPicked) ?? null) : null);
   const nodeSheet = $derived(flowBlock === 'partitions' ? (scoped?.panelProps(nodePicked) ?? null) : null);
@@ -186,6 +192,7 @@
     if (askedMember) memberPicked = askedMember;
   });
   let changes = $state.raw<StoredEvent[]>([]);
+  let lagGrids = $state.raw<LagGrid[] | null>(null);
   // The rebalances of the period, read apart (their types only, many more than the lines of the changes): the bands and the tab hold them.
   let rebalanceEvents = $state.raw<StoredEvent[]>([]);
   let chronicle = $state.raw<ChronicleItem[]>([]);
@@ -241,7 +248,10 @@
   // The addresses of v34 that name a page under a tab: sub=retention under the lag (the corridor), sub=curves under the activity (the curves). The tab keeps its value of view=;
   // `shown` is the page that reads, the one of the v33 tabs it stands for.
   const subAsked = $derived(router.query.get('sub'));
-  const shown = $derived<Shown>(view === 'topics' && !share && subAsked === 'retention' ? 'retention' : view === 'topics' && !share && (subAsked === 'curves' || subAsked === 'heatmap') ? 'curves' : view === 'activity' && share && subAsked === 'curves' ? 'history' : view);
+  // The lag of a consumer group with no topic open reads two pages (map, trajectory); its `shown` is the topics one, the old values of sub= being folded in by `lagSubOf`.
+  const lagTwo = $derived(view === 'topics' && !share && topic === undefined);
+  const lagRead = $derived(lagSubOf({ view, asked, sub: subAsked, topic, share }));
+  const shown = $derived<Shown>(lagTwo ? 'topics' : view === 'topics' && !share && subAsked === 'retention' ? 'retention' : view === 'topics' && !share && (subAsked === 'curves' || subAsked === 'heatmap') ? 'curves' : view === 'activity' && share && subAsked === 'curves' ? 'history' : view);
   // With a topic, sub=flow under the lag is the flow of the topic (a view of the block, written by its switch): the lag keeps its tiles tab, the block shows the flow.
   const crossFlow = $derived(topic !== undefined && view === 'topics' && !share && subAsked === 'flow');
   type BlocPart = NonNullable<ComponentProps<typeof Crossing>['bloc']>['part'];
@@ -257,7 +267,7 @@
   const crossP = (n: CrossingName) => crossingParams(n, true);
   // The entries of the bar of the topic, given by the block: with a topic, the bar of the group draws these and no entry of its own.
   let barre = $state<{ items: ActionItem[]; past: boolean }>();
-  const marks = pageMarks(() => ({ cluster, kind: 'group', name, at, win, on: shown === 'history' || shown === 'curves' || filOn }));
+  const marks = pageMarks(() => ({ cluster, kind: 'group', name, at, win, on: shown === 'history' || shown === 'curves' || filOn || (lagTwo && sub === 'trajectory') }));
   // With a topic open the tabs keep it (the block reads under them); the trail of the block is the one way out.
   // The Summary is the one tab that leaves it: `view=flow` with a topic is the v33 address of the flow of the crossing, which the table of places rewrites to Retard.
   const viewHref = (v: View) => keep(topic !== undefined && v !== 'flow' ? `${base}/g/${enc(name)}/t/${enc(topic)}` : `${base}/g/${enc(name)}`, { view: v === firstView || v === 'flow' ? undefined : v });
@@ -277,6 +287,9 @@
   $effect(() => {
     if (!group) return;
     if (!share && view === 'activity' && subAsked === 'curves') router.set({ view: 'topics', sub: 'curves', before: null });
+    else if (lagTwo && subAsked !== null && (lagRead.sub !== subAsked || (lagRead.form === 'table' && formOf(router.query) !== 'table'))) router.set({ sub: lagRead.sub, form: lagRead.form === 'table' ? 'table' : router.query.get('form') })
+    else if (memberTwo && memberRead.view === 'topics') router.set({ view: 'topics', sub: 'map', by: memberRead.by });
+    else if (memberTwo && memberRead.sub !== subAsked) router.set({ sub: memberRead.sub });
     else if (share && view === 'topics' && (subAsked === 'curves' || subAsked === 'heatmap')) router.set({ view: 'activity', sub: 'curves' });
   });
   const setActSub = (v: 'events' | 'curves') => router.set({ view: 'activity', sub: v === 'events' ? null : v, before: null });
@@ -284,18 +297,25 @@
   // tabs, open the one in time of the topics and the one in messages of the members.
   const SUBS_TOPICS = ['treemap', 'time', 'retention', 'curves', 'heatmap', 'messages'] as const;
   const SUBS_MEMBERS = ['balance', 'treemap', 'machines', 'time', 'messages'] as const;
-  type Sub = (typeof SUBS_MEMBERS)[number] | (typeof SUBS_TOPICS)[number];
+  type Sub = (typeof MEMBER_SUBS)[number] | (typeof SUBS_MEMBERS)[number] | (typeof SUBS_TOPICS)[number] | (typeof LAG_SUBS)[number];
   // A share group has no corridor of retention: its lag has no sub-view of it.
   // The balance between the members is the first view of the Members when it has an object: neither a share group nor a manual one (`not_applicable`), nor a group without member.
   const balanceOn = $derived(!!group?.balance && !share && group.balance.state !== 'not_applicable' && group.balance.state !== 'no_member');
-  const subList = $derived<readonly Sub[]>(view === 'members' ? SUBS_MEMBERS.filter((x) => x !== 'balance' || balanceOn) : share ? SUBS_TOPICS.filter((x) => x !== 'retention' && x !== 'curves' && x !== 'heatmap') : SUBS_TOPICS);
-  const subFallback: Sub = $derived(asked === 'time' ? 'time' : asked === 'messages' ? 'messages' : view === 'members' && balanceOn ? 'balance' : 'treemap');
-  const sub = $derived<Sub>(subList.find((x) => x === router.query.get('sub')) ?? (subList.includes(subFallback) ? subFallback : 'treemap'));
+  // The members of a consumer group (not shared, not manual) read two pages, chain and balance; the old values of sub= are folded in by `memberSubOf`.
+  const memberTwo = $derived(view === 'members' && !share && group?.summary.coordination !== 'manual');
+  const memberRead = $derived(memberSubOf({ view, asked, sub: subAsked, share, manual: group?.summary.coordination === 'manual' }));
+  const subList = $derived<readonly Sub[]>(lagTwo ? LAG_SUBS : memberTwo ? MEMBER_SUBS : view === 'members' ? SUBS_MEMBERS.filter((x) => x !== 'balance' || balanceOn) : share ? SUBS_TOPICS.filter((x) => x !== 'retention' && x !== 'curves' && x !== 'heatmap') : SUBS_TOPICS);
+  const subFallback: Sub = $derived(lagTwo ? 'map' : asked === 'time' ? 'time' : asked === 'messages' ? 'messages' : view === 'members' && balanceOn ? 'balance' : 'treemap');
+  const sub = $derived<Sub>(subList.find((x) => x === (lagTwo ? lagRead.sub : memberTwo ? memberRead.sub : router.query.get('sub'))) ?? (subList.includes(subFallback) ? subFallback : memberTwo ? 'chain' : 'treemap'));
   const setSub = (v: Sub) => router.set({ view, sub: v });
+  const form = $derived(lagRead.form ?? formOf(router.query));
   const subChoices = $derived<{ value: Sub; text: string }[]>(subList.map((x) => ({ value: x, text: t(`group.sub.${x}` as Key) })));
 
   $effect(() => {
     const fo = filOn;
+    const traj = lagTwo && sub === 'trajectory';
+    const mem = view === 'members' && !share;
+    const memGrids = mem && sub === 'balance';
     const [c, n, d, w, filter, v, full, cols] = [cluster, name, at, windowMs(win), serverQ, shown, allParts, (view === 'flow' || view === 'description') && !share ? periodColumns(win) : null];
     untrack(() => {
       if (topic === undefined) register(poll);
@@ -308,14 +328,25 @@
           api.flow(c, cols ? { group: n, members: '1', series: '1', cols: String(cols.cols), from: String(to - cols.cols * cols.step * 1000), to: String(to) } : { group: n }, d, signal).catch(() => null),
           api.events(c, to - w, to, { subject: n, types: 'group_members_changed,group_state_changed,group_rebalanced' }, CHANGES, signal).catch(() => []),
           (v === 'history' || v === 'activity') && d === undefined ? api.groupCommits(c, n, signal).catch(() => null) : Promise.resolve(null),
-          v === 'retention' ? api.groupRetention(c, n, { at: d, all: full }, signal).catch(() => null) : Promise.resolve(undefined),
-          v === 'history' || v === 'curves' || v === 'activity' || fo ? api.events(c, to - w, to, { subject: n, types: 'group_rebalanced,group_members_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
-          v === 'history' || v === 'curves' ? api.events(c, to - w, to, { subject: n, types: 'offsets_removed,group_clients_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
+          v === 'retention' || traj ? api.groupRetention(c, n, { at: d, all: full }, signal).catch(() => null) : Promise.resolve(undefined),
+          v === 'history' || v === 'curves' || v === 'activity' || fo || traj || mem ? api.events(c, to - w, to, { subject: n, types: 'group_rebalanced,group_members_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
+          v === 'history' || v === 'curves' || traj ? api.events(c, to - w, to, { subject: n, types: 'offsets_removed,group_clients_changed' }, REBALANCES, signal).catch(() => null) : Promise.resolve(null),
         ]);
         if (signal.aborted) return;
         // A manual group lists its partitions with their last commit: asked once the group is known to be one.
         const st = g.summary.coordination === 'manual' && d === undefined && v === 'members' ? await api.groupCommits(c, n, signal, STAMPS).catch(() => null) : null;
         if (signal.aborted) return;
+        // The balance of the members draws their lag over 24 h: the grids of the most behind topics, 8 at the most.
+        let gr: LagGrid[] | null = null;
+        if (memGrids && g.positions?.length) {
+          const sums = new Map<string, number>();
+          for (const p of g.positions) sums.set(p.topic, (sums.get(p.topic) ?? 0) + (p.lag ?? 0));
+          const top = [...sums.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([k]) => k);
+          const period = { from: to - 86_400_000, to, cols: 24 };
+          gr = await Promise.all(top.map((tp) => api.lagGrid(c, n, tp, d, signal, period))).catch(() => null);
+          if (signal.aborted) return;
+        }
+        lagGrids = gr;
         group = g;
         flow = f;
         changes = e;
@@ -332,7 +363,7 @@
   // « Held since » reads the whole group: a filter on its topics does not read it again. Asked only where it is shown (the members, their messages
   // view, a group with members): a load given up after its delay says "not read" (null), a load stopped by a change of view changes nothing.
   $effect(() => {
-    const [c, n, d, on] = [cluster, name, at, !manual && view === 'members' && sub === 'messages'];
+    const [c, n, d, on] = [cluster, name, at, !manual && view === 'members' && (sub === 'messages' || (!share && memberPicked !== null))];
     if (!on) {
       holders = undefined;
       return;
@@ -435,11 +466,13 @@
   const verdictSrc = $derived(group ? verdictSource(group.summary) : undefined);
   // The verdict is the state of the screen on every pane (its level and its word); « Que faire ? » carries its proofs, the way to the retention and each blocked crossing.
   // The blocks themselves (`group-verdict`, `group-blocked`, `group-reprocess`) stay in the content of the summary.
+  // The retention is read at the foot of the trajectory (lag of a consumer group) or in the block of a crossing: the links to it go away once it is open.
+  const retentionOpen = $derived(shown === 'retention' || (lagTwo && sub === 'trajectory'));
   const etat = $derived.by<Etat | undefined>(() => {
     if (!group || !verdict) return undefined;
     const tone = groupTone(group.summary);
     const conseils: NonNullable<Etat['conseils']> = (verdict.proofs ?? []).map((p) => ({ texte: proofText(p, group!.at), texteTestid: 'group-advice-proof' }));
-    if (verdict.name === 'retention' && shown !== 'retention') conseils.push({ texte: t('group.advice.retention'), texteTestid: 'group-advice-retention', href: keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'retention' }), lien: t('retention.link'), testid: 'group-advice-retention-link' });
+    if (verdict.name === 'retention' && !retentionOpen) conseils.push({ texte: t('group.advice.retention'), texteTestid: 'group-advice-retention', href: keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'trajectory' }), lien: t('retention.link'), testid: 'group-advice-retention-link' });
     // The tile Équilibre says « déséquilibré »: a piece of advice, not an alert (the level of the verdict stays), in the words and the figures of the tile.
     const bal = filBand?.balance;
     if (bal?.code === 'unbalanced') {
@@ -631,7 +664,7 @@
     return [...cut].sort((a, b) => a.partition - b.partition);
   };
   const partRow = $derived(partPicked ? (rowsOf.get(partPicked.topic) ?? []).find((p) => p.partition === partPicked!.partition) : undefined);
-  const partSheet = $derived(view === 'topics' && !share && sub === 'treemap' && partPicked && partRow ? partPicked : null);
+  const partSheet = $derived(!share && ((view === 'topics' && (sub === 'treemap' || (sub === 'map' && form === 'map'))) || (view === 'members' && sub === 'chain')) && partPicked && partRow ? partPicked : null);
   const memberSheet = $derived(view === 'members' && !share && memberPicked ? (members.find((m) => m.id === memberPicked) ?? null) : null);
   const clientOf = $derived(new Map(members.map((m) => [m.id, m.client_id])));
   // The mean read rate of the period of the band, by topic (one column of `grid` over the whole period, for the pairs group|topic) and for the
@@ -895,7 +928,15 @@
       leader={group?.roles?.leader?.member === memberSheet.id}
       timeouts={group?.timeouts?.[memberSheet.id]}
       machineHref={keep(`${base}/g/${enc(name)}`, { view: 'members', sub: 'machines' })}
-      removeHref={memberSheet.instance_id && shut === null && !streams && !share ? keep(`${base}/g/${enc(name)}`, { view: 'members', sub: 'messages', remove: memberSheet.instance_id }) : undefined}
+      removeHref={memberSheet.instance_id && shut === null && !streams && !share ? keep(`${base}/g/${enc(name)}`, { view: 'members', sub: 'balance', remove: memberSheet.instance_id }) : undefined}
+      target={at === undefined && group ? groupTarget(group.group)?.members.find((x) => x.id === memberSheet.id) : undefined}
+      epoch={at === undefined && group ? groupTarget(group.group)?.epoch : undefined}
+      nameOf={(id) => members.find((x) => x.id === id)?.client_id ?? id}
+      {holders}
+      holdersBy={holdersBy}
+      isNew={!!group && !group.clients?.unread && !group.clients?.churning && !!group.clients?.new?.includes(clientName(memberSheet.client_id))}
+      newSince={group?.clients?.since_ms !== undefined ? dateTime(group.clients.since_ms) : undefined}
+      stuck={stuckIn(heldRows)}
       onclose={() => (memberPicked = null)} />
   {:else if partSheet}
     {@const holderMember = partRow?.member ? members.find((m) => m.id === partRow.member) : undefined}
@@ -1017,7 +1058,7 @@
           {/each}
         </ul>
         {#if verdictSrc}<span class="src" data-testid="group-verdict-source" data-source={verdictSrc}>{t(`verdict.source.${verdictSrc}` as Key)}</span>{/if}
-        {#if verdict.name === 'retention' && shown !== 'retention'}<a class="lnk" href={keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'retention' })} data-testid="group-verdict-retention">{t('retention.link')}</a>{/if}
+        {#if verdict.name === 'retention' && !retentionOpen}<a class="lnk" href={keep(`${base}/g/${enc(name)}`, { view: 'topics', sub: 'trajectory' })} data-testid="group-verdict-retention">{t('retention.link')}</a>{/if}
       </div>
     </div>
   {/if}
@@ -1223,6 +1264,9 @@
   {#snippet curvesView()}
     {#if group}<History part="curves" {cluster} {base} {name} {at} {win} {share} {group} {marks} {bands} {changes} {commits} {gridTopics} {removedEvents} {rebalanceHref} />{/if}
   {/snippet}
+  {#snippet momentsView()}
+    <GroupMoments events={removedEvents} journal={(entry) => href(`${base}/journal`, { entry })} operates={clusters.operates(cluster)} />
+  {/snippet}
   {#snippet heatmapView()}
     {#if group}<History part="heatmap" {cluster} {base} {name} {at} {win} {share} {group} {marks} {bands} {changes} {commits} {gridTopics} {removedEvents} {rebalanceHref} />{/if}
   {/snippet}
@@ -1231,7 +1275,7 @@
   {/snippet}
   <!-- With a topic open, its block sits right under the switch of the views of the group, the treemap of the group under it (human pass v34, point 4): the component of the topics is drawn twice around it (part). -->
   {#snippet topicsEl(part?: 'bar' | 'tree')}
-    {#if group}<Topics {part} {retentionView} {curvesView} {heatmapView} {cluster} {base} {name} {at} {keep} {group} {share} {topic} flow={crossFlow} {sub} {subChoices} {setSub} {partial} {partialNote} {sharePartitions} {shareRows} {shareTopicsOnly} {causeOf} {keptLagOf} {assignedCount} {members} {shownTopics} {topics} {timed} {topicStats} {sumOf} {rowsOf} {partsOf} {partSeconds} {clientOf} {scale} {span} {at01} {openTime} {toggleTime} {ago} {dot} {saidOf} {lagWords} {partPicked} {pickPart} />{/if}
+    {#if group}<Topics by={router.query.get('by')} {part} {retentionView} {momentsView} {curvesView} {heatmapView} {cluster} {base} {name} {at} {keep} {group} {share} {topic} flow={crossFlow} {sub} {form} {subChoices} {setSub} {partial} {partialNote} {sharePartitions} {shareRows} {shareTopicsOnly} {causeOf} {keptLagOf} {assignedCount} {members} {shownTopics} {topics} {timed} {topicStats} {sumOf} {rowsOf} {partsOf} {partSeconds} {clientOf} {scale} {span} {at01} {openTime} {toggleTime} {ago} {dot} {saidOf} {lagWords} {partPicked} {pickPart} />{/if}
   {/snippet}
   {#snippet crossEl()}
     {#if topic !== undefined && blocPart}<Crossing {cluster} {base} group={name} {topic} {at} {keep} {register} bloc={{ part: blocPart }} onsub={(x) => router.set({ view: 'topics', sub: x })} bind:barre />{/if}
@@ -1243,7 +1287,7 @@
     <GroupDescription {group} href={bandHref} flow={flowSection} lu={router.query.get('lu')} settingsHref={keep(`${base}/g/${enc(name)}`, { view: 'access' })} {cluster} {base} {name} {at} {keep} />
   {:else if view === 'members'}
     {#if topic === undefined}
-    <Members {balanceOn} {cluster} {base} {name} {at} {keep} {group} {manual} {share} {streams} {sub} {setSub} {partial} {partialNote} {memberStats} {committed} {matching} {staleCount} {stalledTopics} {showStamps} {ago} {lagOf} {advCol} {scale} {legendLine} {bars} {dot} {shownMembers} {ofMember} {holders} {holdersBy} {shut} {stuckIn} {sum} {lagWords} {assigned} {needle} {members} {positions} {orphans} {shownTopics} {topics} {dotOf} {saidOf} {beyondSaid} {rowsOf} {stopped} {removing} {memberPicked} {pickMember} onremove={(m) => ((acting = null), (making = null), (removing = removing?.id === m.id ? null : m))} />
+    <Members lagGrids={lagGrids} rebalances={exactRebalances(rebalanceEvents).map((e) => e.ts_hi / 1000)} {pickPart} {lag} {cluster} {base} {name} {at} {keep} {group} {manual} {share} {streams} {sub} {setSub} {partial} {partialNote} {memberStats} {committed} {matching} {staleCount} {stalledTopics} {showStamps} {ago} {lagOf} {advCol} {scale} {legendLine} {bars} {dot} {shownMembers} {ofMember} {holders} {holdersBy} {stuckIn} {sum} {lagWords} {assigned} {needle} {members} {positions} {orphans} {shownTopics} {topics} {dotOf} {saidOf} {beyondSaid} {rowsOf} {stopped} {memberPicked} {pickMember} />
     {/if}
   {:else if view === 'activity' && shown === 'history'}
     <div class="row subbar"><ViewSwitch items={actChoices} valeur={actSub} onchange={(id) => setActSub(id as 'events' | 'curves')} /></div>

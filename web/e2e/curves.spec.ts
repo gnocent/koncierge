@@ -41,9 +41,11 @@ test('a group says its delay in seconds, bounded, and its curves', async ({ page
   await expect(page.getByTestId('group-behind')).toContainText(/entre .+ et .+|≈ .+|plus de|à jour/);
   await page.goto('/c/demo/g/billing?win=1h&view=activity');
   await expect(page.getByTestId('group-changes')).toBeVisible();
-  await page.goto('/c/demo/g/billing?win=1h&view=topics&sub=curves');
-  await drawn(page, 'group_total');
-  await drawn(page, 'group_behind');
+  // The curves of the group are the Trajectory of its lag: the rates (produced, read) and the lag, drawn in one figure.
+  await page.goto('/c/demo/g/billing?win=1h&view=topics&sub=trajectory');
+  await expect(page.getByTestId('group-trajectory-rates')).toBeVisible();
+  await expect(page.getByTestId('group-trajectory-lag')).toBeVisible();
+  await expect(page.getByTestId('group-trajectory-lag').locator('path[stroke="var(--bad)"]')).toHaveAttribute('d', /^M.*L/);
 });
 
 test('at a date a group keeps the estimate, which is all that is stored', async ({ page }) => {
@@ -120,7 +122,7 @@ test('the blocks of comparison are in the address and draw the same series, dash
   expect(await legend.locator('li.main i').evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('solid');
   await expect(curve.getByTestId('curve-cmp-read')).toContainText('veille, même heure');
   // The main line is still there, solid.
-  await expect(curve.locator('path.line')).toHaveAttribute('d', /^M.* L/);
+  await expect(curve.locator('path.line')).toHaveAttribute('d', /^M.*L/);
 
   // One shift at a time, and the choice stays in the address.
   await curve.getByTestId('curve-compare-1h').click();
@@ -242,7 +244,7 @@ test('a comparison that cannot be read says so and leaves the curve as it was', 
   // In the words of the project, not those of the browser (« Failed to fetch »).
   await expect(curve.getByTestId('curve-cmp-error')).toHaveText('Erreur : le serveur ne répond pas');
   await expect(curve.getByTestId('curve-cmp-line')).toHaveCount(0);
-  await expect(curve.locator('path.line')).toHaveAttribute('d', /^M.* L/);
+  await expect(curve.locator('path.line')).toHaveAttribute('d', /^M.*L/);
   await expect(curve.getByTestId('curve-compare')).toBeVisible();
 });
 

@@ -342,37 +342,27 @@ test.describe('the history of the demo, on screen', () => {
     }
   });
 
-  test('6. the grid of the lag of a group by partition and hour: measured cells, those of the API', async ({ page }) => {
+  test('6. the heatmap of the lag of a group by partition and column: one row per partition, the cells of the route', async ({ page }) => {
     const p = await pick(page);
     if (!p.groupBusy) return skipNone('no group with a topic', p);
     const name = p.groupBusy.name;
-    // The page asks for the period of its band (24 h, 96 columns): the answer it draws is the one compared here.
+    // 0.57: the heatmap is the third band of the trajectory (TrajectoryHeat); the page asks for the period of its band (24 h, 96 columns).
     const asked = page.waitForResponse((r) => r.url().includes('/lag-grid'), { timeout: 60_000 });
-    await page.goto(`/c/${CL}/g/${encodeURIComponent(name)}?view=history`);
-    const heat = page.getByTestId('group-heat');
+    await page.goto(`/c/${CL}/g/${encodeURIComponent(name)}?view=topics&sub=trajectory`);
+    const heat = page.getByTestId('group-trajectory-heat');
     await expect(heat, `${name}`).toBeVisible({ timeout: 60_000 });
-    // The topic the page took (the most behind one): its block is pressed.
-    const pressed = heat.locator('[data-testid^="heat-topic-"][aria-pressed="true"]').first();
-    await expect(pressed).toBeVisible();
-    const topic = ((await pressed.getAttribute('data-testid')) ?? '').replace('heat-topic-', '');
     const grid = (await (await asked).json()) as { hours: number; partitions: number; measured?: number; rows: { partition: number; cells: (number | null)[] }[] };
     const cells = grid.rows.flatMap((r) => r.cells);
     const measured = cells.filter((c) => c !== null).length;
-    const hoursWithData = Array.from({ length: grid.hours }, (_, i) => grid.rows.some((r) => r.cells[i] != null)).filter(Boolean).length;
-    say(`grid of ${name} on ${topic}: ${grid.rows.length} rows, ${measured} measured cells of ${cells.length}, ${hoursWithData} hours of ${grid.hours} with a measure`);
+    say(`grid of ${name}: ${grid.rows.length} rows, ${measured} measured cells of ${cells.length}`);
     expect(grid.hours).toBe(96);
     expect(measured, 'measured cells in the API').toBeGreaterThan(0);
-    await expect(heat.getByTestId('heat-row')).toHaveCount(grid.rows.length);
-    // The cells drawn are the measured ones of the route (a hole is hatched, never drawn as a zero).
-    await expect.poll(() => heat.getByTestId('heat-cell').count(), { timeout: 30_000 }).toBe(measured);
-    // The first row, cell by cell: the value of each drawn cell is the one of the route.
-    const first = heat.getByTestId('heat-row').first();
-    const key = Number((await first.getAttribute('data-key'))?.replace('p', ''));
-    const row = grid.rows.find((r) => r.partition === key);
-    if (row) {
-      const drawn = await first.getByTestId('heat-cell').evaluateAll((els) => els.map((e) => [Number(e.getAttribute('data-i')), Number(e.getAttribute('data-v'))]));
-      expect(drawn.length).toBe(row.cells.filter((c) => c !== null).length);
-      for (const [i, v] of drawn) expect(v, `hour ${i} of partition ${key}`).toBe(row.cells[i]);
-    }
+    await expect(page.getByTestId('group-trajectory-heat-group').first()).toBeVisible({ timeout: 30_000 });
+    // Rows are the texts « p<partition> » of the drawing; every row of the route read first is drawn (the page draws up to its maximum, the most behind topics).
+    const labels = await heat.locator('svg text.ax').allTextContents();
+    expect(labels.length).toBeGreaterThan(0);
+    const drawn = await heat.locator('svg rect').evaluateAll((els) => els.filter((e) => !(e.getAttribute('fill') ?? '').startsWith('url')).length);
+    // One cell per column of the band, for every row drawn (a hole is drawn neutral, never as a zero).
+    expect(drawn).toBe(labels.length * 96);
   });
 });

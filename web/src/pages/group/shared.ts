@@ -2,4 +2,4 @@
 export const MAX_ROWS = 200;
 
 /** The sub-views of the members and topics views. */
-export type Sub = 'balance' | 'treemap' | 'machines' | 'messages' | 'time' | 'retention' | 'curves' | 'heatmap';
+export type Sub = 'chain' | 'balance' | 'treemap' | 'machines' | 'messages' | 'time' | 'retention' | 'curves' | 'heatmap' | 'map' | 'trajectory';

@@ -4,9 +4,9 @@
 import type { Indicateur } from '../components/frame/Indicators.svelte';
 import type { Flow, FlowNode, GroupDetail } from './api';
 import { sumSeries, type Serie } from './flowSummary';
-import { duration, num, rate } from './format';
+import { duration, num, rate, shortCount } from './format';
 import { t, tn } from './i18n';
-import { lagSeconds, readRef, type ReadRef } from './lagtime';
+import { lagSeconds, lagShown, readRef, type ReadRef } from './lagtime';
 import { balanceFigures } from './topology';
 
 export interface GroupSummaryFigures {
@@ -15,7 +15,7 @@ export interface GroupSummaryFigures {
   beyond: boolean;
   lagSerie?: Serie;
   /** The lag in seconds with the rate it is converted at; undefined when no rate is known. */
-  delay?: { secs: number; ref: ReadRef };
+  delay?: { secs: number; ref: ReadRef; /** The time exceeds the retention: the lag is told in messages. */ beyondRetention?: boolean };
   delaySerie?: Serie;
   read?: { rate: number; serie?: Serie };
   produced?: { rate: number; serie?: Serie };
@@ -66,7 +66,7 @@ export function groupFigures(group: GroupDetail, flow: Flow | null, name: string
     lag,
     beyond,
     lagSerie,
-    delay: secs !== null && ref ? { secs, ref } : undefined,
+    delay: secs !== null && ref ? { secs, ref, beyondRetention: lag !== undefined && lagShown(lag, secs, summary.retention_left?.retention_ms).kind === 'messages' } : undefined,
     delaySerie,
     read: node ? { rate: node.rate, serie: readSerie } : undefined,
     produced: flow && topics.length ? { rate: topics.reduce((n, x) => n + x.rate, 0), serie: producedSerie } : undefined,
@@ -80,7 +80,7 @@ export function groupFigures(group: GroupDetail, flow: Flow | null, name: string
 export function groupIndicators(f: GroupSummaryFigures, href: (key: string) => string): Indicateur[] {
   const unknown = t('group.sum.unknown');
   const lagValue = f.lag === undefined ? '—' : f.lag === 0 && f.beyond ? t('gravity.beyondEnd') : num(f.lag);
-  const delayValue = f.delay ? (f.delay.secs < 1 ? t('group.sum.delayNone') : duration(f.delay.secs * 1000)) : '—';
+  const delayValue = f.delay ? (f.delay.beyondRetention && f.lag !== undefined ? t('group.sum.delayBeyond', { n: shortCount(f.lag) }) : f.delay.secs < 1 ? t('group.sum.delayNone') : duration(f.delay.secs * 1000)) : '—';
   const members = f.members;
   const tile = (key: string, p: Omit<Indicateur, 'id' | 'href' | 'testid'>): Indicateur => ({ id: key, href: href(key), testid: `group-summary-${key}`, ...p });
   const bal = f.balance;
@@ -91,7 +91,7 @@ export function groupIndicators(f: GroupSummaryFigures, href: (key: string) => s
     tile('delay', {
       valeur: delayValue,
       libelle: t('group.sum.delay'),
-      detail: f.delay ? t(f.delay.ref.source === 'usual' ? 'group.sum.delayUsual' : 'group.sum.delayMean') : undefined,
+      detail: f.delay?.beyondRetention ? t('group.sum.delayBeyondDetail') : f.delay ? t(f.delay.ref.source === 'usual' ? 'group.sum.delayUsual' : 'group.sum.delayMean') : undefined,
       serie: f.delaySerie,
       picto: 'hourglass',
       bulle: f.delay ? t('group.sum.delayTip') : t('group.sum.delayUnknown'),

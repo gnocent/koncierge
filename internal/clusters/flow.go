@@ -149,6 +149,7 @@ func (h *handlers) flow(w http.ResponseWriter, r *http.Request) {
 		c.flowTopicColumns(r.Context(), v, &f)
 		f.CountProducers(source.ProducerIDs(c.producers.get(r.Context(), c.src, f.ProducerTopics(maxProducerPartitions))))
 	}
+	flowGroupNatures(&f, v.Topology.Group, c.connectSinkGroups())
 	var compare *flowCompareOut
 	if cmp != nil {
 		if compare, err = cmp.out(r.Context(), c, v, in, f, q); err != nil {
@@ -197,6 +198,19 @@ func (h *handlers) flow(w http.ResponseWriter, r *http.Request) {
 		answer.ProducedSeries, answer.ReadSeries, answer.LagSeries, answer.IntakeSeries = curves.Produced, curves.Read, curves.Lag, curves.Intake
 	}
 	api.WriteJSON(w, http.StatusOK, answer)
+}
+
+// flowGroupNatures gives the group nodes of a flow the nature of their group (connect, streams; none for an application).
+func flowGroupNatures(f *diag.Flow, group func(string) *source.Group, sinks map[string]bool) {
+	for i := range f.Groups {
+		n := &f.Groups[i]
+		if n.Kind != diag.NodeGroup {
+			continue
+		}
+		if g := group(n.Name); g != nil {
+			n.Nature = natureOf(g, sinks)
+		}
+	}
 }
 
 // flowTopicColumns gives the topic nodes of a flow the last write and the mean size of their topic, as the list of the topics

@@ -3,6 +3,7 @@
   // family, a topic or a group. The zoom lives in the address (?family=,
   // ?topic=, ?group=), with the view (?view=physical), the detail of the
   // consumers (?members=) and the search (?q=), which every level keeps.
+  import { onlyNatures, onlyUnread, parseNatures, NATURES } from '../lib/flowFilter';
   import { untrack } from 'svelte';
   import FlowChart from '../components/FlowChart.svelte';
   import FlowPanel from '../components/FlowPanel.svelte';
@@ -72,6 +73,10 @@
   const q = $derived(router.query.get('q') ?? undefined);
   // « Afficher »: everything (the default, absent from the address), or the readers in trouble only (?trouble=1), which every zoom keeps.
   const trouble = $derived(router.query.get('trouble') === '1' ? '1' : undefined);
+  // « Topics sans lecteur » (?unread=1): the topics nobody reads and their producers, drawn from the flow already served.
+  const unread = $derived(router.query.get('unread') === '1' ? '1' : undefined);
+  // « Nature du groupe » (?nature=app,connect,streams, several allowed): the group nodes of those natures, drawn from the flow already served.
+  const natures = $derived(parseNatures(router.query.get('nature')));
   // The comparison with an older date (?vs=, ms): read once, the flow drawn is the one of the newer side. « Comparer… » opens its row.
   const vs = $derived(router.num('vs'));
   let comparing = $state(false);
@@ -80,7 +85,7 @@
   let compareFailed = $state<'order' | 'unread' | 'nodata' | null>(null);
   // The replay between the two dates leaves the comparison: it shows successive dates, not two states.
   const playHref = (from: number, to: number) =>
-    keep(`${base}/flow`, { family, topic, group, group_family: groupFamily, level, view, as: table ? 'table' : undefined, members: membersParam, q, trouble, at: undefined, play_from: String(from), play_to: String(to) });
+    keep(`${base}/flow`, { family, topic, group, group_family: groupFamily, level, view, as: table ? 'table' : undefined, members: membersParam, q, trouble, unread, nature: natures.length ? natures.join(',') : undefined, at: undefined, play_from: String(from), play_to: String(to) });
   // « Détail des consommateurs »: the members of the groups. Off, except on a group, where the address can turn it off (members=0).
   const membersParam = $derived(router.query.get('members') ?? undefined);
   const detail = $derived(membersParam === '1' || (membersParam !== '0' && !!group));
@@ -220,20 +225,43 @@
   const troubled = $derived((flow?.groups ?? []).reduce((n, g) => n + g.trouble, 0));
   // The filters of the drawer: what the server filters already. The families offered are those the flow draws (the one zoomed included); a
   // zoom on a topic or a group has none to offer. Their identifiers are written `flow-filter-family-<name>` (the guard of the identifiers reads this line).
+  const shown = $derived(flow ? onlyNatures(unread ? onlyUnread(flow) : flow, natures) : flow);
+  const groupsDrawn = $derived((flow?.groups ?? []).some((g) => g.kind === 'group'));
+  const natureCount = $derived((n: string) => (flow?.groups ?? []).filter((g) => g.kind === 'group' && (g.nature ?? 'app') === n).length);
+  const unreadCount = $derived((flow?.topics ?? []).filter((n) => n.readers === 0).length);
   const deeper = $derived(!!(topic || group || groupFamily));
   const families = $derived([...(flow?.scope ?? []), ...(flow?.topics ?? [])].filter((n) => n.kind === 'family').map((n) => n.name));
   const filterGroups = $derived([
-    { id: 'show', titre: t('flow.show'), options: [{ id: 'trouble', titre: `${t('flow.filter.trouble')} · ${troubled}` }] },
+    {
+      id: 'show',
+      titre: t('flow.show'),
+      options: [
+        { id: 'trouble', titre: `${t('flow.filter.trouble')} · ${troubled}` },
+        { id: 'unread', titre: `${t('flow.filter.unread')} · ${unreadCount}`, desactive: unreadCount === 0 && !unread },
+      ],
+    },
+    // Offered only where groups are drawn one by one: a family of groups has no nature, and its counts of 0 would mislead.
+    ...(groupsDrawn || natures.length
+      ? [{
+          id: 'nature',
+          titre: t('flow.filter.nature'),
+          options: NATURES.map((n) => ({ id: n, titre: `${t(`flow.filter.nature.${n}`)} · ${natureCount(n)}`, desactive: natureCount(n) === 0 && !natures.includes(n) })),
+        }]
+      : []),
     ...(deeper ? [] : [{ id: 'family', titre: t('flow.filter.family'), options: [...new Set([...(family ? [family] : []), ...families])].map((f) => ({ id: f, titre: f })) }]),
   ]);
   const filterTestids = $derived<Record<string, string>>({
     'show:trouble': 'flow-filter-trouble',
+    'show:unread': 'flow-filter-unread',
+    'nature:app': 'flow-filter-nature-app',
+    'nature:connect': 'flow-filter-nature-connect',
+    'nature:streams': 'flow-filter-nature-streams',
     ...Object.fromEntries(filterGroups.flatMap((g) => (g.id === 'family' ? g.options.map((o) => [`family:${o.id}`, `flow-filter-family-${o.id}`]) : []))),
   });
-  const activeFilters = $derived([...(trouble ? ['show:trouble'] : []), ...(family && !deeper ? [`family:${family}`] : [])]);
+  const activeFilters = $derived([...(trouble ? ['show:trouble'] : []), ...(unread ? ['show:unread'] : []), ...natures.map((n) => `nature:${n}`), ...(family && !deeper ? [`family:${family}`] : [])]);
   function filterChange(next: string[]) {
     const picked = next.filter((a) => a.startsWith('family:') && a !== `family:${family}`).pop() ?? (next.some((a) => a.startsWith('family:')) ? `family:${family}` : undefined);
-    router.set({ trouble: next.includes('show:trouble') ? '1' : null, family: picked ? picked.slice('family:'.length) : null });
+    router.set({ trouble: next.includes('show:trouble') ? '1' : null, unread: next.includes('show:unread') ? '1' : null, nature: NATURES.filter((n) => next.includes(`nature:${n}`)).join(',') || null, family: picked ? picked.slice('family:'.length) : null });
   }
   const hhmm = $derived(flow ? timeOfDay(flow.at) : '');
 
@@ -378,7 +406,7 @@
     const topicsList = keep(`${base}/org`, { tab: 'topics' });
     // Silent collection: the live rates are not known (the ribbons keep the last reading, the tiles do not pass it off as the present).
     // A search or the filter « in trouble » changes the figures (the flow is asked with them): every tile says « filtered » while one is on.
-    const filtre = q || trouble ? { filtre: true } : {};
+    const filtre = q || trouble || unread || natures.length ? { filtre: true } : {};
     const off = mute ? { indisponible: true, bulle: t('flow.band.muteWhy') } : {};
     return [
       { id: 'producers', valeur: `${f.producers.approx ? '≥ ' : ''}${f.producers.n}`, libelle: t('flow.band.producers'), href: self, testid: 'flow-band-producers', ...filtre },
@@ -571,9 +599,9 @@
     {#if unknown}
       <p class="muted none" data-testid="flow-unknown">{t('flow.unknownFamily', { name: family ?? '' })}</p>
     {:else if (flow.links ?? []).length && table}
-      <FlowList {flow} selected={flow.groups?.concat(flow.topics ?? [], flow.scope ?? []).find((n) => n.id === selected) ?? null} onselect={(n) => (selected = n.id)} bind:items={listed} />
+      <FlowList flow={shown ?? flow} selected={flow.groups?.concat(flow.topics ?? [], flow.scope ?? []).find((n) => n.id === selected) ?? null} onselect={(n) => (selected = n.id)} bind:items={listed} />
     {:else if (flow.links ?? []).length}
-      <FlowChart {flow} mute={mute} href={nodeHref} trouble={troubleHref} {animate} {over} {unit} zoom={zoomOf} exits={exitsOf} panel={false} bind:selected bind:gapOpen />
+      <FlowChart flow={shown ?? flow} mute={mute} href={nodeHref} trouble={troubleHref} {animate} {over} {unit} zoom={zoomOf} exits={exitsOf} panel={false} bind:selected bind:gapOpen />
     {:else if trouble}
       <div class="none" data-testid="flow-filter-none">
         <p><strong>{t('flow.filter.none')}</strong></p>

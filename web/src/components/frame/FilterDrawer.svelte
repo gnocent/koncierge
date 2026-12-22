@@ -5,7 +5,7 @@
   import { tick, type Snippet } from 'svelte';
   import { t } from '../../lib/i18n';
 
-  export type Groupe = { id: string; titre: string; options: { id: string; titre: string }[] };
+  export type Groupe = { id: string; titre: string; options: { id: string; titre: string; desactive?: boolean }[] };
 
   let {
     groupes,
@@ -73,6 +73,7 @@
               type="button"
               class="bloc"
               aria-pressed={actifs.includes(key(g, o))}
+              disabled={o.desactive}
               onclick={() => toggle(key(g, o))}
               data-testid={testids?.[key(g, o)]}>{o.titre}</button>
           {/each}

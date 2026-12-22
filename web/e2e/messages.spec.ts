@@ -386,14 +386,16 @@ test('the page of a broker has its whole configuration', async ({ page }) => {
 
 test('the page of a group goes by member, and says the partitions nobody holds', async ({ page }) => {
   await page.goto('/c/banc/g/billing?view=messages');
-  await expect(page.getByTestId('group-member')).toHaveCount(2);
-  await expect(page.getByTestId('group-member').first()).toContainText('billing-');
-  await expect(page.getByTestId('group-member').first().getByTestId('group-partition')).toHaveCount(3);
+  // 0.57: view=messages opens the balance of the members: a row per member, its partitions in its sheet.
+  await expect(page.getByTestId('balance-member')).toHaveCount(2);
+  await expect(page.getByTestId('balance-member').first()).toContainText('billing-');
+  await page.getByTestId('balance-member').first().click();
+  await expect(page.getByTestId('group-member-sheet-count')).toHaveText('3 partitions');
   await expect(page.getByTestId('group-orphans')).toHaveCount(0);
   await expect(page.getByTestId('group-topics')).toContainText('orders');
 
   await page.goto('/c/banc/g/analytics?view=messages');
-  await expect(page.getByTestId('group-member')).toHaveCount(0);
+  await expect(page.getByTestId('balance-member')).toHaveCount(0);
   await expect(page.getByTestId('group-orphans')).toContainText('Partitions sans membre');
   await expect(page.getByTestId('group-orphans').getByTestId('group-partition')).toHaveCount(6);
   await expect(page.getByTestId('group-stop-orders')).toContainText('s’est arrêté');

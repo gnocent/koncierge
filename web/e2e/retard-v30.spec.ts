@@ -134,7 +134,7 @@ test.describe('table, columns', () => {
     // (On a series of a few minutes the age has no known end, so the bound is open: « dans moins de ».)
     await expect(row(page, 'ledger-writer').getByTestId('org-group-retention')).toContainText(/dans (moins de )?\d/);
     // A group that has a figure leads to the projection of the Retention tab.
-    await expect(row(page, 'ledger-writer').getByTestId('org-group-retention-link')).toHaveAttribute('href', /\/g\/ledger-writer\?(?=.*view=topics)(?=.*sub=retention)/);
+    await expect(row(page, 'ledger-writer').getByTestId('org-group-retention-link')).toHaveAttribute('href', /\/g\/ledger-writer\?(?=.*view=topics)(?=.*sub=(?:retention|trajectory))/);
     // A group to deal with says what coincides, in its slope cell: with a series of a few minutes, the habit is unknown, and the reason is said.
     await expect(row(page, 'ledger-writer').getByTestId('org-group-coincides')).toContainText(/habitude inconnue|coïncide avec|rien d’inhabituel/, { timeout: 60_000 });
     await expect(row(page, 'ledger-writer').getByTestId('org-group-coincides')).not.toContainText(/cause/i);
@@ -507,7 +507,7 @@ test.describe('group', () => {
     await expect(page.getByTestId('group-coincides')).not.toContainText(/cause/i);
     // The deadline of the retention, a lower bound, with the way to the fine projection.
     await expect(page.getByTestId('group-retention-left')).toContainText(/dans (moins de )?\d/);
-    await expect(page.getByTestId('group-retention-left-link')).toHaveAttribute('href', /(?=.*view=topics)(?=.*sub=retention)/);
+    await expect(page.getByTestId('group-retention-left-link')).toHaveAttribute('href', /(?=.*view=topics)(?=.*sub=(?:retention|trajectory))/);
     // A group that falls says it, with no coincidence to give.
     await page.goto('/c/retard/g/reindex-nightly?view=topics');
     await expect(page.getByTestId('group-slope')).toHaveAttribute('data-trend', 'falling', { timeout: 60_000 });
@@ -560,16 +560,7 @@ test.describe('group', () => {
     await expect(page.getByTestId('crossing-slope-base')).toContainText('de ce qui est produit');
   });
 
-  test('the bubble of the frame of a topic of the map gives its slope', async ({ page }) => {
-    // The group reads one topic, which has no map (L2.7b): its real answer is given a second topic.
-    await readsTwoTopics(page, 'retard', 'ledger-writer');
-    await page.goto('/c/retard/g/ledger-writer?view=topics&sub=treemap');
-    const frame = page.locator('[data-testid="group-map-frame"][data-topic="retard.ledger"]');
-    await expect(frame).toBeVisible({ timeout: 60_000 });
-    // The title of the frame is what the bubble is read on: the cells cover the rest of it.
-    await frame.getByTestId('group-map-title').hover();
-    await expect(page.locator('#tip-bubble')).toContainText(/pente : ↗ \+/, { timeout: 60_000 });
-  });
+  // 0.57: the bubble of the frame of a topic of the map (its slope) is gone with the frames: the grouped map has tiles by partition. The slope of the group (group-slope) and of the crossing stay tested above.
 });
 
 // Step 18 (lot B1b): the node of a group in the flow says the slope in its facts and the state of Kafka when it is not Stable.

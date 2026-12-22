@@ -88,6 +88,19 @@ test('the corridor opens from the problem of the home and from the verdict, and 
   await expect(page.getByTestId('state-pill')).toHaveAttribute('data-niveau', 'bad');
   const advice = await todo(page);
   await expect(advice.getByTestId('group-advice-proof').first()).toBeVisible();
+});
+
+// The retention is read at the foot of the trajectory (0.57): the advice of the verdict offers its link there from the other views, and has none once it is open.
+test('the advice of the retention verdict links to the trajectory, and has no link once it is open', async ({ page }) => {
+  test.setTimeout(150_000);
+  await caught(page);
+  await page.goto(groupUrl('verdicts', GROUP, 'members'));
+  let advice = await todo(page);
+  await expect(advice.getByTestId('group-advice-retention-link')).toHaveAttribute('href', /sub=trajectory/);
+  await page.goto(groupUrl('verdicts', GROUP, 'retention'));
+  await expect(page.getByTestId('group-retention')).toBeVisible();
+  advice = await todo(page);
+  await expect(advice.getByTestId('group-advice-proof').first()).toBeVisible();
   await expect(advice.getByTestId('group-advice-retention-link')).toHaveCount(0);
 });
 
@@ -207,7 +220,7 @@ test('a corridor with a deadline draws its zones, tells each partition and offer
     asked.push(url);
     return route.fulfill({ json: corridor(at, url.includes('all=1')) });
   });
-  await page.goto(`/c/verdicts/g/${GROUP}?view=retention`);
+  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
 
   // The summary: the caught, then the nearest deadline from the date of the answer, and the retention of the topic.
   const summary = page.getByTestId('retention-summary');
@@ -292,7 +305,7 @@ test('a view at a past date has no future, and a group in good order says it', a
   past.topics = [past.topics[0]];
   past.summary = { zones: { overrun: 1, danger: 0, risk: 0 }, lost: 40_000, next: undefined as never };
   await page.route(CORRIDOR, (route) => route.fulfill({ json: past }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=retention`);
+  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
   const cards = page.getByTestId('retention-partition');
   await expect(cards).toHaveCount(2);
   // A fact is told, a projection is not.
@@ -308,7 +321,7 @@ test('a corridor that cannot be read, or that has nothing to show, says so', asy
   test.setTimeout(150_000);
   await known(page);
   await page.route(CORRIDOR, (route) => route.fulfill({ status: 500, json: { code: 'internal', error: 'boom' } }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=retention`);
+  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
   await expect(page.getByTestId('retention-failed')).toHaveText('Le couloir de rétention n’a pas pu être lu.');
   await page.unroute(CORRIDOR);
   await page.route(CORRIDOR, (route) => route.fulfill({ json: { ...corridor(Date.now(), false), total: 0, items: [], topics: [], summary: { zones: { overrun: 0, danger: 0, risk: 0 } } } }));
@@ -368,7 +381,7 @@ test('a corridor by the age of the message says the dates, the intervals and wha
   await known(page);
   const at = Date.now();
   await page.route(CORRIDOR, (route) => route.fulfill({ json: review(at) }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=retention`);
+  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
   const card = (p: number) => page.locator(`[data-testid="retention-partition"][data-partition="${p}"]`);
   const clock = '(\\d{2}:\\d{2}|\\d{2}/\\d{2} \\d{2}:\\d{2})';
 
@@ -430,7 +443,7 @@ test('the banner does not reassure when nothing could be projected, and says no 
   none.total = 1;
   none.summary = { zones: { overrun: 0, danger: 0, risk: 0 } } as never;
   await page.route(CORRIDOR, (route) => route.fulfill({ json: none }));
-  await page.goto(`/c/verdicts/g/${GROUP}?view=retention`);
+  await page.goto(`/c/verdicts/g/${GROUP}?view=topics&sub=trajectory`);
   await expect(page.getByTestId('retention-summary')).toContainText('Pas de projection possible');
   await expect(page.getByTestId('retention-summary')).not.toContainText('Aucune partition');
   await expect(page.getByTestId('retention-summary')).toHaveAttribute('data-tone', 'none');

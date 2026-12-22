@@ -8,9 +8,9 @@ import { windowMs } from '../components/TimeBand.svelte';
 import { api, type GroupCounts, type GroupRow, type VerdictName } from './api';
 import { clusterRates, type ClusterRates } from './clusterRates';
 import { readWords } from './flow';
-import { duration, num } from './format';
+import { duration, num, shortCount } from './format';
 import { t, tn } from './i18n';
-import { lagSeconds, readRef, type ReadRef } from './lagtime';
+import { lagSeconds, lagShown, readRef, type ReadRef } from './lagtime';
 import { lastAdvanceOf, verdictWord } from './verdict';
 import { troubleLevel } from './level';
 import { bytesPerSecond } from './volume';
@@ -126,6 +126,7 @@ export function groupsBlocks(f: GroupsFigures, at: number | undefined): SummaryB
   const stopped = counts?.verdict.stopped;
   const types = counts ? Object.entries(counts.type) : [];
   const b = f.behind;
+  const shown = b && b.secs !== null ? lagShown(b.row.lag ?? 0, b.secs, b.row.retention_left?.retention_ms) : undefined;
   // A read rate for the bytes: what is produced in bytes, at the share of it that is read (the same mean size of a message).
   const readBytes = rates.bytes !== undefined && rates.produced > 0 ? (rates.bytes * rates.read) / rates.produced : undefined;
   const since = f.idle ? lastAdvanceOf(f.idle) : undefined;
@@ -151,7 +152,7 @@ export function groupsBlocks(f: GroupsFigures, at: number | undefined): SummaryB
       key: 'lag',
       picto: 'hourglass',
       label: t('groups.band.lag'),
-      value: empty ? undefined : b ? (b.secs === null ? undefined : b.secs < 1 ? t('group.tree.under1s') : `≈ ${duration(b.secs * 1000)}`) : t('groups.band.none'),
+      value: empty ? undefined : b ? (b.secs === null ? undefined : shown?.kind === 'messages' ? t('groups.band.lagBeyond', { n: shortCount(shown.lag) }) : b.secs < 1 ? t('group.tree.under1s') : `≈ ${duration(b.secs * 1000)}`) : t('groups.band.none'),
       detail: b ? t('groups.band.behind', { name: b.row.name }) : undefined,
       tip: empty
         ? t('groups.band.emptyTip')

@@ -169,8 +169,5 @@ test('the comparison blocks stand on one line on the curves of the agents of a b
   await page.goto('/c/demo/t/clickstream?tab=curves&win=1h');
   await expect(page.getByTestId('curve-topic_end')).toBeVisible({ timeout: 30_000 });
   await oneLine(page, page.getByTestId('topic-curves'), 'curves of a topic at 950 px');
-  // The history of a group has the same grid.
-  await page.goto('/c/banc/g/billing?view=history');
-  await expect(page.getByTestId('group-curves')).toBeVisible({ timeout: 30_000 });
-  await oneLine(page, page.getByTestId('group-curves'), 'curves of a group at 950 px');
+  // 0.57: the trajectory of a group draws its own bands, with no comparison bar: the check of the group curves has no subject left.
 });

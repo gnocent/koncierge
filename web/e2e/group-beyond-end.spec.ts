@@ -33,24 +33,29 @@ test('a group committed past the end never says "up to date": the head says so i
   await expect(state).toHaveClass(/\bwarn\b/);
   await expect(state).not.toHaveClass(/\bok\b/);
 
-  await page.goto('/c/rewind/g/audit-archivage?view=messages');
-  await expect(page.getByTestId('group-beyond')).toBeVisible({ timeout: 100_000 });
-
-  // The point of the topic, in the bars and in the panel of the topics; its panel says "au-delà de la fin", not "à jour".
+  // The partition is marked on the map; the point of the topic is in the panel of the topics of the Balance, which says "au-delà de la fin", not "à jour".
+  await page.goto('/c/rewind/g/audit-archivage?view=topics&sub=map');
+  await expect(page.locator('[data-testid="group-axis-map-tile"][data-sign="beyond"]').first()).toBeVisible({ timeout: 100_000 });
+  // The radiography above the map does not say "à jour" for it either.
+  await expect(page.getByTestId('group-radiography')).toBeVisible();
+  await expect(page.getByTestId('group-radiography')).not.toContainText('à jour');
+  // The tile of the lag on the thread says so too, never "à jour".
+  await page.goto(groupUrl('rewind', 'audit-archivage', 'flow'));
+  await expect(page.getByTestId('group-tile-lag')).toBeVisible();
+  await expect(page.getByTestId('group-tile-lag')).not.toContainText('à jour');
+  await page.goto('/c/rewind/g/audit-archivage?view=members&sub=balance');
   const topic = page.getByTestId('group-topic-audit.evenements');
   await expect(topic.getByTestId('group-topic-said')).toContainText('au-delà de la fin');
   await expect(topic.locator('.dot')).toHaveClass(/\bwarn\b/);
-  await expect(page.getByTestId('group-bar-topic').locator('.dot')).toHaveClass(/\bwarn\b/);
 
   await expect(page.getByTestId('group-topics')).not.toContainText('à jour');
-  await expect(page.getByTestId('group-bar-topic')).not.toContainText('à jour');
 });
 
 test('a group that reads again from where it was put back keeps the head of an ordinary group', async ({ page }) => {
   test.setTimeout(150_000);
-  await page.goto('/c/rewind/g/commandes-notifications?view=messages');
-  await expect(page.getByTestId('group-partition').first()).toBeVisible({ timeout: 100_000 });
-  await expect(page.getByTestId('group-beyond')).toHaveCount(0);
+  await page.goto('/c/rewind/g/commandes-notifications?view=topics&sub=map');
+  await expect(page.getByTestId('group-axis-map-tile').first()).toBeVisible({ timeout: 100_000 });
+  await expect(page.locator('[data-testid="group-axis-map-tile"][data-sign="beyond"]')).toHaveCount(0);
   // The head is read on the Summary, once the partitions have shown the group is read.
   await page.goto(groupUrl('rewind', 'commandes-notifications', 'topics'));
   await expect(page.getByTestId('group-lag')).toBeVisible();

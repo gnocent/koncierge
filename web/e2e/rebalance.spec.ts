@@ -56,7 +56,7 @@ test('a group whose member leaves and comes back in a loop shows its rebalances,
   // The link opens the curves of the group (Lag, v34), where its rebalances are bands; the changes that list them are in the Activity.
   await page.getByTestId('group-rebalances-history').click();
   await expectGroupView(page, 'history', 'stock-reservations');
-  await expect(page.getByTestId('group-curves')).toBeVisible();
+  await expect(page.getByTestId('group-trajectory')).toBeVisible();
   await page.goto('/c/storm/g/stock-reservations?view=activity');
   await expect(page.getByTestId('group-changes')).toBeVisible();
   await expect(page.getByTestId('group-change').first()).toHaveAttribute('data-type', 'group_rebalanced');
