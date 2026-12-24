@@ -16,16 +16,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"koncierge/internal/config"
 	"koncierge/internal/restclient"
@@ -109,6 +108,8 @@ type Error struct {
 	// Unknown says that a write was sent and its outcome was not heard (the time ran out, the
 	// address dropped it): Connect may have done it, and the state is to be read again.
 	Unknown bool
+	// names says that the message, before it was masked, spoke of a connector (see Unsupported).
+	names bool
 }
 
 func (e *Error) Error() string {
@@ -155,6 +156,19 @@ type Client struct {
 	// secret holds, in lower case, the names that the configuration of the cluster gives as
 	// secrets besides the others (secret_settings).
 	secret map[string]bool
+	// hidden holds, by connector, the secrets of its configuration as it was last read or sent, and those that they
+	// replaced, which the trace of a task that failed before may show: what Connect says of the
+	// connector afterwards (a refusal, a restart that fails) is cleaned of them.
+	hidden map[string]kept
+	// told counts what was kept in hidden.
+	told int
+}
+
+// kept are the secrets of a connector: those of its configuration, then those that they replaced.
+type kept struct {
+	secrets [2][]string
+	// at is the count of told when they were kept last.
+	at int
 }
 
 // passwordNames are the settings of a class that its plugin types PASSWORD, as they were
@@ -186,7 +200,45 @@ func New(cfg config.Connect, rt http.RoundTripper) (*Client, error) {
 	for _, name := range cfg.SecretSettings {
 		secret[strings.ToLower(name)] = true
 	}
-	return &Client{rest: rest, addresses: len(cfg.URLs), passwords: map[string]passwordNames{}, secret: secret}, nil
+	return &Client{rest: rest, addresses: len(cfg.URLs), passwords: map[string]passwordNames{}, secret: secret, hidden: map[string]kept{}}, nil
+}
+
+// hide keeps the secrets of a connector for what is said of it later, and hiddenOf gives them. What it gives back undoes
+// it: a change that Connect refused is none, and the secret replaced before it is still looked for.
+func (c *Client) hide(name string, secrets []string) (undo func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	secrets = slices.Clone(secrets)
+	slices.Sort(secrets) // they come in the order of a map
+	was := c.hidden[name].secrets
+	c.told++
+	if slices.Equal(was[0], secrets) {
+		c.hidden[name] = kept{was, c.told}
+		return func() {}
+	}
+	c.hidden[name] = kept{[2][]string{secrets, was[0]}, c.told}
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		// A reading, or another change, may have come since: what it kept stays, first.
+		now := c.hidden[name]
+		var left [][]string
+		for _, l := range [][]string{now.secrets[0], now.secrets[1], was[0], was[1]} {
+			if !slices.Equal(l, secrets) && !slices.ContainsFunc(left, func(o []string) bool { return slices.Equal(o, l) }) {
+				left = append(left, l)
+			}
+		}
+		now.secrets = [2][]string{}
+		copy(now.secrets[:], left)
+		c.hidden[name] = now
+	}
+}
+
+func (c *Client) hiddenOf(name string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	was := c.hidden[name].secrets
+	return slices.Concat(was[0], was[1])
 }
 
 // named gives the settings of cfg that the configuration of the cluster says are secrets
@@ -257,23 +309,23 @@ func (c *Client) typed(ctx context.Context, class string) ([]string, bool) {
 	return slices.Clone(names), true
 }
 
-// get reads path from the first address that answers.
-func (c *Client) get(ctx context.Context, path string, out any) error {
-	return c.do(ctx, http.MethodGet, path, nil, out)
+// get reads path from the first address that answers. The reason of a refusal is cleaned of secrets.
+func (c *Client) get(ctx context.Context, path string, out any, secrets ...string) error {
+	return c.do(ctx, http.MethodGet, path, nil, out, secrets...)
 }
 
 // do sends a request to the first address that answers. It is for the reads, which asked twice
 // do no harm; what changes Connect goes through write, which is not sent again.
-func (c *Client) do(ctx context.Context, method, path string, body []byte, out any) error {
+func (c *Client) do(ctx context.Context, method, path string, body []byte, out any, secrets ...string) error {
 	status, data, err := c.rest.Do(ctx, method, path, body)
 	var down *restclient.Down
 	switch {
 	case errors.As(err, &down):
-		return &Error{Message: down.Message}
+		return &Error{Message: hideIn(down.Message, secrets)}
 	case err != nil:
 		return err
 	}
-	return answer(status, data, out)
+	return answer(status, data, out, secrets...)
 }
 
 // answer decodes a successful answer into out, or turns the error of Connect
@@ -299,6 +351,7 @@ func answer(status int, data []byte, out any, secrets ...string) error {
 	} else if text := strings.Join(strings.Fields(string(data)), " "); text != "" {
 		e.Message = text
 	}
+	e.names = strings.Contains(strings.ToLower(e.Message), "connector")
 	// The refusal of an action goes to the audit trail: no secret goes with it.
 	e.Message = hideIn(e.Message, secrets)
 	if len(e.Message) > 300 {
@@ -334,12 +387,14 @@ type infoJSON struct {
 // the secrets of its configuration (by name or by the type of the plugin) and of its traces.
 func (cl *Client) build(ctx context.Context, name string, st *statusJSON, info *infoJSON) Connector {
 	c := Connector{Name: name}
-	var secrets []string
+	secrets := cl.hiddenOf(name)
 	if info != nil {
 		c.Type = info.Type
 		var names []string
 		names, c.TypesKnown = cl.passwordNamesKnown(ctx, info.Config)
 		c.Config, secrets = maskWith(info.Config, names)
+		cl.hide(name, secrets)
+		secrets = cl.hiddenOf(name)
 		c.Class = c.Config[classKey]
 	}
 	if st != nil {
@@ -369,6 +424,9 @@ func (c *Client) Connectors(ctx context.Context) ([]Connector, error) {
 		Status *statusJSON `json:"status"`
 		Info   *infoJSON   `json:"info"`
 	}
+	c.mu.Lock()
+	asked := c.told
+	c.mu.Unlock()
 	if err := c.get(ctx, "/connectors?expand=status&expand=info", &all); err != nil {
 		return nil, err
 	}
@@ -377,17 +435,21 @@ func (c *Client) Connectors(ctx context.Context) ([]Connector, error) {
 		out = append(out, c.build(ctx, name, one.Status, one.Info))
 	}
 	slices.SortFunc(out, func(a, b Connector) int { return strings.Compare(a.Name, b.Name) })
+	// The secrets of a connector that is no more are not kept; one that was created since the list was asked for is not in it.
+	c.mu.Lock()
+	maps.DeleteFunc(c.hidden, func(name string, k kept) bool { _, ok := all[name]; return !ok && k.at <= asked })
+	c.mu.Unlock()
 	return out, nil
 }
 
 // Connector reads one connector: its description and its status.
 func (c *Client) Connector(ctx context.Context, name string) (Connector, error) {
 	var info infoJSON
-	if err := c.get(ctx, "/connectors/"+segment(name), &info); err != nil {
+	if err := c.get(ctx, "/connectors/"+segment(name), &info, c.hiddenOf(name)...); err != nil {
 		return Connector{}, err
 	}
 	var st statusJSON
-	if err := c.get(ctx, "/connectors/"+segment(name)+"/status", &st); err != nil {
+	if err := c.get(ctx, "/connectors/"+segment(name)+"/status", &st, c.hiddenOf(name)...); err != nil {
 		return Connector{}, err
 	}
 	return c.build(ctx, name, &st, &info), nil
@@ -400,7 +462,7 @@ func (c *Client) Topics(ctx context.Context, name string) ([]string, error) {
 	var raw map[string]struct {
 		Topics []string `json:"topics"`
 	}
-	if err := c.get(ctx, "/connectors/"+segment(name)+"/topics", &raw); err != nil {
+	if err := c.get(ctx, "/connectors/"+segment(name)+"/topics", &raw, c.hiddenOf(name)...); err != nil {
 		return nil, err
 	}
 	out := slices.Clone(raw[name].Topics)
@@ -414,12 +476,12 @@ func (c *Client) Topics(ctx context.Context, name string) ([]string, error) {
 // 202: the state changes a moment later, as the status shows. Like every request that changes
 // Connect it is sent to one address and not sent again (see write).
 func (c *Client) Pause(ctx context.Context, name string) error {
-	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/pause", nil, nil)
+	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/pause", nil, c.hiddenOf(name))
 }
 
 // Resume asks Connect to resume a connector that is paused (or stopped) and its tasks.
 func (c *Client) Resume(ctx context.Context, name string) error {
-	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/resume", nil, nil)
+	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/resume", nil, c.hiddenOf(name))
 }
 
 // Restart asks Connect to restart a connector: its instance alone; with
@@ -438,137 +500,12 @@ func (c *Client) Restart(ctx context.Context, name string, includeTasks, onlyFai
 	if len(query) > 0 {
 		path += "?" + strings.Join(query, "&")
 	}
-	return c.write(ctx, http.MethodPost, path, nil, nil)
+	return c.write(ctx, http.MethodPost, path, nil, c.hiddenOf(name))
 }
 
 // RestartTask asks Connect to restart one task of a connector.
 func (c *Client) RestartTask(ctx context.Context, name string, id int) error {
-	return c.write(ctx, http.MethodPost, "/connectors/"+segment(name)+"/tasks/"+strconv.Itoa(id)+"/restart", nil, nil)
-}
-
-// --- the secrets -----------------------------------------------------------------
-
-// Masked is what takes the place of a value that is not shown.
-const Masked = "********"
-
-// sensitiveWords are the words that make the name of a setting one of a secret.
-var sensitiveWords = []string{"password", "pwd", "passwd", "secret", "token", "credential", "jaas"}
-
-// Sensitive says whether the value of a setting of that name is a secret: the
-// name holds password, pwd, passwd, secret, token, credential or jaas, whatever the case.
-func Sensitive(name string) bool {
-	name = strings.ToLower(name)
-	for _, w := range sensitiveWords {
-		if strings.Contains(name, w) {
-			return true
-		}
-	}
-	return false
-}
-
-// reference is a value that points at a secret and is not one: ${file:...},
-// the reference to a config provider.
-var reference = regexp.MustCompile(`^\$\{[^}]*\}$`)
-
-// userinfo is the password of an address such as scheme://user:password@host.
-var userinfo = regexp.MustCompile(`(\b[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)@`)
-
-// oracle is the password of an address of the Oracle driver, jdbc:oracle:thin:user/password@host
-// (also jdbc:oracle:thin:user/password@//host:1521/service), which has no ://.
-var oracle = regexp.MustCompile(`(?i)(\bjdbc:oracle:[a-z0-9]+:[^/\s@:]+/)([^@\s]+)@`)
-
-// inValue is a secret written inside a value, as name=value or name: value: the
-// parameters of a JDBC address (password=..., sslpassword=...), a login line
-// (password="..."). It has no word boundary before the name, which may end a longer
-// word (trustStorePassword); a value that merely holds the word, such as
-// token.endpoint=https://..., has no = or : after it and stays.
-var inValue = regexp.MustCompile(`(?i)(password|passwd|pwd|secret|token|credentials?)(["']?\s*[=:]\s*["']?)([^\s"',;&)]+)`)
-
-// minSecret is the shortest secret that is looked for in the traces: a shorter
-// one would mask words.
-const minSecret = 4
-
-// MaskConfig copies a configuration with its secrets hidden: the value of a setting
-// whose name is sensitive (except a ${...} reference, which is shown as it is),
-// and, in any other setting, the passwords written inside the value (the address
-// with credentials, the parameters of a JDBC address, the Oracle form). It
-// gives the secrets it hid, so that the traces can be cleaned of them. A secret
-// found in a value may mask more than it should, such as the text after a
-// "password:" in a sentence: better than a leak.
-func MaskConfig(cfg map[string]string) (map[string]string, []string) {
-	if cfg == nil {
-		return nil, nil
-	}
-	out := make(map[string]string, len(cfg))
-	var secrets []string
-	for k, v := range cfg {
-		switch {
-		case v == "" || reference.MatchString(v):
-		case Sensitive(k):
-			secrets = append(secrets, v)
-			v = Masked
-		default:
-			v = userinfo.ReplaceAllStringFunc(v, func(m string) string {
-				sub := userinfo.FindStringSubmatch(m)
-				secrets = append(secrets, sub[2])
-				return sub[1] + Masked + "@"
-			})
-			v = oracle.ReplaceAllStringFunc(v, func(m string) string {
-				sub := oracle.FindStringSubmatch(m)
-				secrets = append(secrets, sub[2])
-				return sub[1] + Masked + "@"
-			})
-			v = inValue.ReplaceAllStringFunc(v, func(m string) string {
-				sub := inValue.FindStringSubmatch(m)
-				if sub[3] == Masked || reference.MatchString(sub[3]) {
-					return m
-				}
-				secrets = append(secrets, sub[3])
-				return sub[1] + sub[2] + Masked
-			})
-		}
-		out[k] = v
-	}
-	return out, secrets
-}
-
-// hideIn takes the secrets out of a text that Connect wrote: the values that were sent as
-// secrets, the credentials of an address (scheme://user:password@host, the Oracle form) and
-// what is written as password=...
-func hideIn(text string, secrets []string) string {
-	for _, s := range secrets {
-		if len(s) >= minSecret {
-			text = strings.ReplaceAll(text, s, Masked)
-		}
-	}
-	text = userinfo.ReplaceAllString(text, "${1}"+Masked+"@")
-	text = oracle.ReplaceAllString(text, "${1}"+Masked+"@")
-	return inline.ReplaceAllString(text, "${1}${2}"+Masked)
-}
-
-// inline is a secret written in a trace as name=value or name: value.
-var inline = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|credentials?)(["']?\s*[=:]\s*["']?)([^\s"',;&)]+)`)
-
-// scrub takes the secrets out of a trace: the values of the configuration that were
-// hidden, and what is written as password=...; then it cuts it to maxTrace.
-func scrub(trace string, secrets []string) string {
-	if trace == "" {
-		return ""
-	}
-	for _, s := range secrets {
-		if len(s) >= minSecret {
-			trace = strings.ReplaceAll(trace, s, Masked)
-		}
-	}
-	trace = inline.ReplaceAllString(trace, "${1}${2}"+Masked)
-	if len(trace) > maxTrace {
-		cut := maxTrace
-		for cut > 0 && !utf8.RuneStart(trace[cut]) {
-			cut--
-		}
-		trace = trace[:cut] + "…"
-	}
-	return trace
+	return c.write(ctx, http.MethodPost, "/connectors/"+segment(name)+"/tasks/"+strconv.Itoa(id)+"/restart", nil, c.hiddenOf(name))
 }
 
 // TraceStart gives the start of a trace in a few words: its first line, which

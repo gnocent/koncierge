@@ -8,7 +8,7 @@ Un cluster déclare un ou plusieurs clusters Connect sous `connect:` : un nom, 
 
 - Connecteurs avec nature (source ou sink), classe, état, tâches et workers, erreur et trace, topics. Filtres sur l'état, le topic, le groupe et le nom.
 - Un sink est lié à son groupe `connect-<nom>` et à ses topics, dont les pages nomment à leur tour les connecteurs.
-- Les configurations montrent les secrets masqués : noms contenant `password`, `secret`, `token`, `credential`, `jaas`, mot de passe d'une adresse, et mots de passe écrits dans d'autres valeurs. Connect donne ses secrets en clair à qui les demande : ce masquage les garde hors des réponses, de la base, du journal, des notifications et de l'assistant de Koncierge. Une référence `${...}` n'est pas un secret.
+- Les configurations montrent les secrets masqués : noms contenant `password`, `passphrase`, `secret`, `token`, `credential`, `jaas`, `user.info`, ou une clé privée, d'API, de compte ou de keystore, ou finissant par `authorization` ou `signature` ; mot de passe de chaque adresse, même dans une liste ; et secrets écrits dans d'autres valeurs ou dans une trace (`nom=valeur`, un en-tête, une clé privée, ou la valeur même d'un secret du connecteur). Connect donne ses secrets en clair à qui les demande : ce masquage les garde hors des réponses, de la base, du journal, des notifications et de l'assistant de Koncierge. Une référence `${...}` n'est pas un secret. Un secret cité sous une forme rare peut encore échapper au masque : préfère ces références dans tes configurations.
 
 ## Ce qui ne va pas
 

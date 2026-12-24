@@ -170,6 +170,21 @@ type Runner struct {
 	// wake ends the wait of the brake: a command or a new job sends on it, under mu, and the step
 	// that sets the wait empties it, so that a command made after that step is never lost.
 	wake chan struct{}
+	// unsaved is what Kafka acknowledged and the base refused to take: nothing more is produced until it is written.
+	// Under mu.
+	unsaved *progress
+	// haltJob and haltReason are a pause that the base refused to take, which holds in memory meanwhile. Under their
+	// own lock: the screens read them during a lot, and mu is held for as long as a lot lasts.
+	haltMu     sync.Mutex
+	haltJob    int64
+	haltReason string
+}
+
+// progress is the arguments of a saveProgress that did not go through.
+type progress struct {
+	job               int64
+	partition         int32
+	next, done, bytes int64
 }
 
 // New builds the runner of a cluster.
@@ -349,10 +364,47 @@ func (r *Runner) pause(ctx context.Context, job *store.ReplayJob, reason string)
 		job = &fresh
 	}
 	if err := r.st.SetReplayState(ctx, job.ID, store.ReplayPaused, reason); err != nil {
+		r.halt(job.ID, reason)
 		return err
 	}
 	r.log.Warn("replay: paused", "cluster", r.cluster, "job", job.ID, "reason", reason)
 	r.audit(ctx, Actor, "replay.paused", job.ID, map[string]any{"reason": reason, "done_messages": job.DoneMessages, "lost": job.Lost})
+	return nil
+}
+
+func (r *Runner) halt(job int64, reason string) {
+	r.haltMu.Lock()
+	defer r.haltMu.Unlock()
+	r.haltJob, r.haltReason = job, reason
+}
+
+// Show gives the job the state it has in memory when the base could not take it: paused, and why.
+func (r *Runner) Show(job *store.ReplayJob) {
+	r.haltMu.Lock()
+	defer r.haltMu.Unlock()
+	if r.haltJob == job.ID && job.Active() {
+		job.State, job.Reason = store.ReplayPaused, r.haltReason
+	}
+}
+
+// writeKept writes what the base refused before: the position first, then the pause it led to (r.mu is held).
+func (r *Runner) writeKept(ctx context.Context) error {
+	if u := r.unsaved; u != nil {
+		if err := r.saveProgress(ctx, u.job, u.partition, u.next, u.done, u.bytes); err != nil {
+			return err
+		}
+	}
+	r.haltMu.Lock()
+	id, reason := r.haltJob, r.haltReason
+	r.haltMu.Unlock()
+	if id == 0 {
+		return nil
+	}
+	if err := r.st.SetReplayState(ctx, id, store.ReplayPaused, reason); err != nil {
+		return err
+	}
+	r.halt(0, "")
+	r.audit(ctx, Actor, "replay.paused", id, map[string]any{"reason": reason})
 	return nil
 }
 
@@ -362,6 +414,17 @@ func (r *Runner) Step(ctx context.Context) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.owed, r.made = 0, 0
+	if err := r.writeKept(ctx); err != nil {
+		// Nothing is produced meanwhile: a lot whose position is not written would be produced again.
+		job, jerr := r.st.ActiveReplayJob(ctx, r.cluster)
+		if jerr != nil || job == nil || job.State != store.ReplayRunning {
+			return false, errors.Join(err, jerr)
+		}
+		if r.Show(job); job.State != store.ReplayRunning {
+			return false, err
+		}
+		return false, r.failed(ctx, job, err)
+	}
 	job, err := r.st.ActiveReplayJob(ctx, r.cluster)
 	if err != nil || job == nil || job.State != store.ReplayRunning {
 		return false, err
@@ -644,7 +707,12 @@ func (r *Runner) lot(ctx context.Context, job *store.ReplayJob, it *store.Replay
 func (r *Runner) saveProgress(ctx context.Context, job int64, partition int32, next, done, bytes int64) error {
 	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return r.st.SetReplayProgress(c, job, partition, next, done, bytes)
+	if err := r.st.SetReplayProgress(c, job, partition, next, done, bytes); err != nil {
+		r.unsaved = &progress{job, partition, next, done, bytes}
+		return fmt.Errorf("write the position of the replay: %w", err)
+	}
+	r.unsaved = nil
+	return nil
 }
 
 func sumOf(n []int64) (total int64) {
@@ -700,13 +768,20 @@ func (r *Runner) Cancel(ctx context.Context, actor string, id int64) error {
 
 // Active gives the replay of the cluster, running or in pause, if it has one.
 func (r *Runner) Active(ctx context.Context) (*store.ReplayJob, error) {
-	return r.st.ActiveReplayJob(ctx, r.cluster)
+	job, err := r.st.ActiveReplayJob(ctx, r.cluster)
+	if job != nil {
+		r.Show(job)
+	}
+	return job, err
 }
 
 // command runs what an operator asks of a job, after the lot in flight.
 func (r *Runner) command(ctx context.Context, actor string, id int64, action string, do func(*store.ReplayJob) (any, error)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := r.writeKept(ctx); err != nil {
+		return err
+	}
 	job, err := r.st.ReplayJobByID(ctx, r.cluster, id)
 	if err != nil {
 		return err

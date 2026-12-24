@@ -67,7 +67,7 @@ Labo Docker, démo complète, déploiement : [Installer](docs/fr/2-install/READM
 
 ## État
 
-Version 0.58, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
+Version 0.58.1, une bêta : vérifiée par ses tests sur un simulateur et des labos Docker, jamais encore sur un cluster de production
 ([limites](docs/fr/1-understand/limits.md)). Vos retours : [discussions](https://github.com/gnocent/koncierge/discussions) et [issues](https://github.com/gnocent/koncierge/issues).
 
 ## Avertissement

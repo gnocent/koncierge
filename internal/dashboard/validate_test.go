@@ -213,6 +213,18 @@ func TestUnknownCountKeepsDefaultSize(t *testing.T) {
 	}
 }
 
+func TestOneDimensionAskedKeepsTheDefaultOfTheOther(t *testing.T) {
+	b := okBars()
+	b.W, b.H = 6, 0
+	if got, err := okCheck().Block(b, nil); err != nil || got.W != 6 || got.H != 3 {
+		t.Errorf("width alone: %dx%d %v", got.W, got.H, err)
+	}
+	b.W, b.H = 0, 4
+	if got, err := okCheck().Block(b, nil); err != nil || got.W != 4 || got.H != 4 {
+		t.Errorf("height alone: %dx%d %v", got.W, got.H, err)
+	}
+}
+
 func TestUnknownNamesListValues(t *testing.T) {
 	b := okBars()
 	b.Measure = "nope"

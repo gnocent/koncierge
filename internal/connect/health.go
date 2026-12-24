@@ -68,7 +68,7 @@ func healthOf(addr string, status int, data []byte, err error) WorkerHealth {
 		ErrorCode *int   `json:"error_code"`
 	}
 	isJSON := json.Unmarshal(bytes.TrimSpace(data), &body) == nil
-	h.Message = strings.Join(strings.Fields(body.Message), " ")
+	h.Message = hideIn(strings.Join(strings.Fields(body.Message), " "), nil) // before it is cut: half an address shows no secret
 	if len(h.Message) > 300 {
 		h.Message = h.Message[:300] + "…"
 	}
@@ -84,6 +84,5 @@ func healthOf(addr string, status int, data []byte, err error) WorkerHealth {
 	default:
 		h.State = HealthOther
 	}
-	h.Message = hideIn(h.Message, nil)
 	return h
 }

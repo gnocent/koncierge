@@ -1250,7 +1250,8 @@ components:
             failure), the target being the one of the plan.
             A connector.create makes the connector `connector` (letters, digits, dots, dashes and underscores) of the class `plugin`
             (one of the plugins of Connect: see the Connect routes) with `settings`, the secrets in the clear, as they are typed
-            (`connector.class` and `name` are the plugin and the connector: a `settings` that says another is a 400). A connector.delete deletes
+            (`connector.class` and `name` are the plugin and the connector: a `settings` that says another is a 400, and one that holds
+            `********` in place of a secret a 400 masked_secret). A connector.delete deletes
             the connector `connector` and its tasks: it is destructive, `confirm` being its name typed again, and not reversible; the topics
             it works on are not touched. Both need actions.enabled and the operator role, and write nothing to Kafka. The plan has the
             plugin validate the configuration (Connect itself): each error of a field is a blocker `invalid_setting`, with `<setting>: <reason>`
@@ -1263,7 +1264,8 @@ components:
             from Connect and given back. The request for approval of a connector.create or a connector.config keeps `settings` in the
             clear until it leaves pending (decision, withdrawal or expiry), then empties them. A refusal of Connect is a 502 action_failed; when the answer
             to the write was not heard (the time ran out, an address dropped it) the write is not sent to another address and the
-            error says that the state is unknown: the connector is read again, and the result holds what was read.
+            error says that the state is unknown: the connector is read again, and the result holds what was read. The 502 is then
+            `action_result_unknown`, not `action_failed`, and the audit state is `unknown`: the write may have been applied.
             A connector.config replaces the whole configuration of the connector `connector` by `settings`, which is what the Connect screen
             gives (`config`, secrets masked) with the changes: a value sent back as it was read keeps the value in place (the merge is done by
             the server, which never gives a secret back), a secret is changed by sending it again, whole, and a setting that is not sent is

@@ -80,7 +80,7 @@ func (d *weekDB) eventsAfter(ctx context.Context, ts, id int64, limit int, out [
 			if err := r.Scan(&e.ID, &e.TsLo, &e.TsHi, &e.Type, &e.Severity, &e.Subject, &details); err != nil {
 				return err
 			}
-			e.Details = []byte(details)
+			e.Details = readDetails(e.Type, details)
 			out = append(out, e)
 			return nil
 		})

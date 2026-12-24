@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"koncierge/internal/connect"
 	"koncierge/internal/source"
 )
 
@@ -485,6 +486,15 @@ const defaultEventPage = 200
 
 // Events lists the journal of [from, to] (ts_hi), newest first (ts_hi, then
 // id), restricted to some types when given. The second result is the
+// readDetails is the details of an event as the journal hands them out: the traces of a failed connector, and the values
+// of the settings that changed, are masked again, whatever was written then. Nothing is written back.
+func readDetails(typ, details string) []byte {
+	if typ == EvConnectorFailed || typ == EvConnectorConfigChange {
+		return connect.RereadFailure([]byte(details))
+	}
+	return []byte(details)
+}
+
 // cursor of the next page, nil at the end of the list.
 func (h *History) Events(ctx context.Context, from, to int64, types []string, limit int, before *EventCursor) ([]Event, *EventCursor, error) {
 	return h.SearchEvents(ctx, from, to, EventFilter{Types: types}, limit, before)
@@ -562,7 +572,7 @@ func (h *History) SearchEventsBudget(ctx context.Context, from, to int64, f Even
 			if err := r.Scan(&e.ID, &e.TsLo, &e.TsHi, &e.Type, &e.Severity, &e.Subject, &details); err != nil {
 				return err
 			}
-			e.Details, e.Week = []byte(details.String), src.week
+			e.Details, e.Week = readDetails(e.Type, details.String), src.week
 			out = append(out, e)
 			return nil
 		})

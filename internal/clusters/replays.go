@@ -140,6 +140,16 @@ func (h *handlers) replayID(w http.ResponseWriter, r *http.Request) (int64, bool
 	return id, true
 }
 
+// heldReplays gives the jobs the state they have in memory: a pause that the base could not take (a full disk) is told all the same.
+func heldReplays(c *Cluster, jobs ...*store.ReplayJob) {
+	if c.replays == nil {
+		return
+	}
+	for _, job := range jobs {
+		c.replays.Show(job)
+	}
+}
+
 // hide takes the filters out of a job for a caller who does not read the
 // messages: what they look for says what is in them.
 func (h *handlers) hide(r *http.Request, c *Cluster, jobs ...*store.ReplayJob) {
@@ -162,6 +172,7 @@ func (h *handlers) replayJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range jobs {
+		heldReplays(c, &jobs[i])
 		h.hide(r, c, &jobs[i])
 	}
 	api.WriteJSON(w, http.StatusOK, struct {
@@ -187,6 +198,7 @@ func (h *handlers) replayJob(w http.ResponseWriter, r *http.Request) {
 		h.s.Fail(w, r, err)
 		return
 	}
+	heldReplays(c, &job)
 	h.hide(r, c, &job)
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))

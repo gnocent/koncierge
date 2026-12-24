@@ -8,7 +8,7 @@ A cluster declares one or several Connect clusters under `connect:`: a name, the
 
 - Connectors with kind (source or sink), class, state, tasks and workers, error and trace, topics. Filters on state, topic, group and name.
 - A sink is linked to its group `connect-<name>` and to its topics, whose pages name the connectors in turn.
-- Configurations show secrets masked: names holding `password`, `secret`, `token`, `credential`, `jaas`, the password of an address, and passwords written inside other values. Connect gives its secrets in clear to whoever asks: this masking keeps them out of Koncierge's answers, database, journal, notifications and assistant. A `${...}` reference is not a secret.
+- Configurations show secrets masked: names holding `password`, `passphrase`, `secret`, `token`, `credential`, `jaas`, `user.info`, or a private, API, account or keystore key, or ending in `authorization` or `signature`; the password of every address, even in a list; and the secrets written inside other values or in a trace (`name=value`, a header, a private key, or the very value of a secret of the connector). Connect gives its secrets in clear to whoever asks: this masking keeps them out of Koncierge's answers, database, journal, notifications and assistant. A `${...}` reference is not a secret. A secret quoted in a rare form can still escape the mask: prefer these references in your configurations.
 
 ## What is wrong
 

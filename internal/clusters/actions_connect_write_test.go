@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"koncierge/internal/connect"
 	connectfake "koncierge/internal/connect/fake"
 )
 
@@ -59,6 +60,24 @@ func noSecret(t *testing.T, where, text string, secrets ...string) {
 		if strings.Contains(text, s) {
 			t.Errorf("%s holds %q: %s", where, s, text)
 		}
+	}
+}
+
+// The journal gives the settings of a deleted connector masked: made again from there, the mask is not taken for a secret.
+func TestAConnectorIsNotCreatedWithAMask(t *testing.T) {
+	f := connectfake.Demo()
+	f.AddPlugin(vaultPlugin())
+	r := connectActing(t, f)
+	for key, value := range map[string]string{"connection.password": connect.Masked, "endpoint": "https://svc:" + connect.Masked + "@vault.internal/v1"} {
+		body := jdbcSinkBody("vault-sink")
+		body.Settings[key] = value
+		status, out := r.post("/api/v1/clusters/demo/actions/plan", body)
+		if status != 400 || !strings.Contains(string(out), "masked_secret") || !strings.Contains(string(out), key) {
+			t.Errorf("%s: %d %s", key, status, out)
+		}
+	}
+	if _, _, ok := f.State("vault-sink"); ok {
+		t.Error("it was created")
 	}
 }
 

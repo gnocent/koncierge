@@ -171,7 +171,7 @@ func (c *Client) validate(ctx context.Context, name string, cfg map[string]strin
 	var down *restclient.Down
 	switch {
 	case errors.As(err, &down):
-		return Validation{}, &Error{Message: down.Message}
+		return Validation{}, &Error{Message: hideIn(down.Message, secrets)}
 	case err != nil:
 		return Validation{}, err
 	}
@@ -245,24 +245,15 @@ func (c *Client) Fields(ctx context.Context, class string) ([]Field, error) {
 
 // --- the secrets of a configuration ----------------------------------------------
 
-// maskWith is MaskConfig with, as secrets too, the values of the settings named by names (the
-// ones that a plugin types PASSWORD): a value that is not empty and does not refer to a
-// provider is hidden.
-func maskWith(cfg map[string]string, names []string) (map[string]string, []string) {
-	out, secrets := MaskConfig(cfg)
-	for _, k := range names {
+// MaskSettings gives a configuration with its secrets hidden: those that MaskConfig finds, and
+// the settings named by secret (see SecretNames), whole unless MaskConfig found the secret inside.
+func MaskSettings(cfg map[string]string, secret []string) map[string]string {
+	out, _ := MaskConfig(cfg)
+	for _, k := range secret {
 		if v := cfg[k]; v != "" && out[k] == v && !reference.MatchString(v) {
 			out[k] = Masked
-			secrets = append(secrets, v)
 		}
 	}
-	return out, secrets
-}
-
-// MaskSettings gives a configuration with its secrets hidden: those that MaskConfig finds, and
-// the settings named by secret (see SecretNames).
-func MaskSettings(cfg map[string]string, secret []string) map[string]string {
-	out, _ := maskWith(cfg, secret)
 	return out
 }
 
@@ -326,7 +317,7 @@ func digest(cfg map[string]string) string {
 // stays in this package.
 func (c *Client) rawConfig(ctx context.Context, name string) (map[string]string, error) {
 	var cfg map[string]string
-	if err := c.get(ctx, "/connectors/"+segment(name)+"/config", &cfg); err != nil {
+	if err := c.get(ctx, "/connectors/"+segment(name)+"/config", &cfg, c.hiddenOf(name)...); err != nil {
 		return nil, err
 	}
 	return cfg, nil
@@ -383,7 +374,7 @@ func (c *Client) Revise(ctx context.Context, name string, sent map[string]string
 	if err != nil {
 		return Revision{}, err
 	}
-	val, err := c.validate(ctx, name, merged, nil)
+	val, err := c.validate(ctx, name, merged, typed)
 	if err != nil {
 		return Revision{}, err
 	}
@@ -392,8 +383,9 @@ func (c *Client) Revise(ctx context.Context, name string, sent map[string]string
 	// The configuration in place is masked with the types of its own plugin too, which the new
 	// one may have changed.
 	masking := append(slices.Clone(secrets), typed...)
-	rev.Current, _ = maskWith(cur, masking)
-	rev.Merged, _ = maskWith(merged, masking)
+	whole := slices.Concat(val.Secrets(), typed, c.named(merged))
+	rev.Current, _ = maskWith(cur, whole)
+	rev.Merged, _ = maskWith(merged, whole)
 	keys := map[string]bool{}
 	for k := range cur {
 		keys[k] = true
@@ -464,7 +456,7 @@ func (c *Client) writeRead(ctx context.Context, method, path string, body []byte
 		var down *restclient.Down
 		switch {
 		case errors.As(err, &down):
-			return nil, &Error{Message: hideIn(down.Message, nil)}
+			return nil, &Error{Message: hideIn(down.Message, secrets)}
 		case err != nil:
 			return nil, err
 		}
@@ -474,7 +466,7 @@ func (c *Client) writeRead(ctx context.Context, method, path string, body []byte
 	if errors.As(err, &dial) && dial.Op == "dial" {
 		// The connection was never made (the address is down): nothing was sent, which is not an
 		// unknown state, as it is not for a read.
-		return nil, &Error{Message: "Kafka Connect: no address answers (" + hideIn(err.Error(), nil) + ")"}
+		return nil, &Error{Message: "Kafka Connect: no address answers (" + hideIn(err.Error(), secrets) + ")"}
 	}
 	if err != nil {
 		return nil, &Error{Unknown: true, Message: "Kafka Connect: the request was sent and no answer came (" + hideIn(err.Error(), secrets) + "): the state of the connector is unknown, read it again before asking again"}
@@ -500,7 +492,13 @@ func (c *Client) Create(ctx context.Context, name string, cfg map[string]string,
 	if err != nil {
 		return err
 	}
-	return c.write(ctx, http.MethodPost, "/connectors", body, secretValues(cfg, secret))
+	secrets := secretValues(cfg, slices.Concat(secret, c.named(cfg)))
+	if err = c.write(ctx, http.MethodPost, "/connectors", body, append(c.hiddenOf(name), secrets...)); err == nil || StateUnknown(err) {
+		// A setting that is masked for its name alone may hold a word (credentials.source=USER_INFO): it is not looked for.
+		kept := slices.DeleteFunc(slices.Clone(secret), func(k string) bool { return Sensitive(k) && !secretName(k) })
+		c.hide(name, secretValues(cfg, append(kept, c.named(cfg)...)))
+	}
+	return err
 }
 
 // PutConfig replaces the configuration of a connector by the one that sent makes with the one in
@@ -521,10 +519,22 @@ func (c *Client) PutConfig(ctx context.Context, name string, sent map[string]str
 	if err != nil {
 		return err
 	}
-	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/config", body, secretValues(merged, slices.Concat(secret, typed, c.named(merged))))
+	// Connect may speak of the configuration in place as well as of the one sent.
+	names := slices.Concat(secret, typed, c.named(merged))
+	secrets := append(secretValues(cur, names), secretValues(merged, names)...)
+	// What is kept is what a reading finds, by the same names: another list would be read as one more change, and the
+	// secret that was replaced forgotten.
+	c.hide(name, secretValues(cur, typed))
+	undo := c.hide(name, secretValues(merged, c.passwordNames(ctx, merged)))
+	err = c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/config", body, append(c.hiddenOf(name), secrets...))
+	// Refused, or never sent. After a 500 (Request timed out) Connect may still do it.
+	if e := new(Error); err != nil && (!errors.As(err, &e) || !e.Unknown && e.Status < http.StatusInternalServerError) {
+		undo()
+	}
+	return err
 }
 
 // Delete asks Connect to delete a connector and its tasks.
 func (c *Client) Delete(ctx context.Context, name string) error {
-	return c.write(ctx, http.MethodDelete, "/connectors/"+segment(name), nil, nil)
+	return c.write(ctx, http.MethodDelete, "/connectors/"+segment(name), nil, c.hiddenOf(name))
 }

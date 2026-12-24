@@ -143,6 +143,13 @@ func (c Check) Block(b Block, others []Block) (Block, error) {
 			}
 		}
 	}
+	// A single dimension asked ("half the width"): the other is the default one of the form, not its minimum.
+	if b.W == 0 {
+		b.W = f.Default.W
+	}
+	if b.H == 0 {
+		b.H = f.Default.H
+	}
 	b.W = max(f.Min.W, min(f.Max.W, b.W))
 	b.H = max(f.Min.H, min(f.Max.H, b.H))
 	// The height is checked on the cells (CheckCells), not here: a block has no cell until it is placed.

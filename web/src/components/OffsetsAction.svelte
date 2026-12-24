@@ -19,10 +19,11 @@
   import { resetFileText } from '../lib/groupGestures';
   import type { PlanLine } from '../lib/planCsv';
   import { num } from '../lib/format';
+  import { namedPartitions, partitionLimit } from '../lib/offsetsScope';
   import { carry, local, localMoment, offsetText } from '../lib/localDate';
   import { clusters } from '../lib/clusters.svelte';
   import { onZoneChange } from '../lib/zoneCarry.svelte';
-  import { t, type Key } from '../lib/i18n';
+  import { t, tn, type Key } from '../lib/i18n';
   import ActionPanel from './ActionPanel.svelte';
   import Blocks, { type Choice } from './Blocks.svelte';
   import NamePicker from './NamePicker.svelte';
@@ -123,6 +124,10 @@
   let ids = $state.raw<number[]>([]);
   let parts = $state<number[] | null>(null);
   let partsSeeded = $state(false);
+  let partsFailed = $state('');
+  let partsTry = $state(0);
+  // The partitions the gesture asks: those of the line it was opened from, else those of a plan until the topic is read once.
+  const wanted = $derived(only?.length ? only : partsSeeded ? undefined : seed?.only);
 
   const scoped = $derived(topic ? [topic] : topics);
   // The scope of a reset of the whole group: the group, topics (and their partitions, picked below), or the partitions one machine holds.
@@ -151,23 +156,28 @@
   const one = $derived((kind === 'reset' || kind === 'delete') && !fixedScope && picking && picked.length === 1 ? picked[0] : null);
   $effect(() => {
     const name = one;
+    void partsTry;
     ids = [];
     parts = null;
+    partsFailed = '';
     if (!name) return;
     const ctrl = new AbortController();
     api
       .topic(cluster, name, undefined, ctrl.signal)
       .then((d) => {
         ids = (d.partitions ?? []).map((p) => p.id);
-        // Those of a plan, the first time; all of them otherwise.
-        const wanted = untrack(() => (only?.length ? only : seed?.only));
-        const first = wanted?.filter((p) => ids.includes(p));
-        // A plan that names a partition the topic does not have is not shown as the whole topic.
-        if (!partsSeeded && seed?.only?.length && !only?.length && first?.length !== wanted?.length) seedLate = t('action.seed.partitions', { topic: name });
-        parts = first?.length && !partsSeeded ? first : [...ids];
+        const asked = untrack(() => wanted);
+        const read = partitionLimit(asked, ids, null);
+        // A partition asked that the topic does not have: nothing is taken in its place.
+        if (read.refusal === 'gone') {
+          seedLate = only?.length ? tn('action.offsets.gone', read.missing.length, { list: read.missing.join(', '), topic: name }) : t('action.seed.partitions', { topic: name });
+          parts = [];
+        } else parts = asked?.length && !partsSeeded ? [...asked] : [...ids];
         partsSeeded = true;
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (!ctrl.signal.aborted) partsFailed = errorText(e);
+      });
     return () => ctrl.abort();
   });
 
@@ -227,7 +237,8 @@
   const scope = $derived(
     fixedScope ?? (showScope && scopeMode === 'machine' ? { parts: machineParts ?? [] } : showScope && scopeMode === 'all' ? {} : picked.length === scoped.length && !topic ? {} : { topics: picked }),
   );
-  const limit = $derived(fixedScope || !picking ? {} : one && parts && parts.length < ids.length ? { only: parts } : {});
+  const taken = $derived(fixedScope || !picking || !one ? {} : partitionLimit(wanted, parts === null ? null : ids, parts));
+  const limit = $derived(taken.refusal ? {} : taken);
   // Going back is asked by the direction chosen, or was by the plan opened and is still the one asked.
   const forced = $derived(!!relative?.force || (!!seed?.force && !!target_ && target_ === asked));
   // Marked active: with members, or, for a group that assigns its partitions itself, committing.
@@ -307,8 +318,8 @@
     if (showScope && scopeMode === 'machine' && !machineParts?.length) return null;
     if (!fixedScope && picking && scoped.length && !picked.length) return null;
     if (!fixedScope && picking && one && parts !== null && !parts.length) return null;
-    // The partitions of a plan are known once the topic is read: nothing is asked on the whole topic meanwhile.
-    if (seed?.only?.length && !only?.length && one && !partsSeeded) return null;
+    // Partitions asked and not read, or gone: nothing is asked on the whole topic in their place.
+    if (taken.refusal) return null;
     if (kind === 'reset') {
       if (!target_ || invalid) return null;
       const base: ActionBody = { kind: 'offsets.reset', group, to: target_, ...(forced ? { force: true } : {}), ...scope, ...limit };
@@ -325,7 +336,11 @@
   });
 
   const titleKey = $derived((kind === 'delete' ? 'action.title.offsetsDelete' : `action.title.${kind}`) as Key);
-  const title = $derived(topic && kind !== 'transfer' ? t('action.title.on', { title: t(titleKey, { group }), topic }) : t(titleKey, { group, topic: topic ?? '' }));
+  const plainTitle = $derived(topic && kind !== 'transfer' ? t('action.title.on', { title: t(titleKey, { group }), topic }) : t(titleKey, { group, topic: topic ?? '' }));
+  const named = $derived(namedPartitions(only, parts === null ? null : ids, parts));
+  const title = $derived(
+    !named.length ? plainTitle : named.length > 8 ? tn('action.title.partitionCount', named.length, { title: plainTitle }) : tn('action.title.partitions', named.length, { title: plainTitle, list: named.join(', ') }),
+  );
   const help = $derived.by(() => {
     if (kind === 'delete') return t('action.help.offsetsDelete');
     if (kind === 'clean') return t('action.help.clean');
@@ -461,6 +476,14 @@
 
   {#if scoped.length > 1 && !fixedScope && !unsupported && picking}
     <NamePicker title={t('action.offsets.topics')} names={scoped} {picked} onchange={(v) => (picked = v)} name="offsets-topics" />
+  {/if}
+
+  {#if one && parts === null && !unsupported && picking}
+    {#if partsFailed}
+      <p class="banner warn small" role="alert" data-testid="offsets-parts-error">{t('action.offsets.unread.failed', { msg: partsFailed })} <button type="button" class="link" onclick={() => partsTry++} data-testid="offsets-parts-retry">{t('action.offsets.retry')}</button></p>
+    {:else if wanted?.length}
+      <p class="note" data-testid="offsets-parts-unread">{t('action.offsets.unread')}</p>
+    {/if}
   {/if}
 
   {#if one && ids.length && !unsupported && picking}

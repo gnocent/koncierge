@@ -120,6 +120,12 @@ func planConnectorCreate(ctx context.Context, c *Cluster, b actionBody) (*prepar
 		cfg = map[string]string{}
 	}
 	cfg["connector.class"] = b.Plugin
+	// A mask is not a secret: the journal gives the settings of a deleted connector masked, and Connect would take them as they are.
+	for _, k := range slices.Sorted(maps.Keys(cfg)) {
+		if strings.Contains(cfg[k], connect.Masked) {
+			return nil, api.Error(http.StatusBadRequest, "masked_secret", "setting "+k+" holds "+connect.Masked+" in place of its secret: a connector is created with the secret itself")
+		}
+	}
 
 	plugins, err := cc.client.Plugins(ctx)
 	if err != nil {

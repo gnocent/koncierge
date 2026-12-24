@@ -28,7 +28,7 @@ type Outcome struct {
 // Stop asks Connect to stop a connector: its tasks are stopped and freed, its configuration is
 // kept (KIP-875). Connect answers 204, also for a connector that is stopped already.
 func (c *Client) Stop(ctx context.Context, name string) error {
-	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/stop", nil, nil)
+	return c.write(ctx, http.MethodPut, "/connectors/"+segment(name)+"/stop", nil, c.hiddenOf(name))
 }
 
 // SourceOffsets reads the offsets of a connector, as it keeps them (Connect 3.5 and later).
@@ -36,7 +36,7 @@ func (c *Client) SourceOffsets(ctx context.Context, name string) ([]Offset, erro
 	var raw struct {
 		Offsets []Offset `json:"offsets"`
 	}
-	if err := c.get(ctx, "/connectors/"+segment(name)+"/offsets", &raw); err != nil {
+	if err := c.get(ctx, "/connectors/"+segment(name)+"/offsets", &raw, c.hiddenOf(name)...); err != nil {
 		return nil, err
 	}
 	return raw.Offsets, nil
@@ -51,17 +51,17 @@ func (c *Client) AlterOffsets(ctx context.Context, name string, offsets []Offset
 	if err != nil {
 		return Outcome{}, err
 	}
-	data, err := c.writeRead(ctx, http.MethodPatch, "/connectors/"+segment(name)+"/offsets", body, nil)
-	return outcomeOf(data, err)
+	data, err := c.writeRead(ctx, http.MethodPatch, "/connectors/"+segment(name)+"/offsets", body, c.hiddenOf(name))
+	return outcomeOf(data, err, c.hiddenOf(name))
 }
 
 // ResetOffsets erases the offsets of a stopped connector (Connect 3.6 and later).
 func (c *Client) ResetOffsets(ctx context.Context, name string) (Outcome, error) {
-	data, err := c.writeRead(ctx, http.MethodDelete, "/connectors/"+segment(name)+"/offsets", nil, nil)
-	return outcomeOf(data, err)
+	data, err := c.writeRead(ctx, http.MethodDelete, "/connectors/"+segment(name)+"/offsets", nil, c.hiddenOf(name))
+	return outcomeOf(data, err, c.hiddenOf(name))
 }
 
-func outcomeOf(data []byte, err error) (Outcome, error) {
+func outcomeOf(data []byte, err error, secrets []string) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -69,8 +69,7 @@ func outcomeOf(data []byte, err error) (Outcome, error) {
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(data, &body)
-	msg := hideIn(body.Message, nil)
-	return Outcome{FrameworkOnly: strings.Contains(strings.ToLower(msg), "framework"), Message: msg}, nil
+	return Outcome{FrameworkOnly: strings.Contains(strings.ToLower(body.Message), "framework"), Message: hideIn(body.Message, secrets)}, nil
 }
 
 // Unsupported says that this Connect does not have the route (a 405, or a 404 whose message does
@@ -86,7 +85,7 @@ func Unsupported(err error) bool {
 	case http.StatusMethodNotAllowed:
 		return true
 	case http.StatusNotFound:
-		return !strings.Contains(strings.ToLower(e.Message), "connector")
+		return !e.names && !strings.Contains(strings.ToLower(e.Message), "connector")
 	}
 	return false
 }

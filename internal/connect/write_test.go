@@ -172,11 +172,11 @@ func TestACreationAndItsRefusals(t *testing.T) {
 
 func TestTheReasonOfARefusalHoldsNoSecretThatWasSent(t *testing.T) {
 	c, f := blank(t)
-	f.AddPlugin(fake.Plugin{Class: "x.VaultSinkConnector", Type: "sink", Fields: []fake.Field{{Name: "api.key", Type: "PASSWORD"}}})
+	f.AddPlugin(fake.Plugin{Class: "x.VaultSinkConnector", Type: "sink", Fields: []fake.Field{{Name: "vault.entry", Type: "PASSWORD"}}})
 	// No class: Connect says the configuration it was given, secrets in it, as the real one does.
 	err := c.Create(context.Background(), "v", map[string]string{
-		"api.key": "k-4e8a1c7d-do-not-leak", "connection.url": "postgres://app:url-pass-do-not-leak@db/x", "connection.password": "pw-plain-d0-not-leak",
-	}, "api.key")
+		"vault.entry": "k-4e8a1c7d-do-not-leak", "connection.url": "postgres://app:url-pass-do-not-leak@db/x", "connection.password": "pw-plain-d0-not-leak",
+	}, "vault.entry")
 	if err == nil || !strings.Contains(err.Error(), "contains no connector type") {
 		t.Fatalf("error: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestTheReasonOfARefusalHoldsNoSecretThatWasSent(t *testing.T) {
 		t.Errorf("the address without its secret: %v", err)
 	}
 	// Without the name of the secret, the value of a setting that does not say it is one is not known.
-	err = c.Create(context.Background(), "v", map[string]string{"api.key": "k-4e8a1c7d-do-not-leak"})
+	err = c.Create(context.Background(), "v", map[string]string{"vault.entry": "k-4e8a1c7d-do-not-leak"})
 	if err == nil || !strings.Contains(err.Error(), "k-4e8a1c7d-do-not-leak") {
 		t.Errorf("without the names: %v", err)
 	}

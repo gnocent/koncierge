@@ -164,6 +164,7 @@ func Decode(r store.ConnectState) (Prior, error) {
 	if err := json.Unmarshal([]byte(r.Config), &p.Config); err != nil {
 		return p, err
 	}
+	p.Config, _ = connect.MaskConfig(p.Config) // what an older mask left in it is neither kept nor seen as a change
 	p.After, p.Type, p.Class, p.Group, p.TraceSig, p.FailedAt, p.RecoveredAt, p.ConfigKnown = s.After, s.Type, s.Class, s.Group, s.TraceSig, s.FailedAt, s.RecoveredAt, s.ConfigKnown
 	return p, nil
 }
